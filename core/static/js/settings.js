@@ -402,7 +402,11 @@ window.initSettings = function () {
                     const nameEl = document.createElement('div');
                     nameEl.className = 'text-sm font-bold text-gray-900 dark:text-white truncate data-sensitive';
                     nameEl.title = rawName;
-                    nameEl.textContent = rawName;
+                    if (typeof window.replaceEmojisWithFlagsHTML === 'function' && typeof window.setSafeHTML === 'function') {
+                        window.setSafeHTML(nameEl, window.replaceEmojisWithFlagsHTML(escapeHtml(rawName)));
+                    } else {
+                        nameEl.textContent = rawName;
+                    }
 
                     const metaEl = document.createElement('div');
                     metaEl.className = 'text-xs text-gray-500 dark:text-gray-400';
@@ -432,6 +436,9 @@ window.initSettings = function () {
 
                     listEl.appendChild(item);
                 });
+                if (typeof window.parsePageEmojis === 'function') {
+                    window.parsePageEmojis(listEl);
+                }
             }
         }
 

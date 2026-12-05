@@ -1635,7 +1635,7 @@ ensure_env_variables() {
         if [ -t 0 ] && [ "$AUTO_MODE" != "true" ]; then
             echo ""
             msg_info "Новый метод авторизации Telegram Login (OIDC)!"
-            echo -e "${C_CYAN}В @BotFather выберите бота -> Bot Settings -> Login Widget, укажите Allowed URLs.${C_RESET}"
+            echo -e "${C_CYAN}В @BotFather выберите бота -> Bot Settings -> Login Widget, укажите Redirect URLs.${C_RESET}"
             read -p "$(echo -e "${C_BOLD}Введите Telegram Client ID [${default_cid}]: ${C_RESET}")" cid_in
             cid_val="${cid_in:-$default_cid}"
         fi

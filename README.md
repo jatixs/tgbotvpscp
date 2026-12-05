@@ -197,9 +197,9 @@
    - Перейдите в **Bot Settings** ➔ **Login Widget** (или откройте веб-интерфейс BotFather через кнопку в меню).
    - **Client ID**: числовой идентификатор вашего бота (совпадает с цифрами токена до двоеточия `:`, например `1234567890`).
    - **Client Secret**: нажмите **Generate Secret** (или **View Secret**) в настройках Login Widget и скопируйте сгенерированный секретный ключ.
-   - В разделе **Allowed URLs** добавьте точный адрес страницы входа вашей панели:
+   - В разделе **Redirect URLs** добавьте точный адрес страницы входа вашей панели:
      `https://<ваш_домен_или_ip>/login` (например: `https://dashboard.example.com/login`), а также корень `https://<ваш_домен_или_ip>/`.
-     > ⚠️ **Важно:** Telegram OIDC строго проверяет `redirect_uri`. Если точный адрес со страницей `/login` не добавлен в Allowed URLs, при попытке входа Telegram вернет ошибку `redirect_uri required`.
+     > ⚠️ **Важно:** Telegram OIDC строго проверяет `redirect_uri`. Если точный адрес со страницей `/login` не добавлен в Redirect URLs, при попытке входа Telegram вернет ошибку `redirect_uri required`.
 4. Убедитесь, что установлены `curl` и `git`:
    ```bash
    sudo apt update && sudo apt install -y curl git
@@ -246,7 +246,7 @@ Managed TLS принимает домен или глобальный публи
 3. Перейдите в **Bot Settings** ➔ **Login Widget**.
 4. **Client ID**: это числовой ID вашего бота. Он виден в окне Login Widget, а также совпадает с числовой частью вашего токена бота до двоеточия `:` (например, если токен `1234567890:AAFn...`, то Client ID равен `1234567890`).
 5. **Client Secret**: нажмите **Generate Secret** (или **View/Reset Secret**) в меню Login Widget. Скопируйте полученную строку секрета.
-6. **Allowed URLs (Разрешённые URL)**: нажмите **Allowed URLs** (или **Link Domain**) и укажите:
+6. **Redirect URLs**: нажмите **Redirect URLs** (или **Link Domain**) и укажите:
    - `https://<домен_панели>/login` (например: `https://dashboard.example.com/login`)
    - `https://<домен_панели>/`
    *(Если URL со страницей `/login` не указан, при входе Telegram вернёт ошибку `redirect_uri required`)*.

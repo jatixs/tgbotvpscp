@@ -198,9 +198,9 @@
    - Go to **Bot Settings** ➔ **Login Widget** (or open BotFather's web interface via the menu button).
    - **Client ID**: numeric ID of your bot (equals the bot token digits before the colon `:`, e.g. `1234567890`).
    - **Client Secret**: click **Generate Secret** (or **View Secret**) in the Login Widget settings and copy the generated secret key.
-   - Under **Allowed URLs**, add the exact URL of your panel login page:
+   - Under **Redirect URLs**, add the exact URL of your panel login page:
      `https://<your_domain_or_ip>/login` (e.g. `https://dashboard.example.com/login`), as well as the root origin `https://<your_domain_or_ip>/`.
-     > ⚠️ **Important:** Telegram OIDC strictly verifies `redirect_uri`. If the exact address with `/login` is not added to Allowed URLs, Telegram will fail on login with `redirect_uri required`.
+     > ⚠️ **Important:** Telegram OIDC strictly verifies `redirect_uri`. If the exact address with `/login` is not added to Redirect URLs, Telegram will fail on login with `redirect_uri required`.
 4. Ensure `curl` and `git` are installed:
    ```bash
    sudo apt update && sudo apt install -y curl git
@@ -247,7 +247,7 @@ The web dashboard supports one-click authorization via the official Telegram Log
 3. Go to **Bot Settings** ➔ **Login Widget**.
 4. **Client ID**: numeric ID of your bot. It is displayed in widget settings and equals the digits before the colon `:` in your bot token (e.g., if token is `1234567890:AAFn...`, Client ID is `1234567890`).
 5. **Client Secret**: click **Generate Secret** (or **View/Reset Secret**) in the Login Widget menu. Copy the generated secret key.
-6. **Allowed URLs**: click **Allowed URLs** (or **Link Domain**) and add:
+6. **Redirect URLs**: click **Redirect URLs** (or **Link Domain**) and add:
    - `https://<panel_domain>/login` (e.g. `https://dashboard.example.com/login`)
    - `https://<panel_domain>/`
    *(If the exact URL with `/login` is omitted, Telegram will return the `redirect_uri required` error on login attempts)*.

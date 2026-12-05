@@ -650,7 +650,9 @@ html.perf-mode .holiday-btn-active .icon {
 #nodeModal>div,
 #filterModal>div,
 #nodeDetailModal>div,
-#nodeUpdatesModal>div {
+#nodeUpdatesModal>div,
+#pingTargetModal>div,
+#metaModal>div {
 	transition: opacity 0.2s ease-out, transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
 }
 
@@ -874,7 +876,9 @@ main {
 #sessionsModal,
 #genericHintModal,
 #nodeModal,
-#nodeUpdatesModal {
+#nodeUpdatesModal,
+#pingTargetModal,
+#metaModal {
 	z-index: 9999 !important;
 }
 
