@@ -701,14 +701,32 @@ window.massCommand = async function(cmd) {
             .replace('{count}', selectedNodes.size);
     
     showConfirm(t('modal_title_confirm', 'Подтверждение', 'Confirm'), confirmMsg, async () => {
-        for (const token of selectedNodes) {
+        let succeeded = 0;
+        let failed = 0;
+        for (const token of [...selectedNodes]) {
             try {
                 await sendNodeCommand(token, cmd);
+                succeeded += 1;
             } catch (e) {
+                failed += 1;
                 console.error(`Error executing ${cmd} on node:`, e);
             }
         }
-        showAlert(t('modal_title_alert', 'Внимание', 'Alert'), t('web_commands_sent', 'Команды отправлены на все выбранные ноды', 'Commands sent to all selected nodes'));
+        if (failed === 0) {
+            showAlert(t('modal_title_alert', 'Внимание', 'Alert'), t('web_commands_sent', 'Команды отправлены на все выбранные ноды', 'Commands sent to all selected nodes'));
+        } else if (succeeded === 0) {
+            showAlert(
+                t('modal_title_error', 'Ошибка', 'Error'),
+                t('web_commands_failed', 'Не удалось отправить команды на выбранные ноды', 'Failed to send commands to selected nodes')
+            );
+        } else {
+            showAlert(
+                t('modal_title_alert', 'Внимание', 'Alert'),
+                t('web_commands_partial', 'Отправлено: {succeeded}, ошибок: {failed}', 'Sent: {succeeded}, failed: {failed}')
+                    .replace('{succeeded}', succeeded)
+                    .replace('{failed}', failed)
+            );
+        }
         connectNodesMonitorStream();
     });
 }
@@ -722,9 +740,13 @@ window.quickReboot = async function(nodeId) {
         t('modal_title_confirm', 'Подтверждение', 'Confirm'),
         t('web_reboot_node_confirm', `Перезагрузить ${name}?`, `Reboot ${name}?`).replace('{name}', name),
         async () => {
-            await sendNodeCommand(nodeId, 'reboot');
-            showAlert(t('modal_title_alert', 'Внимание', 'Alert'), t('web_reboot_sent', 'Команда перезагрузки отправлена', 'Reboot command sent'));
-            connectNodesMonitorStream();
+            try {
+                await sendNodeCommand(nodeId, 'reboot');
+                showAlert(t('modal_title_alert', 'Внимание', 'Alert'), t('web_reboot_sent', 'Команда перезагрузки отправлена', 'Reboot command sent'));
+                connectNodesMonitorStream();
+            } catch (error) {
+                showAlert(t('modal_title_error', 'Ошибка', 'Error'), error.message);
+            }
         }
     );
 }
@@ -1347,15 +1369,21 @@ window.nodeCommand = function(cmd) {
             t('modal_title_confirm', 'Подтверждение', 'Confirm'),
             t('web_reboot_node_confirm', 'Перезагрузить {name}?', 'Reboot {name}?').replace('{name}', name),
             async () => {
-                await sendNodeCommand(window.currentNodeId, cmd);
-                showAlert(t('modal_title_alert', 'Внимание', 'Alert'), t('web_command_sent', 'Команда отправлена', 'Command sent'));
-                window.closeNodeDetailModal();
-                connectNodesMonitorStream();
+                try {
+                    await sendNodeCommand(window.currentNodeId, cmd);
+                    showAlert(t('modal_title_alert', 'Внимание', 'Alert'), t('web_command_sent', 'Команда отправлена', 'Command sent'));
+                    window.closeNodeDetailModal();
+                    connectNodesMonitorStream();
+                } catch (error) {
+                    showAlert(t('modal_title_error', 'Ошибка', 'Error'), error.message);
+                }
             }
         );
     } else {
         sendNodeCommand(window.currentNodeId, cmd).then(() => {
             showAlert(t('modal_title_alert', 'Внимание', 'Alert'), t('web_command_sent', 'Команда отправлена', 'Command sent'));
+        }).catch((error) => {
+            showAlert(t('modal_title_error', 'Ошибка', 'Error'), error.message);
         });
     }
 }
@@ -1386,7 +1414,16 @@ async function sendNodeCommand(nodeId, command) {
     });
     
     if (!response.ok) {
-        throw new Error('Command failed');
+        let errorMessage = 'Command failed';
+        try {
+            const payload = await response.json();
+            if (payload && payload.error) {
+                errorMessage = payload.error;
+            }
+        } catch {
+            // Keep generic fallback when error body is not JSON
+        }
+        throw new Error(errorMessage);
     }
     
     return response.json();

@@ -75,14 +75,17 @@ function toggleTelegramLoginMode(mode) {
     }
     const container = document.getElementById('telegram-widget-container');
     const magicForm = document.getElementById('magic-link-form');
+    const switchToIdBtn = document.getElementById('switch-to-id-btn');
     if (!container || !magicForm) return;
 
     if (mode === 'id') {
         container.classList.add('hidden');
         magicForm.classList.remove('hidden');
+        if (switchToIdBtn) switchToIdBtn.classList.add('hidden');
     } else {
         magicForm.classList.add('hidden');
         container.classList.remove('hidden');
+        if (switchToIdBtn) switchToIdBtn.classList.remove('hidden');
     }
 }
 window.toggleTelegramLoginMode = toggleTelegramLoginMode;
@@ -257,9 +260,10 @@ async function requestPasswordReset() {
         return;
     }
 
-    const originalText = btn.innerText;
+    const btnLabel = btn.querySelector('[data-i18n]') || btn;
+    const originalText = btnLabel.textContent;
     btn.disabled = true;
-    btn.innerText = "...";
+    btnLabel.textContent = "...";
     if (errorBlock) errorBlock.classList.add('hidden');
 
     try {
@@ -319,7 +323,7 @@ async function requestPasswordReset() {
     } finally {
         if (btn) {
             btn.disabled = false;
-            btn.innerText = originalText;
+            btnLabel.textContent = originalText;
         }
     }
 }
@@ -346,8 +350,9 @@ async function submitNewPassword() {
         return;
     }
 
+    const btnLabel = btn.querySelector('[data-i18n]') || btn;
     btn.disabled = true;
-    btn.innerText = (typeof window.I18N !== 'undefined' && window.I18N.web_saving_btn) ? window.I18N.web_saving_btn : "Saving...";
+    btnLabel.textContent = (typeof window.I18N !== 'undefined' && window.I18N.web_saving_btn) ? window.I18N.web_saving_btn : "Saving...";
 
     try {
         const res = await fetch('/api/reset/confirm', {
@@ -382,13 +387,13 @@ async function submitNewPassword() {
             const errMsg = (typeof window.I18N !== 'undefined' && window.I18N.web_error) ? window.I18N.web_error.replace('{error}', data.error) : "Error: " + data.error;
             if (window.showModalAlert) await window.showModalAlert(errMsg, errTitle);
             btn.disabled = false;
-            btn.innerText = (typeof window.I18N !== 'undefined' && window.I18N.web_save_btn) ? window.I18N.web_save_btn : "Save Password";
+            btnLabel.textContent = (typeof window.I18N !== 'undefined' && window.I18N.web_save_btn) ? window.I18N.web_save_btn : "Save Password";
         }
     } catch (e) {
         const connErrMsg = (typeof window.I18N !== 'undefined' && window.I18N.web_conn_error) ? window.I18N.web_conn_error.replace('{error}', e) : "Network error: " + e;
         if (window.showModalAlert) await window.showModalAlert(connErrMsg, errTitle);
         btn.disabled = false;
-        btn.innerText = (typeof window.I18N !== 'undefined' && window.I18N.web_save_btn) ? window.I18N.web_save_btn : "Save Password";
+        btnLabel.textContent = (typeof window.I18N !== 'undefined' && window.I18N.web_save_btn) ? window.I18N.web_save_btn : "Save Password";
     }
 }
 
@@ -397,6 +402,8 @@ function applyTelegramOnlyMode(enabled) {
     const passwordLoginToggleBtn = document.getElementById('password-login-toggle-btn');
     const switchToIdBtn = document.getElementById('switch-to-id-btn');
     const switchToWidgetBtnContainer = document.getElementById('switch-to-widget-btn-container');
+    const cont = document.getElementById('telegram-widget-container');
+    const mForm = document.getElementById('magic-link-form');
 
     if (loginOrSeparator) {
         loginOrSeparator.classList.toggle('hidden', enabled);
@@ -404,17 +411,17 @@ function applyTelegramOnlyMode(enabled) {
     if (passwordLoginToggleBtn) {
         passwordLoginToggleBtn.classList.toggle('hidden', enabled);
     }
-    if (switchToIdBtn) {
-        switchToIdBtn.classList.toggle('hidden', enabled);
-    }
     if (switchToWidgetBtnContainer) {
-        switchToWidgetBtnContainer.classList.toggle('hidden', enabled);
+        const hasWidget = Boolean((typeof window.TG_CLIENT_ID !== 'undefined' && window.TG_CLIENT_ID) || (cont && cont.querySelector('script')));
+        switchToWidgetBtnContainer.classList.toggle('hidden', enabled || !hasWidget);
     }
     if (enabled) {
-        const cont = document.getElementById('telegram-widget-container');
-        const mForm = document.getElementById('magic-link-form');
+        if (switchToIdBtn) switchToIdBtn.classList.add('hidden');
         if (mForm) mForm.classList.add('hidden');
         if (cont) cont.classList.remove('hidden');
+    } else if (switchToIdBtn) {
+        const widgetVisible = Boolean(cont && !cont.classList.contains('hidden'));
+        switchToIdBtn.classList.toggle('hidden', !widgetVisible);
     }
 }
 
@@ -429,8 +436,30 @@ async function refreshTelegramOnlyMode() {
     }
 }
 
+// --- Brand Favicon Fallback ---
+function initLoginBrandFaviconFallback() {
+    const img = document.getElementById('login-brand-favicon');
+    const badge = document.getElementById('login-brand-badge');
+    const fallback = document.getElementById('login-brand-fallback');
+    if (!img || !badge || !fallback) return;
+
+    const showFallback = () => {
+        img.classList.add('hidden');
+        fallback.classList.remove('hidden');
+        badge.classList.remove('bg-white/60', 'dark:bg-white/10', 'border', 'border-white/20', 'dark:border-white/10');
+        badge.classList.add('bg-gradient-to-tr', 'from-blue-500', 'to-purple-600');
+    };
+
+    if (img.complete && img.naturalWidth === 0) {
+        showFallback();
+    } else {
+        img.addEventListener('error', showFallback, { once: true });
+    }
+}
+
 // --- Initialization ---
 document.addEventListener("DOMContentLoaded", () => {
+    initLoginBrandFaviconFallback();
     // 0. Check for Telegram Mini App (Web App) initData
     if (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData) {
         const initData = window.Telegram.WebApp.initData;
@@ -561,6 +590,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const botUsername = (typeof window.BOT_USERNAME !== 'undefined') ? window.BOT_USERNAME : "";
     const container = document.getElementById('telegram-widget-container');
     const magicForm = document.getElementById('magic-link-form');
+    const switchToIdBtn = document.getElementById('switch-to-id-btn');
+    const switchToWidgetContainer = document.getElementById('switch-to-widget-btn-container');
 
     const hostParts = window.location.hostname.split('.');
     const isIp = hostParts.length === 4 && hostParts.every(part => part.length > 0 && part.length <= 3 && [...part].every(ch => ch >= '0' && ch <= '9'));
@@ -570,6 +601,8 @@ document.addEventListener("DOMContentLoaded", () => {
     if (tgClientId && container && magicForm) {
         container.classList.remove('hidden');
         magicForm.classList.add('hidden');
+        if (switchToIdBtn) switchToIdBtn.classList.remove('hidden');
+        if (switchToWidgetContainer) switchToWidgetContainer.classList.remove('hidden');
     } else if (botUsername && !isIp && !isLocalhost && isHttps && container && magicForm) {
         const script = document.createElement('script');
         script.async = true;
@@ -582,6 +615,8 @@ document.addEventListener("DOMContentLoaded", () => {
         container.appendChild(script);
         container.classList.remove('hidden');
         magicForm.classList.add('hidden');
+        if (switchToIdBtn) switchToIdBtn.classList.remove('hidden');
+        if (switchToWidgetContainer) switchToWidgetContainer.classList.remove('hidden');
     }
 
     const serverTelegramOnly = (typeof window.TELEGRAM_ONLY_MODE !== 'undefined') ? Boolean(window.TELEGRAM_ONLY_MODE) : false;

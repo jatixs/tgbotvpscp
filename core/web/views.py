@@ -264,6 +264,25 @@ async def _ensure_generated_favicons() -> None:
         await asyncio.to_thread(generate_favicons, source, str(fav_dir))
 
 
+def _resolve_login_logo_icon(web_meta: dict[str, Any]) -> str:
+    """Return the PWA favicon URL when present, otherwise empty string for the default icon."""
+    fav_dir = Path(BASE_DIR) / "core" / "static" / "favicons"
+    for filename, url_path in (
+        ("android-chrome-192x192.png", "/static/favicons/android-chrome-192x192.png"),
+        ("apple-touch-icon.png", "/static/favicons/apple-touch-icon.png"),
+        ("favicon-32x32.png", "/static/favicons/favicon-32x32.png"),
+    ):
+        if (fav_dir / filename).is_file():
+            return f"{url_path}?v={CACHE_VER}"
+
+    raw_favicon = str(web_meta.get("favicon", "")).strip()
+    if raw_favicon and raw_favicon != "/static/favicon.ico" and raw_favicon.startswith(
+        ("http://", "https://", "data:image/", "/")
+    ):
+        return raw_favicon
+    return ""
+
+
 def _render_html_response(template_name: str, context: dict[str, Any], request: web.Request) -> web.Response:
     lang = context.get("lang") or DEFAULT_LANGUAGE
     shared_defaults = {
@@ -1579,6 +1598,7 @@ async def handle_login_page(request: web.Request) -> web.StreamResponse:
     context = {
         "web_title": page_title,
         "web_favicon": web_meta.get("favicon", "/static/favicon.ico"),
+        "login_logo_icon": _resolve_login_logo_icon(web_meta),
         "web_meta_desc": web_meta.get("description", ""),
         "web_meta_keywords": web_meta.get("keywords", ""),
         "is_default_pass": is_default_pass,
