@@ -1555,7 +1555,6 @@ async def handle_login_page(request: web.Request) -> web.StreamResponse:
         "login_telegram_id_label",
         "login_via_telegram_btn",
         "login_or_id_link",
-        "login_or_tg_button",
         "web_save_btn",
         "web_saving_btn",
         "web_logging_in",
@@ -1614,7 +1613,6 @@ async def handle_login_page(request: web.Request) -> web.StreamResponse:
         "login_telegram_id_label": _("login_telegram_id_label", lang),
         "login_via_telegram_btn": _("login_via_telegram_btn", lang),
         "login_or_id_link": _("login_or_id_link", lang),
-        "login_or_tg_button": _("login_or_tg_button", lang),
         "web_toggle_perf_mode": _("web_toggle_perf_mode", lang),
         "web_toggle_a11y_mode": _("web_toggle_a11y_mode", lang),
     }

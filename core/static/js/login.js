@@ -69,6 +69,16 @@ async function onTelegramAuth(data) {
 }
 window.onTelegramAuth = onTelegramAuth;
 
+let magicIdModeActive = false;
+
+function hasTelegramAuthWidget() {
+    const container = document.getElementById('telegram-widget-container');
+    return Boolean(
+        (typeof window.TG_CLIENT_ID !== 'undefined' && window.TG_CLIENT_ID) ||
+        (container && container.querySelector('script'))
+    );
+}
+
 function toggleTelegramLoginMode(mode) {
     if (localStorage.getItem('telegram_only_mode') === '1' || (typeof window.TELEGRAM_ONLY_MODE !== 'undefined' && window.TELEGRAM_ONLY_MODE)) {
         return;
@@ -76,16 +86,33 @@ function toggleTelegramLoginMode(mode) {
     const container = document.getElementById('telegram-widget-container');
     const magicForm = document.getElementById('magic-link-form');
     const switchToIdBtn = document.getElementById('switch-to-id-btn');
+    const loginOrSeparator = document.getElementById('login-or-separator');
+    const passwordLoginToggleBtn = document.getElementById('password-login-toggle-btn');
+    const backArrow = document.getElementById('back-arrow');
     if (!container || !magicForm) return;
 
     if (mode === 'id') {
+        magicIdModeActive = true;
         container.classList.add('hidden');
-        magicForm.classList.remove('hidden');
         if (switchToIdBtn) switchToIdBtn.classList.add('hidden');
+        if (loginOrSeparator) loginOrSeparator.classList.add('hidden');
+        if (passwordLoginToggleBtn) passwordLoginToggleBtn.classList.add('hidden');
+        showFormElement(magicForm);
+        if (backArrow) {
+            backArrow.classList.remove('hidden');
+            backArrow.onclick = () => toggleTelegramLoginMode('widget');
+        }
     } else {
+        magicIdModeActive = false;
         magicForm.classList.add('hidden');
-        container.classList.remove('hidden');
-        if (switchToIdBtn) switchToIdBtn.classList.remove('hidden');
+        if (backArrow) {
+            backArrow.classList.add('hidden');
+            backArrow.onclick = null;
+        }
+        showFormElement(container);
+        if (loginOrSeparator) showFormElement(loginOrSeparator);
+        if (switchToIdBtn) showFormElement(switchToIdBtn);
+        if (passwordLoginToggleBtn) showFormElement(passwordLoginToggleBtn);
     }
 }
 window.toggleTelegramLoginMode = toggleTelegramLoginMode;
@@ -401,25 +428,35 @@ function applyTelegramOnlyMode(enabled) {
     const loginOrSeparator = document.getElementById('login-or-separator');
     const passwordLoginToggleBtn = document.getElementById('password-login-toggle-btn');
     const switchToIdBtn = document.getElementById('switch-to-id-btn');
-    const switchToWidgetBtnContainer = document.getElementById('switch-to-widget-btn-container');
+    const backArrow = document.getElementById('back-arrow');
     const cont = document.getElementById('telegram-widget-container');
     const mForm = document.getElementById('magic-link-form');
 
-    if (loginOrSeparator) {
-        loginOrSeparator.classList.toggle('hidden', enabled);
-    }
-    if (passwordLoginToggleBtn) {
-        passwordLoginToggleBtn.classList.toggle('hidden', enabled);
-    }
-    if (switchToWidgetBtnContainer) {
-        const hasWidget = Boolean((typeof window.TG_CLIENT_ID !== 'undefined' && window.TG_CLIENT_ID) || (cont && cont.querySelector('script')));
-        switchToWidgetBtnContainer.classList.toggle('hidden', enabled || !hasWidget);
-    }
     if (enabled) {
+        magicIdModeActive = false;
+        if (loginOrSeparator) loginOrSeparator.classList.add('hidden');
+        if (passwordLoginToggleBtn) passwordLoginToggleBtn.classList.add('hidden');
         if (switchToIdBtn) switchToIdBtn.classList.add('hidden');
         if (mForm) mForm.classList.add('hidden');
         if (cont) cont.classList.remove('hidden');
-    } else if (switchToIdBtn) {
+        if (backArrow) backArrow.classList.add('hidden');
+        return;
+    }
+
+    if (magicIdModeActive && hasTelegramAuthWidget()) {
+        if (loginOrSeparator) loginOrSeparator.classList.add('hidden');
+        if (passwordLoginToggleBtn) passwordLoginToggleBtn.classList.add('hidden');
+        if (switchToIdBtn) switchToIdBtn.classList.add('hidden');
+        return;
+    }
+
+    if (loginOrSeparator) {
+        loginOrSeparator.classList.remove('hidden');
+    }
+    if (passwordLoginToggleBtn) {
+        passwordLoginToggleBtn.classList.remove('hidden');
+    }
+    if (switchToIdBtn) {
         const widgetVisible = Boolean(cont && !cont.classList.contains('hidden'));
         switchToIdBtn.classList.toggle('hidden', !widgetVisible);
     }
@@ -591,7 +628,6 @@ document.addEventListener("DOMContentLoaded", () => {
     const container = document.getElementById('telegram-widget-container');
     const magicForm = document.getElementById('magic-link-form');
     const switchToIdBtn = document.getElementById('switch-to-id-btn');
-    const switchToWidgetContainer = document.getElementById('switch-to-widget-btn-container');
 
     const hostParts = window.location.hostname.split('.');
     const isIp = hostParts.length === 4 && hostParts.every(part => part.length > 0 && part.length <= 3 && [...part].every(ch => ch >= '0' && ch <= '9'));
@@ -602,7 +638,6 @@ document.addEventListener("DOMContentLoaded", () => {
         container.classList.remove('hidden');
         magicForm.classList.add('hidden');
         if (switchToIdBtn) switchToIdBtn.classList.remove('hidden');
-        if (switchToWidgetContainer) switchToWidgetContainer.classList.remove('hidden');
     } else if (botUsername && !isIp && !isLocalhost && isHttps && container && magicForm) {
         const script = document.createElement('script');
         script.async = true;
@@ -616,7 +651,6 @@ document.addEventListener("DOMContentLoaded", () => {
         container.classList.remove('hidden');
         magicForm.classList.add('hidden');
         if (switchToIdBtn) switchToIdBtn.classList.remove('hidden');
-        if (switchToWidgetContainer) switchToWidgetContainer.classList.remove('hidden');
     }
 
     const serverTelegramOnly = (typeof window.TELEGRAM_ONLY_MODE !== 'undefined') ? Boolean(window.TELEGRAM_ONLY_MODE) : false;
