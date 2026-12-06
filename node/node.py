@@ -1431,11 +1431,13 @@ def _execute_command(task):
                     ul_speed = 0.0
                     
                     # Download test
-                    cmd_dl = ["iperf3", "-c", host, "-p", str(port), "-J", "-t", "5", "-4", "-R"]
                     try:
                         # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
                         res_dl = subprocess.check_output(
-                            cmd_dl, stderr=subprocess.STDOUT, timeout=30).decode()
+                            ["iperf3", "-c", host, "-p", str(port), "-J", "-t", "5", "-4", "-R"],
+                            stderr=subprocess.STDOUT,
+                            timeout=30,
+                        ).decode()
                         dl_speed = parse_iperf_json(res_dl, 'download')
                     except subprocess.TimeoutExpired:
                         logging.warning(f"DL test timeout for {host}:{port}")
@@ -1443,11 +1445,13 @@ def _execute_command(task):
                         logging.error(f"DL Test failed for {host}:{port}: {e}")
                     
                     # Upload test
-                    cmd_ul = ["iperf3", "-c", host, "-p", str(port), "-J", "-t", "5", "-4"]
                     try:
                         # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
                         res_ul = subprocess.check_output(
-                            cmd_ul, stderr=subprocess.STDOUT, timeout=30).decode()
+                            ["iperf3", "-c", host, "-p", str(port), "-J", "-t", "5", "-4"],
+                            stderr=subprocess.STDOUT,
+                            timeout=30,
+                        ).decode()
                         ul_speed = parse_iperf_json(res_ul, 'upload')
                     except subprocess.TimeoutExpired:
                         logging.warning(f"UL test timeout for {host}:{port}")
@@ -1607,8 +1611,8 @@ def check_agent_health():
         # Any non-5xx response means endpoint is reachable (even if /health is not implemented)
         if response.status_code < 500:
             return True
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.debug("Health endpoint probe failed for %s: %s", health_url, exc)
 
     # If health endpoint doesn't exist or is unstable, check heartbeat endpoint reachability
     try:

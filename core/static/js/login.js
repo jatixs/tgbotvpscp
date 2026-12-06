@@ -480,12 +480,12 @@ function initLoginBrandFaviconFallback() {
     const fallback = document.getElementById('login-brand-fallback');
     if (!img || !badge || !fallback) return;
 
-    const showFallback = () => {
+    function showFallback() {
         img.classList.add('hidden');
         fallback.classList.remove('hidden');
         badge.classList.remove('bg-white/60', 'dark:bg-white/10', 'border', 'border-white/20', 'dark:border-white/10');
         badge.classList.add('bg-gradient-to-tr', 'from-blue-500', 'to-purple-600');
-    };
+    }
 
     if (img.complete && img.naturalWidth === 0) {
         showFallback();

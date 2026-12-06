@@ -971,8 +971,8 @@ async def handle_sse_logs(request: web.Request) -> web.StreamResponse:
             logging.error("SSE logs error: %s", exc)
             try:
                 await _write_sse(response, "error", {"error": "Internal Server Error"})
-            except Exception:
-                pass
+            except Exception as write_exc:
+                logging.debug("Failed to write SSE logs error event: %s", write_exc)
 
     if docker_client:
         await asyncio.to_thread(docker_client.close)
@@ -1127,8 +1127,8 @@ async def _forward_ws_stream(stream: Any, ws_client: web.WebSocketResponse) -> N
                 await ws_client.send_str(data.decode("utf-8", errors="ignore"))
             else:
                 await ws_client.send_str(str(data))
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.debug("WebSocket stream forwarding ended: %s", exc)
 
 
 @routes.get("/api/terminal/creds")
@@ -1463,21 +1463,21 @@ async def handle_terminal_ws(request: web.Request) -> web.StreamResponse:
                     })
                 else:
                     await ws_client.send_json({"type": "error", "message": str(exc)})
-            except Exception:
-                pass
+            except Exception as send_exc:
+                logging.debug("Failed to send WebSocket error message: %s", send_exc)
     finally:
         for task in forward_tasks:
             task.cancel()
         if process is not None:
             try:
                 process.close()
-            except Exception:
-                pass
+            except Exception as close_exc:
+                logging.debug("Failed to close SSH terminal process: %s", close_exc)
         if conn is not None:
             try:
                 conn.close()
-            except Exception:
-                pass
+            except Exception as close_exc:
+                logging.debug("Failed to close SSH terminal connection: %s", close_exc)
         if not ws_client.closed:
             await ws_client.close()
 

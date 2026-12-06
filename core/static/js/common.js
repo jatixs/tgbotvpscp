@@ -1091,7 +1091,7 @@ function flagEmojiToUrl(match) {
     return `https://flagcdn.com/${char1}${char2}.svg`;
 }
 
-function replaceEmojisWithFlagsAsHtml(text) {
+function renderFlagEmojiImages(text) {
     if (!text) return text;
     const regex = /([\uD83C][\uDDE6-\uDDFF]){2}/g;
     return text.replace(regex, function(match) {
@@ -1100,8 +1100,9 @@ function replaceEmojisWithFlagsAsHtml(text) {
 }
 
 function replaceEmojisWithFlagsHTML(text) {
-    return replaceEmojisWithFlagsAsHtml(text);
+    return renderFlagEmojiImages(text);
 }
+window.replaceEmojisWithFlagsHTML = replaceEmojisWithFlagsHTML;
 
 // --- Node detail modals: flag-as-icon, fluid font scale, fit-to-width text, chart fonts ---
 

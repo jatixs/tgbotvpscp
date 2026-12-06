@@ -378,15 +378,15 @@ function renderNodes() {
     }
     container.classList.remove('nodes-grid-empty');
     
-    const newHtml = filtered.map(node => createNodeCardHtml(node)).join('');
+    const cardsMarkup = filtered.map(node => createNodeCardHtml(node)).join('');
     
     // Try to update in-place to prevent flicker
     const tempContainer = container.cloneNode(false);
-    window.setSafeHTML(tempContainer, newHtml);
+    window.setSafeHTML(tempContainer, cardsMarkup);
     
     if (!window.updateDOM(container, tempContainer)) {
         // Fallback if structural changes occurred
-        window.setSafeHTML(container, newHtml);
+        window.setSafeHTML(container, cardsMarkup);
     }
     window.initializeIpBadges(container);
     

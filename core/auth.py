@@ -21,6 +21,10 @@ from .shared_state import ALLOWED_USERS, LAST_MESSAGE_IDS, USER_NAMES
 from .utils import escape_html
 
 
+def build_user_record(group: str, p_hash=None) -> dict:
+    return {"group": group, "password_hash": p_hash}
+
+
 def load_users():
     try:
         ALLOWED_USERS.clear()
@@ -51,11 +55,11 @@ def load_users():
             )
             save_users()
         elif isinstance(ALLOWED_USERS[ADMIN_USER_ID], str):
-            ALLOWED_USERS[ADMIN_USER_ID] = {"group": "admins", "password_hash": None}
+            ALLOWED_USERS[ADMIN_USER_ID] = build_user_record("admins")
         logging.info(log_text("users_loaded", count=len(ALLOWED_USERS)))
     except Exception as e:
         logging.error(f"Critical error loading users: {e}", exc_info=True)
-        ALLOWED_USERS[ADMIN_USER_ID] = {"group": "admins", "password_hash": None}
+        ALLOWED_USERS[ADMIN_USER_ID] = build_user_record("admins")
         save_users()
 
 
@@ -112,11 +116,11 @@ async def load_users_async():
             )
             await save_users_async()
         elif isinstance(ALLOWED_USERS[ADMIN_USER_ID], str):
-            ALLOWED_USERS[ADMIN_USER_ID] = {"group": "admins", "password_hash": None}
+            ALLOWED_USERS[ADMIN_USER_ID] = build_user_record("admins")
         logging.info(log_text("users_loaded", count=len(ALLOWED_USERS)))
     except Exception as e:
         logging.error(f"Critical error loading users: {e}", exc_info=True)
-        ALLOWED_USERS[ADMIN_USER_ID] = {"group": "admins", "password_hash": None}
+        ALLOWED_USERS[ADMIN_USER_ID] = build_user_record("admins")
         await save_users_async()
 
 

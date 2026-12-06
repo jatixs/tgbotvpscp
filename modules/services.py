@@ -68,10 +68,14 @@ def get_systemd_status(service_name):
     try:
         service_name = _validate_name(service_name)
         # Check ActiveState and SubState and LoadState
-        cmd = ["systemctl", "show", "-p", "ActiveState,SubState,LoadState", "--", service_name]
         # Use stdout/stderr pipe for compatibility with older python (capture_output added in 3.7)
         # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
-        result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        result = subprocess.run(
+            ["systemctl", "show", "-p", "ActiveState,SubState,LoadState", "--", service_name],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
         if result.returncode != 0:
             combined_output = f"{result.stdout}\n{result.stderr}".lower()
             if any(marker in combined_output for marker in ["not-found", "not found", "could not be found", "no such file"]):
@@ -118,9 +122,12 @@ def get_docker_status(container_name):
          # Fallback to CLI
         try:
             container_name = _validate_name(container_name)
-            cmd = ["docker", "inspect", "-f", "{{.State.Status}}", "--", container_name]
             # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
-            result = subprocess.run(cmd, capture_output=True, text=True)
+            result = subprocess.run(
+                ["docker", "inspect", "-f", "{{.State.Status}}", "--", container_name],
+                capture_output=True,
+                text=True,
+            )
             if result.returncode == 0:
                 status = result.stdout.strip()
                 return "running" if status == "running" else "stopped"
@@ -141,9 +148,13 @@ def _bulk_systemd_statuses() -> dict[str, str]:
     """
     statuses: dict[str, str] = {}
     try:
-        cmd = ["systemctl", "list-units", "--type=service", "--all", "--plain", "--no-pager", "--no-legend"]
         # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        result = subprocess.run(
+            ["systemctl", "list-units", "--type=service", "--all", "--plain", "--no-pager", "--no-legend"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
         if result.returncode == 0:
             for line in result.stdout.splitlines():
                 parts = line.split()
@@ -157,9 +168,13 @@ def _bulk_systemd_statuses() -> dict[str, str]:
                 else:
                     statuses[name] = "stopped"
 
-        cmd2 = ["systemctl", "list-unit-files", "--type=service", "--no-pager", "--no-legend"]
         # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
-        result2 = subprocess.run(cmd2, capture_output=True, text=True, timeout=10)
+        result2 = subprocess.run(
+            ["systemctl", "list-unit-files", "--type=service", "--no-pager", "--no-legend"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
         if result2.returncode == 0:
             for line in result2.stdout.splitlines():
                 parts = line.split()
@@ -188,9 +203,13 @@ def _bulk_docker_statuses() -> dict[str, str]:
             client.close()
     except ImportError:
         try:
-            cmd = ["docker", "ps", "-a", "--format", "{{.Names}}\t{{.State}}"]
             # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+            result = subprocess.run(
+                ["docker", "ps", "-a", "--format", "{{.Names}}\t{{.State}}"],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
             if result.returncode == 0:
                 for line in result.stdout.splitlines():
                     name, _sep, state = line.strip().partition("\t")
@@ -369,21 +388,24 @@ async def perform_service_action(name, sType, action):
     except ValueError:
         return False, "Invalid service name"
     
-    cmd = []
-    if sType == "systemd":
-        cmd = ["sudo", "systemctl", action, "--", name]
-    elif sType == "docker":
-        cmd = ["docker", action, "--", name]
-    else:
+    if sType not in {"systemd", "docker"}:
         return False, "Unknown type"
-        
+
     try:
-        # nosemgrep: python.lang.security.audit.dangerous-asyncio-create-exec-audit.dangerous-asyncio-create-exec-audit
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
+        if sType == "systemd":
+            # nosemgrep: python.lang.security.audit.dangerous-asyncio-create-exec-audit.dangerous-asyncio-create-exec-audit
+            proc = await asyncio.create_subprocess_exec(
+                "sudo", "systemctl", action, "--", name,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        else:
+            # nosemgrep: python.lang.security.audit.dangerous-asyncio-create-exec-audit.dangerous-asyncio-create-exec-audit
+            proc = await asyncio.create_subprocess_exec(
+                "docker", action, "--", name,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
         stdout, stderr = await proc.communicate()
         # Statuses changed — drop the discovery cache so the UI sees the new state.
         invalidate_available_services_cache()
@@ -411,11 +433,20 @@ def get_systemd_service_info(service_name):
     }
     try:
         service_name = _validate_managed_target(service_name, "systemd")
-        cmd = ["systemctl", "show", "-p", 
-       "Description,LoadState,ActiveState,SubState,MainPID,MemoryCurrent,ActiveEnterTimestamp",
-       "--", service_name]
         # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+        result = subprocess.run(
+            [
+                "systemctl",
+                "show",
+                "-p",
+                "Description,LoadState,ActiveState,SubState,MainPID,MemoryCurrent,ActiveEnterTimestamp",
+                "--",
+                service_name,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
         if result.returncode == 0:
             props = {}
             for line in result.stdout.splitlines():
@@ -520,9 +551,13 @@ async def get_docker_container_info(container_name):
     }
     try:
         container_name = _validate_managed_target(container_name, "docker")
-        cmd = ["docker", "inspect", "--", container_name]
         # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+        result = subprocess.run(
+            ["docker", "inspect", "--", container_name],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
         if result.returncode == 0:
             data = json.loads(result.stdout)
             if data and len(data) > 0:

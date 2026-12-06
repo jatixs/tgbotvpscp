@@ -480,9 +480,13 @@ def check_bot_service_systemd():
     is_utc = False
     
     try:
-        cmd = ["systemctl", "show", BOT_SERVICE_NAME, "-p", "ActiveState,SubState,ActiveEnterTimestamp"]
         # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
-        result = subprocess.run(cmd, capture_output=True, text=True, check=True)
+        result = subprocess.run(
+            ["systemctl", "show", BOT_SERVICE_NAME, "-p", "ActiveState,SubState,ActiveEnterTimestamp"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
         props = {}
         for line in result.stdout.splitlines():
             if "=" in line:

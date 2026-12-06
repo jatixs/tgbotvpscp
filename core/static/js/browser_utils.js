@@ -1,6 +1,6 @@
-function setSafeHTML(element, html) {
+function setSafeHTML(element, markup) {
     if (!element) return;
-    element.replaceChildren(window.DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true }));
+    element.replaceChildren(window.DOMPurify.sanitize(markup, { RETURN_DOM_FRAGMENT: true }));
 }
 
 /* Shared browser helpers; loaded before page-specific scripts. */
