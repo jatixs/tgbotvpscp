@@ -1,8 +1,8 @@
 /* ==========================================================================
    icons.css — SVG Icon System (CSS mask-image)
-   Замена эмодзи на чистые CSS-иконки через mask-image + data:URI.
-   Подключается ко всем шаблонам: <link rel="stylesheet" href="/static/css/icons.css">
-   Использование: <i class="icon icon-{name} icon-{size} text-{color}"></i>
+   Replaces emojis with pure CSS icons using mask-image + data:URI.
+   Included in all templates: <link rel="stylesheet" href="/static/css/icons.css">
+   Usage: <i class="icon icon-{name} icon-{size} text-{color}"></i>
    ========================================================================== */
 
 /* --- Base Icon --- */
