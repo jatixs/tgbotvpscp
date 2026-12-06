@@ -979,35 +979,54 @@ async def handle_sse_logs(request: web.Request) -> web.StreamResponse:
     return response
 
 
-@routes.get("/api/events/node")
-async def handle_sse_node_details(request: web.Request) -> web.StreamResponse:
+async def _resolve_sse_node_request(
+    request: web.Request,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None, web.StreamResponse | None]:
     if not _is_sse_request(request):
-        return _build_plain_api_notice(request.path)
+        return None, None, _build_plain_api_notice(request.path)
 
     user = get_current_user(request)
     if not user:
-        return web.Response(status=401)
+        return None, None, web.Response(status=401)
 
     try:
         node_id = int(request.query.get("node_id", "0"))
     except ValueError:
         node_id = 0
     if node_id <= 0:
-        return web.Response(status=400)
+        return None, None, web.Response(status=400)
     node = await nodes_db.get_node_by_id(node_id)
     if not node:
-        return web.Response(status=404)
+        return None, None, web.Response(status=404)
+    return user, node, None
+
+
+async def _get_sse_node_or_notify_missing(
+    response: web.StreamResponse,
+    token: str,
+) -> dict[str, Any] | None:
+    latest = await nodes_db.get_node_by_token(token)
+    if latest:
+        return latest
+    try:
+        await _write_sse(response, "error", {"error": "Node not found"})
+    except (ConnectionResetError, BrokenPipeError, ConnectionError):
+        pass
+    return None
+
+
+@routes.get("/api/events/node")
+async def handle_sse_node_details(request: web.Request) -> web.StreamResponse:
+    user, node, err_resp = await _resolve_sse_node_request(request)
+    if err_resp is not None or user is None or node is None:
+        return err_resp or web.Response(status=400)
     token = node["token"]
 
     lang = get_user_lang(int(user["id"]))
 
     async def tick(response: web.StreamResponse) -> bool:
-        latest = await nodes_db.get_node_by_token(token)
+        latest = await _get_sse_node_or_notify_missing(response, token)
         if not latest:
-            try:
-                await _write_sse(response, "error", {"error": "Node not found"})
-            except (ConnectionResetError, BrokenPipeError, ConnectionError):
-                pass
             return False
         last_seen = latest.get("last_seen", 0)
         is_restarting = latest.get("is_restarting", False)
@@ -1039,31 +1058,14 @@ async def handle_sse_node_details(request: web.Request) -> web.StreamResponse:
 
 @routes.get("/api/events/node/services")
 async def handle_sse_node_services(request: web.Request) -> web.StreamResponse:
-    if not _is_sse_request(request):
-        return _build_plain_api_notice(request.path)
-
-    user = get_current_user(request)
-    if not user:
-        return web.Response(status=401)
-
-    try:
-        node_id = int(request.query.get("node_id", "0"))
-    except ValueError:
-        node_id = 0
-    if node_id <= 0:
-        return web.Response(status=400)
-    node = await nodes_db.get_node_by_id(node_id)
-    if not node:
-        return web.Response(status=404)
+    _user, node, err_resp = await _resolve_sse_node_request(request)
+    if err_resp is not None or node is None:
+        return err_resp or web.Response(status=400)
     token = node["token"]
 
     async def tick(response: web.StreamResponse) -> bool:
-        latest = await nodes_db.get_node_by_token(token)
+        latest = await _get_sse_node_or_notify_missing(response, token)
         if not latest:
-            try:
-                await _write_sse(response, "error", {"error": "Node not found"})
-            except (ConnectionResetError, BrokenPipeError, ConnectionError):
-                pass
             return False
 
         try:

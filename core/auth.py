@@ -25,124 +25,94 @@ def build_user_record(group: str, p_hash=None) -> dict:
     return {"group": group, "password_hash": p_hash}
 
 
+def _populate_users_state(data) -> bool:
+    ALLOWED_USERS.clear()
+    USER_NAMES.clear()
+    if data:
+        for user in data.get("allowed_users", []):
+            uid = int(user["id"])
+            group = user.get("group", "users")
+            password_hash = user.get("password_hash", None)
+            ALLOWED_USERS[uid] = build_user_record(group, password_hash)
+        USER_NAMES.update(data.get("user_names", {}))
+    else:
+        logging.info("Users config empty. Initializing.")
+
+    needs_save = False
+    if ADMIN_USER_ID not in ALLOWED_USERS:
+        logging.info(f"Main admin ID {ADMIN_USER_ID} not found, adding.")
+        initial_pass = os.environ.get("TG_WEB_INITIAL_PASSWORD")
+        if initial_pass:
+            logging.info("Using generated password.")
+            p_hash = PasswordHasher().hash(initial_pass)
+        else:
+            logging.warning("No initial web password configured; password login remains disabled until reset.")
+            p_hash = None
+        ALLOWED_USERS[ADMIN_USER_ID] = build_user_record("admins", p_hash)
+        USER_NAMES[str(ADMIN_USER_ID)] = _(
+            "default_admin_name", config.DEFAULT_LANGUAGE
+        )
+        needs_save = True
+    elif isinstance(ALLOWED_USERS[ADMIN_USER_ID], str):
+        ALLOWED_USERS[ADMIN_USER_ID] = build_user_record("admins")
+    logging.info(log_text("users_loaded", count=len(ALLOWED_USERS)))
+    return needs_save
+
+
+def _handle_users_load_error(exc: Exception) -> None:
+    logging.error(f"Critical error loading users: {exc}", exc_info=True)
+    ALLOWED_USERS[ADMIN_USER_ID] = build_user_record("admins")
+
+
+def _serialize_users_payload() -> dict:
+    user_names_to_save = {str(k): v for k, v in USER_NAMES.items()}
+    allowed_users_to_save = []
+    for uid, data in ALLOWED_USERS.items():
+        if isinstance(data, str):
+            group = data
+            p_hash = None
+        else:
+            group = data.get("group", "users")
+            p_hash = data.get("password_hash")
+        allowed_users_to_save.append(
+            {"id": int(uid), "group": group, "password_hash": p_hash}
+        )
+    return {
+        "allowed_users": allowed_users_to_save,
+        "user_names": user_names_to_save,
+    }
+
+
 def load_users():
     try:
-        ALLOWED_USERS.clear()
-        USER_NAMES.clear()
         data = get_bot_config_sync("users", {})
-        if data:
-            for user in data.get("allowed_users", []):
-                uid = int(user["id"])
-                group = user.get("group", "users")
-                password_hash = user.get("password_hash", None)
-                ALLOWED_USERS[uid] = {"group": group, "password_hash": password_hash}
-            USER_NAMES.update(data.get("user_names", {}))
-        else:
-            logging.info("Users config empty. Initializing.")
-        if ADMIN_USER_ID not in ALLOWED_USERS:
-            logging.info(f"Main admin ID {ADMIN_USER_ID} not found, adding.")
-            initial_pass = os.environ.get("TG_WEB_INITIAL_PASSWORD")
-            if initial_pass:
-                logging.info("Using generated password.")
-                ph = PasswordHasher()
-                p_hash = ph.hash(initial_pass)
-            else:
-                logging.warning("No initial web password configured; password login remains disabled until reset.")
-                p_hash = None
-            ALLOWED_USERS[ADMIN_USER_ID] = {"group": "admins", "password_hash": p_hash}
-            USER_NAMES[str(ADMIN_USER_ID)] = _(
-                "default_admin_name", config.DEFAULT_LANGUAGE
-            )
+        if _populate_users_state(data):
             save_users()
-        elif isinstance(ALLOWED_USERS[ADMIN_USER_ID], str):
-            ALLOWED_USERS[ADMIN_USER_ID] = build_user_record("admins")
-        logging.info(log_text("users_loaded", count=len(ALLOWED_USERS)))
     except Exception as e:
-        logging.error(f"Critical error loading users: {e}", exc_info=True)
-        ALLOWED_USERS[ADMIN_USER_ID] = build_user_record("admins")
+        _handle_users_load_error(e)
         save_users()
 
 
 def save_users():
     try:
-        user_names_to_save = {str(k): v for k, v in USER_NAMES.items()}
-        allowed_users_to_save = []
-        for uid, data in ALLOWED_USERS.items():
-            if isinstance(data, str):
-                group = data
-                p_hash = None
-            else:
-                group = data.get("group", "users")
-                p_hash = data.get("password_hash")
-            allowed_users_to_save.append(
-                {"id": int(uid), "group": group, "password_hash": p_hash}
-            )
-        data = {
-            "allowed_users": allowed_users_to_save,
-            "user_names": user_names_to_save,
-        }
-        set_bot_config_sync("users", data)
+        set_bot_config_sync("users", _serialize_users_payload())
     except Exception as e:
         logging.error(f"Error saving users: {e}", exc_info=True)
 
 
 async def load_users_async():
     try:
-        ALLOWED_USERS.clear()
-        USER_NAMES.clear()
         data = await config.get_bot_config("users", {})
-        if data:
-            for user in data.get("allowed_users", []):
-                uid = int(user["id"])
-                group = user.get("group", "users")
-                password_hash = user.get("password_hash", None)
-                ALLOWED_USERS[uid] = {"group": group, "password_hash": password_hash}
-            USER_NAMES.update(data.get("user_names", {}))
-        else:
-            logging.info("Users config empty. Initializing.")
-        if ADMIN_USER_ID not in ALLOWED_USERS:
-            logging.info(f"Main admin ID {ADMIN_USER_ID} not found, adding.")
-            initial_pass = os.environ.get("TG_WEB_INITIAL_PASSWORD")
-            if initial_pass:
-                logging.info("Using generated password.")
-                ph = PasswordHasher()
-                p_hash = ph.hash(initial_pass)
-            else:
-                logging.warning("No initial web password configured; password login remains disabled until reset.")
-                p_hash = None
-            ALLOWED_USERS[ADMIN_USER_ID] = {"group": "admins", "password_hash": p_hash}
-            USER_NAMES[str(ADMIN_USER_ID)] = _(
-                "default_admin_name", config.DEFAULT_LANGUAGE
-            )
+        if _populate_users_state(data):
             await save_users_async()
-        elif isinstance(ALLOWED_USERS[ADMIN_USER_ID], str):
-            ALLOWED_USERS[ADMIN_USER_ID] = build_user_record("admins")
-        logging.info(log_text("users_loaded", count=len(ALLOWED_USERS)))
     except Exception as e:
-        logging.error(f"Critical error loading users: {e}", exc_info=True)
-        ALLOWED_USERS[ADMIN_USER_ID] = build_user_record("admins")
+        _handle_users_load_error(e)
         await save_users_async()
 
 
 async def save_users_async():
     try:
-        user_names_to_save = {str(k): v for k, v in USER_NAMES.items()}
-        allowed_users_to_save = []
-        for uid, data in ALLOWED_USERS.items():
-            if isinstance(data, str):
-                group = data
-                p_hash = None
-            else:
-                group = data.get("group", "users")
-                p_hash = data.get("password_hash")
-            allowed_users_to_save.append(
-                {"id": int(uid), "group": group, "password_hash": p_hash}
-            )
-        data = {
-            "allowed_users": allowed_users_to_save,
-            "user_names": user_names_to_save,
-        }
-        await config.set_bot_config("users", data)
+        await config.set_bot_config("users", _serialize_users_payload())
     except Exception as e:
         logging.error(f"Error saving users: {e}", exc_info=True)
 
