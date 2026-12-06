@@ -1,4 +1,5 @@
 import asyncio
+import concurrent.futures
 import ipaddress
 import json
 import logging
@@ -6,7 +7,6 @@ import os
 import platform
 import re
 import shutil
-import subprocess
 import time
 from typing import Any
 
@@ -43,6 +43,32 @@ MIN_UPDATE_INTERVAL = 1.5
 _SPEEDTEST_MODE_CACHE = None
 
 
+async def _probe_ookla_version() -> bool:
+    proc = await asyncio.create_subprocess_exec(
+        "speedtest",
+        "--version",
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        stdout_b, _ = await asyncio.wait_for(proc.communicate(), timeout=5)
+    except asyncio.TimeoutError:
+        if proc.returncode is None:
+            proc.kill()
+            await proc.wait()
+        raise
+    return proc.returncode == 0 and b"Speedtest by Ookla" in stdout_b
+
+
+def _is_ookla_cli_installed() -> bool:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(_probe_ookla_version())
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, _probe_ookla_version()).result()
+
+
 def get_speedtest_mode() -> str:
     """
     Detect speedtest mode: 'OOKLA', 'IPERF3', or 'AUTO' (need geo-detection)
@@ -63,11 +89,10 @@ def get_speedtest_mode() -> str:
             logging.debug("Unable to read speedtest mode file: %s", exc)
     
     try:
-        result = subprocess.run(['speedtest', '--version'], capture_output=True, timeout=5)
-        if result.returncode == 0 and b'Speedtest by Ookla' in result.stdout:
+        if _is_ookla_cli_installed():
             _SPEEDTEST_MODE_CACHE = 'OOKLA'
             return _SPEEDTEST_MODE_CACHE
-    except (OSError, subprocess.SubprocessError) as exc:
+    except (OSError, asyncio.TimeoutError) as exc:
         logging.debug("Ookla speedtest is unavailable: %s", exc)
     
     if shutil.which('iperf3'):

@@ -286,9 +286,8 @@ _SAVED_AUTH_PH = "*** SAVED " + "PASSWORD ***"
 _SAVED_PASSPHRASE_PLACEHOLDER = "*** SAVED " + "PASSPHRASE ***"
 _SAVED_KEY_PLACEHOLDER = "*** SAVED SECURE KEY ***"
 
-def _get_top_folders() -> list[str]:
+async def _get_top_folders() -> list[str]:
     global _cached_top_folders, _last_folder_check
-    import subprocess
     import sys
 
     import psutil
@@ -310,13 +309,22 @@ def _get_top_folders() -> list[str]:
         if not paths:
             return []
         # GNU du reads NUL-delimited filenames on stdin. Its executable and options are fixed.
-        result = subprocess.run(  # nosec B603
-            ["/usr/bin/du", "-sm", "--null", "--files0-from=-"],
-            input=b"".join(os.fsencode(path) + b"\0" for path in paths),
-            capture_output=True, timeout=15,
+        proc = await asyncio.create_subprocess_exec(
+            "/usr/bin/du", "-sm", "--null", "--files0-from=-",
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
         )
-        if result.stdout:
-            records = (line.partition("\t") for line in result.stdout.decode(errors="replace").split("\0") if line)
+        payload = b"".join(os.fsencode(path) + b"\0" for path in paths)
+        try:
+            stdout_b, _stderr_b = await asyncio.wait_for(proc.communicate(input=payload), timeout=15)
+        except asyncio.TimeoutError:
+            if proc.returncode is None:
+                proc.kill()
+                await proc.wait()
+            raise
+        if stdout_b:
+            records = (line.partition("\t") for line in stdout_b.decode(errors="replace").split("\0") if line)
             largest = sorted(
                 ((int(size), path) for size, sep, path in records if sep and size.isdecimal()),
                 reverse=True,
@@ -394,10 +402,6 @@ def _get_top_processes(metric: str) -> list[str]:
             return [f"{p['name']} ({p.get('memory_percent', 0):.1f}%|{get_rss(p)})" for p in sorted_processes]
 
         if metric == "disk":
-            folders = _get_top_folders()
-            if folders:
-                return folders
-                
             partitions = psutil.disk_partitions(all=False)
             disk_info = []
             for part in partitions:
@@ -519,7 +523,7 @@ async def handle_sse_stream(request: web.Request) -> web.StreamResponse:
                 freq = psutil.cpu_freq()
                 proc_cpu = await asyncio.to_thread(_get_top_processes, "cpu")
                 proc_ram = await asyncio.to_thread(_get_top_processes, "ram")
-                proc_disk = await asyncio.to_thread(_get_top_processes, "disk")
+                proc_disk = await _get_top_folders() or await asyncio.to_thread(_get_top_processes, "disk")
                 current_stats.update(
                     {
                         "net_sent": tx_total,
