@@ -43,14 +43,17 @@ async function onTelegramAuth(data) {
             
             if (response.status === 403) {
                 const title = (typeof window.I18N !== 'undefined' && window.I18N.login_access_denied) ? window.I18N.login_access_denied : "Access Denied";
-                let msgTemplate = (typeof window.I18N !== 'undefined' && window.I18N.login_unauthorized) ? window.I18N.login_unauthorized : "User <b>@{username}</b> is not authorized.<br><br>Please ask the administrator to add your ID: <b>{id}</b>";
-                
-                const msg = msgTemplate.replace('{username}', uname).replace('{id}', uid);
-                
+                const rawTemplate = (typeof window.I18N !== 'undefined' && window.I18N.login_unauthorized)
+                    ? window.I18N.login_unauthorized.replace(/<br\s*\/?>/gi, '\n').replace(/<\/?b>/gi, '')
+                    : "User @{username} is not authorized.\n\nPlease ask the administrator to add your ID: {id}";
+                const alertMessage = rawTemplate
+                    .replace('{username}', String(uname))
+                    .replace('{id}', String(uid));
+
                 if (window.showModalAlert) {
-                    await window.showModalAlert(msg, title);
+                    await window.showModalAlert(alertMessage, title);
                 } else {
-                    alert(`${title}\n\n${msg.replace(/<br>/g, '\n').replace(/<b>/g, '').replace(/<\/b>/g, '')}`);
+                    alert(`${title}\n\n${alertMessage}`);
                 }
             } else {
                 const errTitle = (typeof window.I18N !== 'undefined' && window.I18N.web_error_short) ? window.I18N.web_error_short : "Auth Error";
@@ -66,20 +69,50 @@ async function onTelegramAuth(data) {
 }
 window.onTelegramAuth = onTelegramAuth;
 
+let magicIdModeActive = false;
+
+function hasTelegramAuthWidget() {
+    const container = document.getElementById('telegram-widget-container');
+    return Boolean(
+        (typeof window.TG_CLIENT_ID !== 'undefined' && window.TG_CLIENT_ID) ||
+        (container && container.querySelector('script'))
+    );
+}
+
 function toggleTelegramLoginMode(mode) {
     if (localStorage.getItem('telegram_only_mode') === '1' || (typeof window.TELEGRAM_ONLY_MODE !== 'undefined' && window.TELEGRAM_ONLY_MODE)) {
         return;
     }
     const container = document.getElementById('telegram-widget-container');
     const magicForm = document.getElementById('magic-link-form');
+    const switchToIdBtn = document.getElementById('switch-to-id-btn');
+    const loginOrSeparator = document.getElementById('login-or-separator');
+    const passwordLoginToggleBtn = document.getElementById('password-login-toggle-btn');
+    const backArrow = document.getElementById('back-arrow');
     if (!container || !magicForm) return;
 
     if (mode === 'id') {
+        magicIdModeActive = true;
         container.classList.add('hidden');
-        magicForm.classList.remove('hidden');
+        if (switchToIdBtn) switchToIdBtn.classList.add('hidden');
+        if (loginOrSeparator) loginOrSeparator.classList.add('hidden');
+        if (passwordLoginToggleBtn) passwordLoginToggleBtn.classList.add('hidden');
+        showFormElement(magicForm);
+        if (backArrow) {
+            backArrow.classList.remove('hidden');
+            backArrow.onclick = () => toggleTelegramLoginMode('widget');
+        }
     } else {
+        magicIdModeActive = false;
         magicForm.classList.add('hidden');
-        container.classList.remove('hidden');
+        if (backArrow) {
+            backArrow.classList.add('hidden');
+            backArrow.onclick = null;
+        }
+        showFormElement(container);
+        if (loginOrSeparator) showFormElement(loginOrSeparator);
+        if (switchToIdBtn) showFormElement(switchToIdBtn);
+        if (passwordLoginToggleBtn) showFormElement(passwordLoginToggleBtn);
     }
 }
 window.toggleTelegramLoginMode = toggleTelegramLoginMode;
@@ -141,9 +174,9 @@ function setLoginLanguage(lang) {
     document.cookie = "guest_lang=" + lang + "; path=/; max-age=31536000";
     updateLangSlider(lang);
 
-    if (typeof window.I18N_ALL !== 'undefined' && window.I18N_ALL[lang]) {
-        const dict = window.I18N_ALL[lang];
-        window.I18N = dict;
+    const selectedDict = typeof window.I18N_ALL !== 'undefined' ? Reflect.get(window.I18N_ALL, lang) : null;
+    if (selectedDict) {
+        window.I18N = selectedDict;
 
         const elements = document.querySelectorAll('[data-i18n]');
         elements.forEach(el => {
@@ -154,20 +187,24 @@ function setLoginLanguage(lang) {
         setTimeout(() => {
             elements.forEach(el => {
                 const key = el.getAttribute('data-i18n');
-                if (dict[key]) {
-                    if (el.tagName === 'INPUT') el.placeholder = dict[key];
-                    else window.setSafeHTML(el, dict[key]);
+                const translated = key ? Reflect.get(selectedDict, key) : null;
+                if (translated) {
+                    if (el.tagName === 'INPUT') el.placeholder = translated;
+                    else window.setSafeHTML(el, translated);
                 }
                 el.style.opacity = '1';
             });
 
-            if (dict.web_title) document.title = dict.web_title;
+            const webTitle = Reflect.get(selectedDict, 'web_title');
+            if (webTitle) document.title = webTitle;
 
             const gh = document.querySelector('a[title="GitHub"]');
-            if (gh && dict['login_github_tooltip']) gh.title = dict['login_github_tooltip'];
+            const ghTooltip = Reflect.get(selectedDict, 'login_github_tooltip');
+            if (gh && ghTooltip) gh.title = ghTooltip;
 
             const sp = document.querySelector('button[title="Support"]');
-            if (sp && dict['login_support_tooltip']) sp.title = dict['login_support_tooltip'];
+            const spTooltip = Reflect.get(selectedDict, 'login_support_tooltip');
+            if (sp && spTooltip) sp.title = spTooltip;
         }, 200);
     }
 }
@@ -250,9 +287,10 @@ async function requestPasswordReset() {
         return;
     }
 
-    const originalText = btn.innerText;
+    const btnLabel = btn.querySelector('[data-i18n]') || btn;
+    const originalText = btnLabel.textContent;
     btn.disabled = true;
-    btn.innerText = "...";
+    btnLabel.textContent = "...";
     if (errorBlock) errorBlock.classList.add('hidden');
 
     try {
@@ -312,7 +350,7 @@ async function requestPasswordReset() {
     } finally {
         if (btn) {
             btn.disabled = false;
-            btn.innerText = originalText;
+            btnLabel.textContent = originalText;
         }
     }
 }
@@ -339,8 +377,9 @@ async function submitNewPassword() {
         return;
     }
 
+    const btnLabel = btn.querySelector('[data-i18n]') || btn;
     btn.disabled = true;
-    btn.innerText = (typeof window.I18N !== 'undefined' && window.I18N.web_saving_btn) ? window.I18N.web_saving_btn : "Saving...";
+    btnLabel.textContent = (typeof window.I18N !== 'undefined' && window.I18N.web_saving_btn) ? window.I18N.web_saving_btn : "Saving...";
 
     try {
         const res = await fetch('/api/reset/confirm', {
@@ -375,13 +414,13 @@ async function submitNewPassword() {
             const errMsg = (typeof window.I18N !== 'undefined' && window.I18N.web_error) ? window.I18N.web_error.replace('{error}', data.error) : "Error: " + data.error;
             if (window.showModalAlert) await window.showModalAlert(errMsg, errTitle);
             btn.disabled = false;
-            btn.innerText = (typeof window.I18N !== 'undefined' && window.I18N.web_save_btn) ? window.I18N.web_save_btn : "Save Password";
+            btnLabel.textContent = (typeof window.I18N !== 'undefined' && window.I18N.web_save_btn) ? window.I18N.web_save_btn : "Save Password";
         }
     } catch (e) {
         const connErrMsg = (typeof window.I18N !== 'undefined' && window.I18N.web_conn_error) ? window.I18N.web_conn_error.replace('{error}', e) : "Network error: " + e;
         if (window.showModalAlert) await window.showModalAlert(connErrMsg, errTitle);
         btn.disabled = false;
-        btn.innerText = (typeof window.I18N !== 'undefined' && window.I18N.web_save_btn) ? window.I18N.web_save_btn : "Save Password";
+        btnLabel.textContent = (typeof window.I18N !== 'undefined' && window.I18N.web_save_btn) ? window.I18N.web_save_btn : "Save Password";
     }
 }
 
@@ -389,25 +428,37 @@ function applyTelegramOnlyMode(enabled) {
     const loginOrSeparator = document.getElementById('login-or-separator');
     const passwordLoginToggleBtn = document.getElementById('password-login-toggle-btn');
     const switchToIdBtn = document.getElementById('switch-to-id-btn');
-    const switchToWidgetBtnContainer = document.getElementById('switch-to-widget-btn-container');
+    const backArrow = document.getElementById('back-arrow');
+    const cont = document.getElementById('telegram-widget-container');
+    const mForm = document.getElementById('magic-link-form');
 
-    if (loginOrSeparator) {
-        loginOrSeparator.classList.toggle('hidden', enabled);
-    }
-    if (passwordLoginToggleBtn) {
-        passwordLoginToggleBtn.classList.toggle('hidden', enabled);
-    }
-    if (switchToIdBtn) {
-        switchToIdBtn.classList.toggle('hidden', enabled);
-    }
-    if (switchToWidgetBtnContainer) {
-        switchToWidgetBtnContainer.classList.toggle('hidden', enabled);
-    }
     if (enabled) {
-        const cont = document.getElementById('telegram-widget-container');
-        const mForm = document.getElementById('magic-link-form');
+        magicIdModeActive = false;
+        if (loginOrSeparator) loginOrSeparator.classList.add('hidden');
+        if (passwordLoginToggleBtn) passwordLoginToggleBtn.classList.add('hidden');
+        if (switchToIdBtn) switchToIdBtn.classList.add('hidden');
         if (mForm) mForm.classList.add('hidden');
         if (cont) cont.classList.remove('hidden');
+        if (backArrow) backArrow.classList.add('hidden');
+        return;
+    }
+
+    if (magicIdModeActive && hasTelegramAuthWidget()) {
+        if (loginOrSeparator) loginOrSeparator.classList.add('hidden');
+        if (passwordLoginToggleBtn) passwordLoginToggleBtn.classList.add('hidden');
+        if (switchToIdBtn) switchToIdBtn.classList.add('hidden');
+        return;
+    }
+
+    if (loginOrSeparator) {
+        loginOrSeparator.classList.remove('hidden');
+    }
+    if (passwordLoginToggleBtn) {
+        passwordLoginToggleBtn.classList.remove('hidden');
+    }
+    if (switchToIdBtn) {
+        const widgetVisible = Boolean(cont && !cont.classList.contains('hidden'));
+        switchToIdBtn.classList.toggle('hidden', !widgetVisible);
     }
 }
 
@@ -422,8 +473,30 @@ async function refreshTelegramOnlyMode() {
     }
 }
 
+// --- Brand Favicon Fallback ---
+function initLoginBrandFaviconFallback() {
+    const img = document.getElementById('login-brand-favicon');
+    const badge = document.getElementById('login-brand-badge');
+    const fallback = document.getElementById('login-brand-fallback');
+    if (!img || !badge || !fallback) return;
+
+    function showFallback() {
+        img.classList.add('hidden');
+        fallback.classList.remove('hidden');
+        badge.classList.remove('bg-white/60', 'dark:bg-white/10', 'border', 'border-white/20', 'dark:border-white/10');
+        badge.classList.add('bg-gradient-to-tr', 'from-blue-500', 'to-purple-600');
+    }
+
+    if (img.complete && img.naturalWidth === 0) {
+        showFallback();
+    } else {
+        img.addEventListener('error', showFallback, { once: true });
+    }
+}
+
 // --- Initialization ---
 document.addEventListener("DOMContentLoaded", () => {
+    initLoginBrandFaviconFallback();
     // 0. Check for Telegram Mini App (Web App) initData
     if (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData) {
         const initData = window.Telegram.WebApp.initData;
@@ -554,14 +627,17 @@ document.addEventListener("DOMContentLoaded", () => {
     const botUsername = (typeof window.BOT_USERNAME !== 'undefined') ? window.BOT_USERNAME : "";
     const container = document.getElementById('telegram-widget-container');
     const magicForm = document.getElementById('magic-link-form');
+    const switchToIdBtn = document.getElementById('switch-to-id-btn');
 
-    const isIp = /^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/.test(window.location.hostname);
+    const hostParts = window.location.hostname.split('.');
+    const isIp = hostParts.length === 4 && hostParts.every(part => part.length > 0 && part.length <= 3 && [...part].every(ch => ch >= '0' && ch <= '9'));
     const isLocalhost = window.location.hostname === 'localhost';
     const isHttps = window.location.protocol === 'https:';
 
     if (tgClientId && container && magicForm) {
         container.classList.remove('hidden');
         magicForm.classList.add('hidden');
+        if (switchToIdBtn) switchToIdBtn.classList.remove('hidden');
     } else if (botUsername && !isIp && !isLocalhost && isHttps && container && magicForm) {
         const script = document.createElement('script');
         script.async = true;
@@ -574,6 +650,7 @@ document.addEventListener("DOMContentLoaded", () => {
         container.appendChild(script);
         container.classList.remove('hidden');
         magicForm.classList.add('hidden');
+        if (switchToIdBtn) switchToIdBtn.classList.remove('hidden');
     }
 
     const serverTelegramOnly = (typeof window.TELEGRAM_ONLY_MODE !== 'undefined') ? Boolean(window.TELEGRAM_ONLY_MODE) : false;

@@ -7,8 +7,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/jatixs/tgbotvpscp/releases/latest"><img src="https://img.shields.io/badge/version-v1.28.1-blue?style=for-the-badge" alt="Version 1.28.1"/></a>
-  <a href="https://github.com/jatixs/tgbotvpscp/releases/latest"><img src="https://img.shields.io/badge/build-100-purple?style=for-the-badge" alt="Build 100"/></a>
+  <a href="https://github.com/jatixs/tgbotvpscp/releases/latest"><img src="https://img.shields.io/badge/version-v1.28.2-blue?style=for-the-badge" alt="Version 1.28.2"/></a>
+  <a href="https://github.com/jatixs/tgbotvpscp/releases/latest"><img src="https://img.shields.io/badge/build-101-purple?style=for-the-badge" alt="Build 101"/></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-%233670A0.svg?style=for-the-badge&logo=python&logoColor=ffdd54" alt="Python"/></a>
   <a href="https://github.com/jatixs/tgbotvpscp/stargazers"><img src="https://img.shields.io/github/stars/jatixs/tgbotvpscp?style=for-the-badge&logo=github&color=gold" alt="GitHub Stars"/></a>
   <a href="https://github.com/jatixs/tgbotvpscp/releases"><img src="https://img.shields.io/github/downloads/jatixs/tgbotvpscp/total?style=for-the-badge&logo=github&color=blue" alt="Downloads"/></a>
@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <b>v1.28.1</b> — a professional ecosystem for monitoring and managing server infrastructure<br>
+  <b>v1.28.2</b> — a professional ecosystem for monitoring and managing server infrastructure<br>
   (Systemd / Docker / API / WebUI / PWA / Multi-Node / Remote SSH / Backup Manager)
 </p>
 
@@ -32,11 +32,11 @@
 
 ## 📋 Table of Contents
 
-1. [About](#%EF%B8%8F-about-the-project)
+1. [About](#-about-the-project)
 2. [Key Features](#-key-features)
-3. [Architecture](#%EF%B8%8F-architecture)
+3. [Architecture](#-architecture)
 4. [Quick Start](#-quick-start)
-5. [Web Interface](#%EF%B8%8F-web-interface)
+5. [Web Interface](#-web-interface)
 6. [Security](#-security)
 7. [Project Structure](#-project-structure)
 8. [Documentation](#-documentation)
@@ -44,7 +44,7 @@
 
 ---
 
-## ℹ️ About the Project
+## 📖 About the Project
 
 **VPS Manager Telegram Bot** is a comprehensive enterprise-class solution for managing server infrastructure via Telegram and web interface.
 
@@ -137,7 +137,7 @@
 
 ---
 
-## 🏗️ Architecture
+## 🧩 Architecture
 
 **Agent-Client Pattern** with centralized management:
 
@@ -197,9 +197,9 @@
    - Go to **Bot Settings** ➔ **Login Widget** (or open BotFather's web interface via the menu button).
    - **Client ID**: numeric ID of your bot (equals the bot token digits before the colon `:`, e.g. `1234567890`).
    - **Client Secret**: click **Generate Secret** (or **View Secret**) in the Login Widget settings and copy the generated secret key.
-   - Under **Allowed URLs**, add the exact URL of your panel login page:
+   - Under **Redirect URLs**, add the exact URL of your panel login page:
      `https://<your_domain_or_ip>/login` (e.g. `https://dashboard.example.com/login`), as well as the root origin `https://<your_domain_or_ip>/`.
-     > ⚠️ **Important:** Telegram OIDC strictly verifies `redirect_uri`. If the exact address with `/login` is not added to Allowed URLs, Telegram will fail on login with `redirect_uri required`.
+     > ⚠️ **Important:** Telegram OIDC strictly verifies `redirect_uri`. If the exact address with `/login` is not added to Redirect URLs, Telegram will fail on login with `redirect_uri required`.
 4. Ensure `curl` and `git` are installed:
    ```bash
    sudo apt update && sudo apt install -y curl git
@@ -246,7 +246,7 @@ The web dashboard supports one-click authorization via the official Telegram Log
 3. Go to **Bot Settings** ➔ **Login Widget**.
 4. **Client ID**: numeric ID of your bot. It is displayed in widget settings and equals the digits before the colon `:` in your bot token (e.g., if token is `1234567890:AAFn...`, Client ID is `1234567890`).
 5. **Client Secret**: click **Generate Secret** (or **View/Reset Secret**) in the Login Widget menu. Copy the generated secret key.
-6. **Allowed URLs**: click **Allowed URLs** (or **Link Domain**) and add:
+6. **Redirect URLs**: click **Redirect URLs** (or **Link Domain**) and add:
    - `https://<panel_domain>/login` (e.g. `https://dashboard.example.com/login`)
    - `https://<panel_domain>/`
    *(If the exact URL with `/login` is omitted, Telegram will return the `redirect_uri required` error on login attempts)*.
@@ -255,7 +255,7 @@ Agent routes: `GET /api/agent/https` advertises the HTTPS origin without a token
 
 ---
 
-## 🖥️ Web Interface
+## 💻 Web Interface
 
 ### Main Features
 
@@ -667,8 +667,8 @@ If you find this project useful, support it:
 ---
 
 <p align="center">
-  <b>Version:</b> 1.28.1 (Build 100)<br>
-  <b>Release Date:</b> November 21, 2026<br>
+  <b>Version:</b> 1.28.2 (Build 101)<br>
+  <b>Release Date:</b> December 7, 2026<br>
   <b>License:</b> GPL-3.0 license<br>
   <b>Status:</b> Release<br>
   <br>

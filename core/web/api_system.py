@@ -18,7 +18,7 @@ from .. import node_updates, nodes_db
 
 # Lazy imports for modules
 from .. import shared_state
-from ..auth import get_user_name, save_users_async
+from ..auth import build_user_record, get_user_name, save_users_async
 from ..config import (
     ADMIN_USER_ID,
     BOT_LOG_DIR,
@@ -316,10 +316,7 @@ async def handle_user_action(request: web.Request) -> web.StreamResponse:
             if target_id in ALLOWED_USERS:
                 return encrypted_json_response({"error": "Exists"}, status=400)
 
-            ALLOWED_USERS[target_id] = {
-                "group": data.get("role", "users"),
-                "password_hash": None,
-            }
+            ALLOWED_USERS[target_id] = build_user_record(data.get("role", "users"))
             bot = request.app.get("bot")
             if bot:
                 await get_user_name(bot, target_id)

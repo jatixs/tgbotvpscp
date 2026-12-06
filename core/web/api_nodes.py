@@ -35,7 +35,7 @@ from ..config import (
 )
 from ..i18n import STRINGS, get_user_lang
 from ..i18n import get_text as _
-from ..network_addresses import node_ip_addresses
+from ..network_addresses import get_preferred_reverse_ptr, node_ip_addresses
 from ..messaging import send_alert
 from ..rbac import get_role_level as get_user_role_level
 from ..rbac import is_admin as _is_admin
@@ -56,6 +56,16 @@ from .sse import prepare_event_stream
 
 routes = web.RouteTableDef()
 
+ALLOWED_NODE_COMMANDS: Final[set[str]] = {
+    "selftest",
+    "uptime",
+    "traffic",
+    "top",
+    "speedtest",
+    "update",
+    "reboot",
+    "services_list",
+}
 ALLOWED_SERVICE_ACTIONS: Final[set[str]] = {"start", "stop", "restart"}
 SSE_ACCEPT_HEADER: Final[str] = "text/event-stream"
 NODES_MONITOR_STREAM_INTERVAL: Final[float] = 10.0
@@ -185,6 +195,10 @@ async def process_node_result_background(
                 else:
                     resolved_params[param_key] = param_value
             final_text = _(key, lang, **resolved_params)
+            if cmd == "selftest" and key == "node_selftest_results_body":
+                ptr = await get_preferred_reverse_ptr(params.get("ipv4", ""), params.get("ipv6", ""))
+                if ptr:
+                    final_text += "\n" + _("selftest_reverse_ptr", lang, ptr=escape_html(ptr))
         except Exception as exc:
             logging.error("Error processing i18n node result: %s", exc)
             final_text = str(text)
@@ -381,6 +395,8 @@ async def handle_heartbeat(request: web.Request) -> web.StreamResponse:
     stats = data.get("stats", {})
     client_report = node_updates.normalize_report(data.get("client_update"))
     stats["client_update"] = client_report
+    if client_report.get("version"):
+        stats["client_version"] = client_report["version"]
     results = data.get("results", [])
     if isinstance(data.get("agent_https"), bool):
         await nodes_db.update_node_extra(token, "agent_https", data["agent_https"])
@@ -757,11 +773,12 @@ async def handle_nodes_monitor_command(request: web.Request) -> web.StreamRespon
             node_id = int(data.get("node_id", 0))
         except (TypeError, ValueError):
             node_id = 0
-        command = decrypt_for_web(data.get("command"))
+        raw_command = data.get("command")
+        command = decrypt_for_web(raw_command).strip() if isinstance(raw_command, str) else ""
 
         if node_id <= 0 or not command:
             return encrypted_json_response({"error": "Node ID and command required"}, status=400)
-        if command not in ["restart", "reboot"]:
+        if command not in ALLOWED_NODE_COMMANDS:
             return encrypted_json_response({"error": "Invalid command"}, status=400)
 
         node = await nodes_db.get_node_by_id(node_id)

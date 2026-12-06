@@ -1,8 +1,8 @@
 import asyncio
+import concurrent.futures
 import json
 import logging
 import re
-import subprocess
 import threading
 import time
 
@@ -64,22 +64,57 @@ def _is_displayable_service_status(status: str) -> bool:
 
 # --- Backend Logic ---
 
+
+async def _collect_exec(proc_coro, timeout: float | None = None) -> tuple[int, str, str]:
+    proc = await proc_coro
+    try:
+        coro = proc.communicate()
+        stdout_b, stderr_b = (
+            await asyncio.wait_for(coro, timeout=timeout)
+            if timeout is not None
+            else await coro
+        )
+    except asyncio.TimeoutError:
+        if proc.returncode is None:
+            proc.kill()
+            await proc.wait()
+        raise
+    returncode = 0 if proc.returncode is None else proc.returncode
+    return (
+        returncode,
+        stdout_b.decode("utf-8", errors="replace"),
+        stderr_b.decode("utf-8", errors="replace"),
+    )
+
+
+def _run_exec_sync(proc_coro, timeout: float | None = None) -> tuple[int, str, str]:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(_collect_exec(proc_coro, timeout))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, _collect_exec(proc_coro, timeout)).result()
+
+
 def get_systemd_status(service_name):
     try:
         service_name = _validate_name(service_name)
         # Check ActiveState and SubState and LoadState
-        cmd = ["systemctl", "show", "-p", "ActiveState,SubState,LoadState", "--", service_name]
-        # Use stdout/stderr pipe for compatibility with older python (capture_output added in 3.7)
-        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
-        result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        if result.returncode != 0:
-            combined_output = f"{result.stdout}\n{result.stderr}".lower()
+        returncode, stdout_text, stderr_text = _run_exec_sync(
+            asyncio.create_subprocess_exec(
+                "systemctl", "show", "-p", "ActiveState,SubState,LoadState", "--", service_name,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        )
+        if returncode != 0:
+            combined_output = f"{stdout_text}\n{stderr_text}".lower()
             if any(marker in combined_output for marker in ["not-found", "not found", "could not be found", "no such file"]):
                 return "not_found"
             return "unknown"
         
         props = {}
-        for line in result.stdout.splitlines():
+        for line in stdout_text.splitlines():
             if "=" in line:
                 k, v = line.split("=", 1)
                 props[k] = v.strip()
@@ -118,11 +153,15 @@ def get_docker_status(container_name):
          # Fallback to CLI
         try:
             container_name = _validate_name(container_name)
-            cmd = ["docker", "inspect", "-f", "{{.State.Status}}", "--", container_name]
-            # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
-            result = subprocess.run(cmd, capture_output=True, text=True)
-            if result.returncode == 0:
-                status = result.stdout.strip()
+            returncode, stdout_text, _stderr_text = _run_exec_sync(
+                asyncio.create_subprocess_exec(
+                    "docker", "inspect", "-f", "{{.State.Status}}", "--", container_name,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+            )
+            if returncode == 0:
+                status = stdout_text.strip()
                 return "running" if status == "running" else "stopped"
             # If docker inspect fails with non-zero, assume not found
             return "not_found"
@@ -141,11 +180,16 @@ def _bulk_systemd_statuses() -> dict[str, str]:
     """
     statuses: dict[str, str] = {}
     try:
-        cmd = ["systemctl", "list-units", "--type=service", "--all", "--plain", "--no-pager", "--no-legend"]
-        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
-        if result.returncode == 0:
-            for line in result.stdout.splitlines():
+        returncode, stdout_text, _stderr_text = _run_exec_sync(
+            asyncio.create_subprocess_exec(
+                "systemctl", "list-units", "--type=service", "--all", "--plain", "--no-pager", "--no-legend",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            ),
+            timeout=10,
+        )
+        if returncode == 0:
+            for line in stdout_text.splitlines():
                 parts = line.split()
                 if len(parts) < 4 or not parts[0].endswith(".service"):
                     continue
@@ -157,11 +201,16 @@ def _bulk_systemd_statuses() -> dict[str, str]:
                 else:
                     statuses[name] = "stopped"
 
-        cmd2 = ["systemctl", "list-unit-files", "--type=service", "--no-pager", "--no-legend"]
-        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
-        result2 = subprocess.run(cmd2, capture_output=True, text=True, timeout=10)
-        if result2.returncode == 0:
-            for line in result2.stdout.splitlines():
+        returncode2, stdout_text2, _stderr_text2 = _run_exec_sync(
+            asyncio.create_subprocess_exec(
+                "systemctl", "list-unit-files", "--type=service", "--no-pager", "--no-legend",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            ),
+            timeout=10,
+        )
+        if returncode2 == 0:
+            for line in stdout_text2.splitlines():
                 parts = line.split()
                 if not parts or not parts[0].endswith(".service"):
                     continue
@@ -188,15 +237,20 @@ def _bulk_docker_statuses() -> dict[str, str]:
             client.close()
     except ImportError:
         try:
-            cmd = ["docker", "ps", "-a", "--format", "{{.Names}}\t{{.State}}"]
-            # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
-            result = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
-            if result.returncode == 0:
-                for line in result.stdout.splitlines():
+            returncode, stdout_text, _stderr_text = _run_exec_sync(
+                asyncio.create_subprocess_exec(
+                    "docker", "ps", "-a", "--format", "{{.Names}}\t{{.State}}",
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                ),
+                timeout=10,
+            )
+            if returncode == 0:
+                for line in stdout_text.splitlines():
                     name, _sep, state = line.strip().partition("\t")
                     if name:
                         statuses[name] = "running" if state == "running" else "stopped"
-        except (OSError, subprocess.SubprocessError) as exc:
+        except (OSError, asyncio.TimeoutError) as exc:
             logging.debug("Docker CLI discovery is unavailable: %s", exc)
     except Exception as e:
         logging.debug(f"Docker not available: {e}")
@@ -369,21 +423,24 @@ async def perform_service_action(name, sType, action):
     except ValueError:
         return False, "Invalid service name"
     
-    cmd = []
-    if sType == "systemd":
-        cmd = ["sudo", "systemctl", action, "--", name]
-    elif sType == "docker":
-        cmd = ["docker", action, "--", name]
-    else:
+    if sType not in {"systemd", "docker"}:
         return False, "Unknown type"
-        
+
     try:
-        # nosemgrep: python.lang.security.audit.dangerous-asyncio-create-exec-audit.dangerous-asyncio-create-exec-audit
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
+        if sType == "systemd":
+            # nosemgrep: python.lang.security.audit.dangerous-asyncio-create-exec-audit.dangerous-asyncio-create-exec-audit
+            proc = await asyncio.create_subprocess_exec(
+                "sudo", "systemctl", action, "--", name,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        else:
+            # nosemgrep: python.lang.security.audit.dangerous-asyncio-create-exec-audit.dangerous-asyncio-create-exec-audit
+            proc = await asyncio.create_subprocess_exec(
+                "docker", action, "--", name,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
         stdout, stderr = await proc.communicate()
         # Statuses changed — drop the discovery cache so the UI sees the new state.
         invalidate_available_services_cache()
@@ -411,14 +468,19 @@ def get_systemd_service_info(service_name):
     }
     try:
         service_name = _validate_managed_target(service_name, "systemd")
-        cmd = ["systemctl", "show", "-p", 
-       "Description,LoadState,ActiveState,SubState,MainPID,MemoryCurrent,ActiveEnterTimestamp",
-       "--", service_name]
-        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
-        if result.returncode == 0:
+        returncode, stdout_text, _stderr_text = _run_exec_sync(
+            asyncio.create_subprocess_exec(
+                "systemctl", "show", "-p",
+                "Description,LoadState,ActiveState,SubState,MainPID,MemoryCurrent,ActiveEnterTimestamp",
+                "--", service_name,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            ),
+            timeout=5,
+        )
+        if returncode == 0:
             props = {}
-            for line in result.stdout.splitlines():
+            for line in stdout_text.splitlines():
                 if "=" in line:
                     k, v = line.split("=", 1)
                     props[k] = v.strip()
@@ -520,11 +582,16 @@ async def get_docker_container_info(container_name):
     }
     try:
         container_name = _validate_managed_target(container_name, "docker")
-        cmd = ["docker", "inspect", "--", container_name]
-        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
-        if result.returncode == 0:
-            data = json.loads(result.stdout)
+        returncode, stdout_text, _stderr_text = await _collect_exec(
+            asyncio.create_subprocess_exec(
+                "docker", "inspect", "--", container_name,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            ),
+            timeout=5,
+        )
+        if returncode == 0:
+            data = json.loads(stdout_text)
             if data and len(data) > 0:
                 container = data[0]
                 

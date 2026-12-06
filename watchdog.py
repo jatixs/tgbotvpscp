@@ -1,19 +1,47 @@
+import asyncio
 import http.client
 import json
 import logging
 import os
 import re
-import subprocess
 import sys
 import time
+from collections import deque
 from collections.abc import Callable
 from datetime import datetime, timedelta
+
+
+def _exec_watchdog_cmd(
+    proc_coro, timeout: float | None = None, check: bool = False
+) -> tuple[int, str, str]:
+    async def _run():
+        proc = await proc_coro
+        try:
+            coro = proc.communicate()
+            stdout_b, stderr_b = (
+                await asyncio.wait_for(coro, timeout=timeout)
+                if timeout is not None
+                else await coro
+            )
+        except asyncio.TimeoutError:
+            if proc.returncode is None:
+                proc.kill()
+                await proc.wait()
+            raise
+        returncode = 0 if proc.returncode is None else proc.returncode
+        stdout_text = stdout_b.decode("utf-8", errors="replace")
+        stderr_text = stderr_b.decode("utf-8", errors="replace")
+        if check and returncode != 0:
+            raise RuntimeError(stderr_text.strip() or f"Command exited with {returncode}")
+        return returncode, stdout_text, stderr_text
+
+    return asyncio.run(_run())
 
 
 def run_crash_alert_oneshot():
     """
     Ultra-lightweight oneshot handler for systemd OnFailure=tg-watchdog.service.
-    Uses only standard library (http.client, json, os, subprocess) for instant
+    Uses only standard library (http.client, json, os, asyncio) for instant
     startup and near-zero memory footprint (~7MB for ~1s, then exits).
     """
     base_dir = os.path.dirname(os.path.abspath(__file__))
@@ -62,18 +90,18 @@ def run_crash_alert_oneshot():
 
     if not error_tail:
         try:
-            # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
-            res = subprocess.run(  # nosec B603 B607
-                ["journalctl", "-u", bot_service, "-n", "15", "--no-pager"],
-                capture_output=True,
-                text=True,
+            _rc, stdout_text, _stderr = _exec_watchdog_cmd(
+                asyncio.create_subprocess_exec(
+                    "journalctl", "-u", bot_service, "-n", "15", "--no-pager",
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                ),
                 timeout=5,
-                check=False,
             )
-            if res.stdout:
-                error_tail = res.stdout.strip()
-        except Exception:
-            pass
+            if stdout_text:
+                error_tail = stdout_text.strip()
+        except Exception as exc:
+            logging.debug(f"Failed to read journalctl error tail: {exc}")
 
     safe_tail = (error_tail or "No log traceback available")[:1200]
     safe_tail = (
@@ -126,8 +154,8 @@ def run_crash_alert_oneshot():
         with open(os.path.join(watchdog_log_dir, "watchdog.log"), "a", encoding="utf-8") as f:
             now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             f.write(f"{now_str} [CRASH_ALERT] Sent crash notification for {bot_service}\n")
-    except Exception:
-        pass
+    except Exception as exc:
+        print(f"Failed to write watchdog crash log: {exc}", file=sys.stderr)
 
     sys.exit(0)
 
@@ -290,8 +318,8 @@ def process_startup_flags():
         finally:
             try:
                 os.remove(RESTART_FLAG_FILE)
-            except Exception:
-                pass
+            except Exception as exc:
+                logging.debug(f"Failed to remove restart flag file: {exc}")
 
     if os.path.exists(REBOOT_FLAG_FILE):
         try:
@@ -315,8 +343,8 @@ def process_startup_flags():
         finally:
             try:
                 os.remove(REBOOT_FLAG_FILE)
-            except Exception:
-                pass
+            except Exception as exc:
+                logging.debug(f"Failed to remove reboot flag file: {exc}")
 
 
 def send_or_edit_telegram_alert(
@@ -431,15 +459,11 @@ def check_bot_log_for_errors():
                 current_bot_log_file = yesterday_log
             else:
                 return (None, {})
-        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
-        result = subprocess.run(
-            ["tail", "-n", "20", current_bot_log_file],
-            capture_output=True, text=True, check=False, encoding="utf-8", errors="ignore",
-        )
-        if result.returncode != 0:
-            return ("watchdog_log_read_error", {"error": result.stderr or "Unknown error"})
-            
-        log_content = result.stdout
+        try:
+            with open(current_bot_log_file, "r", encoding="utf-8", errors="ignore") as f:
+                log_content = "".join(deque(f, maxlen=20))
+        except OSError as exc:
+            return ("watchdog_log_read_error", {"error": str(exc)})
         if "critical" in log_content.lower() or "error" in log_content.lower():
             last_error_line = ""
             for line in log_content.splitlines():
@@ -480,11 +504,16 @@ def check_bot_service_systemd():
     is_utc = False
     
     try:
-        cmd = ["systemctl", "show", BOT_SERVICE_NAME, "-p", "ActiveState,SubState,ActiveEnterTimestamp"]
-        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
-        result = subprocess.run(cmd, capture_output=True, text=True, check=True)
+        _rc, stdout_text, _stderr = _exec_watchdog_cmd(
+            asyncio.create_subprocess_exec(
+                "systemctl", "show", BOT_SERVICE_NAME, "-p", "ActiveState,SubState,ActiveEnterTimestamp",
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            ),
+            check=True,
+        )
         props = {}
-        for line in result.stdout.splitlines():
+        for line in stdout_text.splitlines():
             if "=" in line:
                 k, v = line.split("=", 1)
                 props[k] = v.strip()
@@ -500,9 +529,14 @@ def check_bot_service_systemd():
             actual_state = "activating"
         elif active_state == "inactive" or active_state == "failed":
             actual_state = "inactive" if active_state == "inactive" else "failed"
-            # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
-            status_res = subprocess.run(["systemctl", "status", BOT_SERVICE_NAME], capture_output=True, text=True)
-            status_output_full = status_res.stdout.strip()
+            _status_rc, status_stdout, _status_stderr = _exec_watchdog_cmd(
+                asyncio.create_subprocess_exec(
+                    "systemctl", "status", BOT_SERVICE_NAME,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+            )
+            status_output_full = status_stdout.strip()
             
     except Exception as e:
         logging.error(f"Systemd check error: {e}")
@@ -511,8 +545,14 @@ def check_bot_service_systemd():
 
     def restart_service_systemd():
         try:
-            # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
-            subprocess.run(["sudo", "systemctl", "restart", BOT_SERVICE_NAME], check=True)
+            _exec_watchdog_cmd(
+                asyncio.create_subprocess_exec(
+                    "sudo", "systemctl", "restart", BOT_SERVICE_NAME,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                ),
+                check=True,
+            )
         except Exception as e:
             send_or_edit_telegram_alert("watchdog_restart_fail", "bot_restart_fail", None, service_name=BOT_SERVICE_NAME, error=str(e))
 

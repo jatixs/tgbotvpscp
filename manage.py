@@ -9,7 +9,6 @@ import getpass
 import logging
 import os
 import shutil
-import subprocess
 import sys
 import time
 
@@ -64,7 +63,7 @@ async def cmd_adduser(args):
     await auth.load_users_async()
     if args.id in shared_state.ALLOWED_USERS:
         raise ValueError(f"User {args.id} already exists")
-    shared_state.ALLOWED_USERS[args.id] = {"group": "admins", "password_hash": None}
+    shared_state.ALLOWED_USERS[args.id] = auth.build_user_record("admins")
     shared_state.USER_NAMES[str(args.id)] = args.name
     await auth.save_users_async()
     print(f"Admin {args.name} (ID: {args.id}) added.")
@@ -91,7 +90,7 @@ async def cmd_webpass(args):
     if isinstance(user, dict):
         user_data = user
     else:
-        user_data = {"group": "admins", "password_hash": None}
+        user_data = auth.build_user_record("admins")
     user_data["group"] = "admins"
     user_data["password_hash"] = PasswordHasher().hash(new_pass)
     shared_state.ALLOWED_USERS[config.ADMIN_USER_ID] = user_data
@@ -217,6 +216,23 @@ def _docker_compose_profile() -> str:
     return profile
 
 
+async def _capture_process(proc_coro, timeout: float) -> tuple[int, str, str]:
+    process = await proc_coro
+    try:
+        stdout_b, stderr_b = await asyncio.wait_for(process.communicate(), timeout=timeout)
+    except asyncio.TimeoutError:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
+        raise
+    returncode = 0 if process.returncode is None else process.returncode
+    return (
+        returncode,
+        stdout_b.decode("utf-8", errors="replace"),
+        stderr_b.decode("utf-8", errors="replace"),
+    )
+
+
 async def cmd_restart(args):
     print("Restarting bot service...")
     is_docker = os.environ.get("DEPLOY_MODE") == "docker"
@@ -226,21 +242,40 @@ async def cmd_restart(args):
             compose = await _docker_compose_command()
             profile = _docker_compose_profile()
             container = f"tg-bot-{profile}"
-            command = [*compose, "--profile", profile, "restart", container]
+            if compose[1:2] == ["compose"]:
+                returncode, stdout_text, stderr_text = await _capture_process(
+                    asyncio.create_subprocess_exec(
+                        "docker", "compose", "--profile", profile, "restart", container,
+                        cwd=base_dir,
+                        stdout=asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.PIPE,
+                    ),
+                    timeout=60,
+                )
+            else:
+                returncode, stdout_text, stderr_text = await _capture_process(
+                    asyncio.create_subprocess_exec(
+                        "docker-compose", "--profile", profile, "restart", container,
+                        cwd=base_dir,
+                        stdout=asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.PIPE,
+                    ),
+                    timeout=60,
+                )
         else:
-            command = ["sudo", "systemctl", "restart", "tg-bot"]
-        result = subprocess.run(
-            command,
-            cwd=base_dir,
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=False,
-        )
-        if result.returncode:
-            raise RuntimeError(result.stderr.strip() or result.stdout.strip() or "restart command failed")
+            returncode, stdout_text, stderr_text = await _capture_process(
+                asyncio.create_subprocess_exec(
+                    "sudo", "systemctl", "restart", "tg-bot",
+                    cwd=base_dir,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                ),
+                timeout=60,
+            )
+        if returncode:
+            raise RuntimeError(stderr_text.strip() or stdout_text.strip() or "restart command failed")
         print("Restart command completed.")
-    except subprocess.TimeoutExpired:
+    except asyncio.TimeoutError:
         raise RuntimeError("Restart timed out")
     except Exception as e:
         raise RuntimeError(f"Restart failed: {e}") from e
@@ -287,18 +322,30 @@ async def cmd_status(args):
     if os.environ.get("DEPLOY_MODE") == "docker":
         compose = await _docker_compose_command()
         profile = _docker_compose_profile()
-        result = subprocess.run(
-            [*compose, "--profile", profile, "ps", "--format", "json"],
-            cwd=base_dir,
-            capture_output=True,
-            text=True,
-            timeout=10,
-            check=False,
-        )
-        if result.returncode:
-            raise RuntimeError(result.stderr.strip() or "docker compose ps failed")
+        if compose[1:2] == ["compose"]:
+            returncode, stdout_text, stderr_text = await _capture_process(
+                asyncio.create_subprocess_exec(
+                    "docker", "compose", "--profile", profile, "ps", "--format", "json",
+                    cwd=base_dir,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                ),
+                timeout=10,
+            )
+        else:
+            returncode, stdout_text, stderr_text = await _capture_process(
+                asyncio.create_subprocess_exec(
+                    "docker-compose", "--profile", profile, "ps", "--format", "json",
+                    cwd=base_dir,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                ),
+                timeout=10,
+            )
+        if returncode:
+            raise RuntimeError(stderr_text.strip() or "docker compose ps failed")
         print("Docker mode:")
-        output = result.stdout.strip()
+        output = stdout_text.strip()
         if not output:
             print("  No containers found")
             return
@@ -316,16 +363,17 @@ async def cmd_status(args):
             )
         return
 
-    result = subprocess.run(
-        ["systemctl", "is-active", "tg-bot"],
-        capture_output=True,
-        text=True,
+    returncode, stdout_text, stderr_text = await _capture_process(
+        asyncio.create_subprocess_exec(
+            "systemctl", "is-active", "tg-bot",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        ),
         timeout=10,
-        check=False,
     )
-    print(f"Systemd mode: {result.stdout.strip() or result.stderr.strip() or 'unknown'}")
-    if result.returncode not in {0, 3}:
-        raise RuntimeError(result.stderr.strip() or "systemctl status failed")
+    print(f"Systemd mode: {stdout_text.strip() or stderr_text.strip() or 'unknown'}")
+    if returncode not in {0, 3}:
+        raise RuntimeError(stderr_text.strip() or "systemctl status failed")
 
 
 def cmd_integrity(args):

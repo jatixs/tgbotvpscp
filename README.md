@@ -7,8 +7,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/jatixs/tgbotvpscp/releases/latest"><img src="https://img.shields.io/badge/version-v1.28.1-blue?style=for-the-badge" alt="Version 1.28.1"/></a>
-  <a href="https://github.com/jatixs/tgbotvpscp/releases/latest"><img src="https://img.shields.io/badge/build-100-purple?style=for-the-badge" alt="Build 100"/></a>
+  <a href="https://github.com/jatixs/tgbotvpscp/releases/latest"><img src="https://img.shields.io/badge/version-v1.28.2-blue?style=for-the-badge" alt="Version 1.28.2"/></a>
+  <a href="https://github.com/jatixs/tgbotvpscp/releases/latest"><img src="https://img.shields.io/badge/build-101-purple?style=for-the-badge" alt="Build 101"/></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-%233670A0.svg?style=for-the-badge&logo=python&logoColor=ffdd54" alt="Python"/></a>
   <a href="https://github.com/jatixs/tgbotvpscp/stargazers"><img src="https://img.shields.io/github/stars/jatixs/tgbotvpscp?style=for-the-badge&logo=github&color=gold" alt="GitHub Stars"/></a>
   <a href="https://github.com/jatixs/tgbotvpscp/releases"><img src="https://img.shields.io/github/downloads/jatixs/tgbotvpscp/total?style=for-the-badge&logo=github&color=blue" alt="Downloads"/></a>
@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <b>v1.28.1</b> — профессиональная экосистема для мониторинга и управления серверной инфраструктурой<br>
+  <b>v1.28.2</b> — профессиональная экосистема для мониторинга и управления серверной инфраструктурой<br>
   (Systemd / Docker / API / WebUI / PWA / Multi-Node / Remote SSH / Backup Manager)
 </p>
 
@@ -34,11 +34,11 @@
 
 ## 📋 Оглавление
 
-1. [О проекте](#%EF%B8%8F-о-проекте)
+1. [О проекте](#-о-проекте)
 2. [Ключевые возможности](#-ключевые-возможности)
-3. [Архитектура](#%EF%B8%8F-архитектура)
+3. [Архитектура](#-архитектура)
 4. [Быстрый старт](#-быстрый-старт)
-5. [Веб-интерфейс](#%EF%B8%8F-веб-интерфейс)
+5. [Веб-интерфейс](#-веб-интерфейс)
 6. [Безопасность](#-безопасность)
 7. [Структура проекта](#-структура-проекта)
 8. [Документация](#-документация)
@@ -46,7 +46,7 @@
 
 ---
 
-## ℹ️ О проекте
+## 📖 О проекте
 
 **VPS Manager Telegram Bot** — это комплексное решение enterprise-класса для управления серверной инфраструктурой через Telegram и веб-интерфейс.
 
@@ -139,7 +139,7 @@
 
 ---
 
-## 🏗️ Архитектура
+## 🧩 Архитектура
 
 **Паттерн Agent-Client** с централизованным управлением:
 
@@ -196,9 +196,9 @@
    - Перейдите в **Bot Settings** ➔ **Login Widget** (или откройте веб-интерфейс BotFather через кнопку в меню).
    - **Client ID**: числовой идентификатор вашего бота (совпадает с цифрами токена до двоеточия `:`, например `1234567890`).
    - **Client Secret**: нажмите **Generate Secret** (или **View Secret**) в настройках Login Widget и скопируйте сгенерированный секретный ключ.
-   - В разделе **Allowed URLs** добавьте точный адрес страницы входа вашей панели:
+   - В разделе **Redirect URLs** добавьте точный адрес страницы входа вашей панели:
      `https://<ваш_домен_или_ip>/login` (например: `https://dashboard.example.com/login`), а также корень `https://<ваш_домен_или_ip>/`.
-     > ⚠️ **Важно:** Telegram OIDC строго проверяет `redirect_uri`. Если точный адрес со страницей `/login` не добавлен в Allowed URLs, при попытке входа Telegram вернет ошибку `redirect_uri required`.
+     > ⚠️ **Важно:** Telegram OIDC строго проверяет `redirect_uri`. Если точный адрес со страницей `/login` не добавлен в Redirect URLs, при попытке входа Telegram вернет ошибку `redirect_uri required`.
 4. Убедитесь, что установлены `curl` и `git`:
    ```bash
    sudo apt update && sudo apt install -y curl git
@@ -245,7 +245,7 @@ Managed TLS принимает домен или глобальный публи
 3. Перейдите в **Bot Settings** ➔ **Login Widget**.
 4. **Client ID**: это числовой ID вашего бота. Он виден в окне Login Widget, а также совпадает с числовой частью вашего токена бота до двоеточия `:` (например, если токен `1234567890:AAFn...`, то Client ID равен `1234567890`).
 5. **Client Secret**: нажмите **Generate Secret** (или **View/Reset Secret**) в меню Login Widget. Скопируйте полученную строку секрета.
-6. **Allowed URLs (Разрешённые URL)**: нажмите **Allowed URLs** (или **Link Domain**) и укажите:
+6. **Redirect URLs**: нажмите **Redirect URLs** (или **Link Domain**) и укажите:
    - `https://<домен_панели>/login` (например: `https://dashboard.example.com/login`)
    - `https://<домен_панели>/`
    *(Если URL со страницей `/login` не указан, при входе Telegram вернёт ошибку `redirect_uri required`)*.
@@ -254,7 +254,7 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 
 ---
 
-## 🖥️ Веб-интерфейс
+## 💻 Веб-интерфейс
 
 ### Основные функции
 
@@ -666,7 +666,7 @@ python bot.py
 ---
 
 <p align="center">
-  <b>Версия:</b> 1.28.1 (Build 100)<br>
+  <b>Версия:</b> 1.28.2 (Build 101)<br>
   <b>Лицензия:</b> GPL-3.0 license<br>
   <b>Статус:</b> Релиз<br>
   <br>

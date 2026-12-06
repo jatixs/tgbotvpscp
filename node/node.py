@@ -2,7 +2,9 @@
 Metrics Collection Agent (Node Agent).
 Script running on remote servers (nodes). Collects system metrics and reports them to the master bot via HTTP.
 """
+import asyncio
 import collections
+import concurrent.futures
 import hashlib
 import hmac
 import html
@@ -14,7 +16,6 @@ import secrets
 import re
 import shutil
 import socket
-import subprocess
 import sys
 import threading
 import time
@@ -233,12 +234,8 @@ def get_speedtest_mode():
             logging.debug("Cannot read speedtest mode", exc_info=True)
 
     # Check if Ookla speedtest is available
-    try:
-        result = subprocess.run(['speedtest', '--version'], capture_output=True, timeout=5)
-        if result.returncode == 0 and b'Speedtest by Ookla' in result.stdout:
-            return 'OOKLA'
-    except (OSError, subprocess.SubprocessError):
-        logging.debug("Ookla speedtest unavailable", exc_info=True)
+    if _is_ookla_available():
+        return 'OOKLA'
 
     # Check if iperf3 is available
     if shutil.which('iperf3'):
@@ -247,15 +244,73 @@ def get_speedtest_mode():
     return 'AUTO'
 
 
+def _run_async_coro(coro):
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, coro).result()
+
+
+async def _communicate_with_timeout(proc, timeout_sec: float | None = None):
+    try:
+        coro = proc.communicate()
+        stdout, stderr = (
+            await asyncio.wait_for(coro, timeout=timeout_sec)
+            if timeout_sec is not None
+            else await coro
+        )
+        return proc.returncode, stdout, stderr
+    except asyncio.TimeoutError:
+        if proc.returncode is None:
+            proc.kill()
+            await proc.wait()
+        raise
+
+
+async def _exec_command(proc_coro, timeout_sec: float | None = None):
+    proc = await proc_coro
+    return await _communicate_with_timeout(proc, timeout_sec)
+
+
+def _is_ookla_available() -> bool:
+    try:
+        rc, stdout_b, _ = _run_async_coro(
+            _exec_command(
+                asyncio.create_subprocess_exec(
+                    "speedtest",
+                    "--version",
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                ),
+                timeout_sec=5,
+            )
+        )
+        return rc == 0 and b"Speedtest by Ookla" in stdout_b
+    except (OSError, asyncio.TimeoutError):
+        logging.debug("Ookla speedtest unavailable", exc_info=True)
+        return False
+
+
 def run_ookla_speedtest():
     """Run Ookla Speedtest CLI and return result dict."""
-    cmd = ["speedtest", "--accept-license", "--accept-gdpr", "--format=json"]
-    
+    async def _spawn_and_run():
+        proc = await asyncio.create_subprocess_exec(
+            "speedtest",
+            "--accept-license",
+            "--accept-gdpr",
+            "--format=json",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        return await _communicate_with_timeout(proc, 120)
+
     try:
-        result = subprocess.run(cmd, capture_output=True, timeout=120)
-        
-        if result.returncode == 0:
-            output = result.stdout.decode('utf-8', errors='ignore')
+        returncode, stdout, stderr = _run_async_coro(_spawn_and_run())
+
+        if returncode == 0:
+            output = stdout.decode('utf-8', errors='ignore')
             data = json.loads(output)
             
             download_speed = data.get("download", {}).get("bandwidth", 0) / 125000
@@ -276,9 +331,9 @@ def run_ookla_speedtest():
                 "url": result_url
             }
         else:
-            error = result.stderr.decode('utf-8', errors='ignore') or result.stdout.decode('utf-8', errors='ignore')
+            error = stderr.decode('utf-8', errors='ignore') or stdout.decode('utf-8', errors='ignore')
             return {"success": False, "error": error[:500]}
-    except subprocess.TimeoutExpired:
+    except (asyncio.TimeoutError, TimeoutError):
         return {"success": False, "error": "Timeout (120s)"}
     except json.JSONDecodeError as e:
         return {"success": False, "error": f"JSON parse error: {e}"}
@@ -510,8 +565,8 @@ class SSHMonitor:
                 self.file_handle.close()
                 self._open_log_file()
                 return []
-        except Exception:
-            pass
+        except OSError as exc:
+            logging.debug(f"Failed to stat log file {self.current_file}: {exc}")
 
         events = []
         try:
@@ -576,12 +631,15 @@ def get_external_ip():
 
     try:
         # Security: Use exec instead of shell to prevent injection
-        proc = subprocess.Popen(
-            ["curl", "-4", "-s", "--max-time", "5", "ifconfig.me"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE
+        _rc, stdout, _ = _run_async_coro(
+            _exec_command(
+                asyncio.create_subprocess_exec(
+                    "curl", "-4", "-s", "--max-time", "5", "ifconfig.me",
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+            )
         )
-        stdout, _ = proc.communicate()
         res = stdout.decode().strip()
         if re.match(r"^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$", res):
             EXTERNAL_IP_CACHE = res
@@ -616,24 +674,34 @@ def get_services_status():
     for service in common_services:
         try:
             # First check if service exists (is-enabled or show LoadState)
-            proc_check = subprocess.run(
-                ["systemctl", "show", service, "-p", "LoadState"],
-                capture_output=True,
-                timeout=2
+            _rc_check, load_stdout, _ = _run_async_coro(
+                _exec_command(
+                    asyncio.create_subprocess_exec(
+                        "systemctl", "show", service, "-p", "LoadState",
+                        stdout=asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.PIPE,
+                    ),
+                    timeout_sec=2,
+                )
             )
-            load_state = proc_check.stdout.decode().strip()
+            load_state = load_stdout.decode().strip()
             
             # Skip if service is not found/not installed
             if "not-found" in load_state or "masked" in load_state:
                 continue
                 
             # Get actual status
-            proc = subprocess.run(
-                ["systemctl", "is-active", service],
-                capture_output=True,
-                timeout=2
+            _rc_status, status_stdout, _ = _run_async_coro(
+                _exec_command(
+                    asyncio.create_subprocess_exec(
+                        "systemctl", "is-active", service,
+                        stdout=asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.PIPE,
+                    ),
+                    timeout_sec=2,
+                )
             )
-            status = proc.stdout.decode().strip()
+            status = status_stdout.decode().strip()
             
             # Only add if service exists and has valid status
             if status in ["active", "inactive", "failed"]:
@@ -646,13 +714,18 @@ def get_services_status():
     
     # Also check for docker containers
     try:
-        proc = subprocess.run(
-            ["docker", "ps", "-a", "--format", "{{.Names}}:{{.Status}}"],
-            capture_output=True,
-            timeout=5
+        rc_docker, docker_stdout, _ = _run_async_coro(
+            _exec_command(
+                asyncio.create_subprocess_exec(
+                    "docker", "ps", "-a", "--format", "{{.Names}}:{{.Status}}",
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                ),
+                timeout_sec=5,
+            )
         )
-        if proc.returncode == 0:
-            for line in proc.stdout.decode().strip().split("\n"):
+        if rc_docker == 0:
+            for line in docker_stdout.decode().strip().split("\n"):
                 if ":" in line:
                     name, status = line.split(":", 1)
                     if name.strip():
@@ -677,24 +750,34 @@ def service_action(service_name, action, service_type="systemd"):
     try:
         if service_type == "docker":
             # Docker container commands
-            proc = subprocess.run(
-                ["docker", action, service_name],
-                capture_output=True,
-                timeout=60
+            rc, _stdout, stderr = _run_async_coro(
+                _exec_command(
+                    asyncio.create_subprocess_exec(
+                        "docker", action, service_name,
+                        stdout=asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.PIPE,
+                    ),
+                    timeout_sec=60,
+                )
             )
         else:
             # Systemd service commands
-            proc = subprocess.run(
-                ["systemctl", action, service_name],
-                capture_output=True,
-                timeout=30
+            rc, _stdout, stderr = _run_async_coro(
+                _exec_command(
+                    asyncio.create_subprocess_exec(
+                        "systemctl", action, service_name,
+                        stdout=asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.PIPE,
+                    ),
+                    timeout_sec=30,
+                )
             )
         
-        if proc.returncode == 0:
+        if rc == 0:
             return {"success": True, "message": f"Service {service_name} {action}ed successfully"}
         else:
-            return {"success": False, "error": proc.stderr.decode().strip()}
-    except subprocess.TimeoutExpired:
+            return {"success": False, "error": stderr.decode().strip()}
+    except asyncio.TimeoutError:
         return {"success": False, "error": "Timeout while executing service action"}
     except Exception as e:
         return {"success": False, "error": str(e)}
@@ -765,8 +848,9 @@ def get_top_processes(metric):
                 pass
 
         if metric == 'cpu':
+            cpu_count = psutil.cpu_count() or 1
             sorted_procs = sorted(procs, key=lambda p: p['cpu_percent'], reverse=True)[:3]
-            info_list = [f"{p['name']} ({p['cpu_percent']}%)" for p in sorted_procs]
+            info_list = [f"{p['name']} ({p['cpu_percent'] / cpu_count:.1f}%)" for p in sorted_procs]
         elif metric == 'ram':
             sorted_procs = sorted(procs, key=lambda p: p['memory_percent'], reverse=True)[:3]
             info_list = [f"{p['name']} ({p['memory_percent']:.1f}%)" for p in sorted_procs]
@@ -784,12 +868,30 @@ def _do_icmp_ping(target_ip="8.8.8.8"):
         target_ip = str(ipaddress.ip_address(target_ip))
         if platform.system().lower() == "windows":
             pattern = r"[=<](\d+)\s*ms"
-            proc = subprocess.run(["ping", "-n", "1", "-w", "2000", str(target_ip)], capture_output=True, timeout=5)
+            _rc, stdout, _ = _run_async_coro(
+                _exec_command(
+                    asyncio.create_subprocess_exec(
+                        "ping", "-n", "1", "-w", "2000", str(target_ip),
+                        stdout=asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.PIPE,
+                    ),
+                    timeout_sec=5,
+                )
+            )
         else:
             pattern = r"time=([\d\.]+)\s*ms"
-            proc = subprocess.run(["ping", "-c", "1", "-W", "2", str(target_ip)], capture_output=True, timeout=5)
+            _rc, stdout, _ = _run_async_coro(
+                _exec_command(
+                    asyncio.create_subprocess_exec(
+                        "ping", "-c", "1", "-W", "2", str(target_ip),
+                        stdout=asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.PIPE,
+                    ),
+                    timeout_sec=5,
+                )
+            )
 
-        ping_match = re.search(pattern, proc.stdout.decode(errors="ignore"))
+        ping_match = re.search(pattern, stdout.decode(errors="ignore"))
         if ping_match:
             return float(ping_match.group(1))
     except Exception:
@@ -873,8 +975,8 @@ def get_system_stats():
                     parsed = urlparse(AGENT_BASE_URL)
                     target_ip = socket.gethostbyname(parsed.hostname) if parsed.hostname else "8.8.8.8"
                     target_port = parsed.port if parsed.port else (443 if parsed.scheme == "https" else 80)
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logging.debug(f"Failed to resolve AGENT_BASE_URL for ping: {exc}")
 
             ping_mode = GLOBAL_PING_MODE
             if ping_mode == "icmp":
@@ -901,8 +1003,8 @@ def get_system_stats():
                     if resp.status_code in {200, 204, 301, 302, 403, 404, 405, 500}:
                         LAST_PING_MS = round((time.time() - t_http) * 1000, 1)
                         success = True
-                except Exception:
-                    pass
+                except Exception as exc:
+                    logging.debug(f"HTTP ping to {target_http} failed: {exc}")
             
             if not success:
                 icmp_ms = _do_icmp_ping(target_ip)
@@ -1060,20 +1162,34 @@ def get_public_iperf_server(exclude_ru=True):
 
 def measure_ping(host: str) -> float:
     """Measure ping to a host, returns average ping in ms or None on failure"""
-    if parse_public_ip(host) is None:
+    target_ip = parse_public_ip(host)
+    if target_ip is None:
         logging.warning("Skipping ping to invalid host from server list: %r", host)
         return None
+
+    async def _spawn_and_ping():
+        proc = await asyncio.create_subprocess_exec(
+            "ping",
+            "-c",
+            "2",
+            "-W",
+            "2",
+            str(target_ip),
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        return await _communicate_with_timeout(proc, 5)
+
     try:
         # Linux ping command
-        cmd = ["ping", "-c", "2", "-W", "2", host]
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
-        if result.returncode == 0:
+        returncode, stdout, _ = _run_async_coro(_spawn_and_ping())
+        if returncode == 0:
             # Parse: rtt min/avg/max/mdev = 1.234/5.678/9.012/1.234 ms
-            match = re.search(r"rtt min/avg/max/mdev = [\d.]+/([\d.]+)/", result.stdout)
+            match = re.search(r"rtt min/avg/max/mdev = [\d.]+/([\d.]+)/", stdout.decode("utf-8", errors="ignore"))
             if match:
                 return float(match.group(1))
     except Exception as e:
-        logging.debug(f"Ping to {host} failed: {e}")
+        logging.debug(f"Ping to {target_ip} failed: {e}")
     return None
 
 def record_command_result(task, result):
@@ -1148,12 +1264,15 @@ def _execute_command(task):
 
         elif cmd == "top":
             try:
-                proc = subprocess.Popen(
-                    ["ps", "-eo", "pid,user,%cpu,%mem,time,comm", "--sort=-%cpu"],
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE
+                _rc, stdout, _ = _run_async_coro(
+                    _exec_command(
+                        asyncio.create_subprocess_exec(
+                            "ps", "-eo", "pid,user,%cpu,%mem,time,comm", "--sort=-%cpu",
+                            stdout=asyncio.subprocess.PIPE,
+                            stderr=asyncio.subprocess.PIPE,
+                        )
+                    )
                 )
-                stdout, _ = proc.communicate()
                 all_lines = stdout.decode().split('\n')
                 # Skip the header line (first line), take up to 10 data lines
                 data_lines = [l for l in all_lines[1:] if l.strip()][:10]
@@ -1215,12 +1334,15 @@ def _execute_command(task):
             ext_ipv4 = stats.get("external_ip") or ""
             if not ext_ipv4:
                 try:
-                    proc = subprocess.Popen(
-                        ["curl", "-4", "-s", "--max-time", "3", "ifconfig.me"],
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.PIPE
+                    _rc4, stdout, _ = _run_async_coro(
+                        _exec_command(
+                            asyncio.create_subprocess_exec(
+                                "curl", "-4", "-s", "--max-time", "3", "ifconfig.me",
+                                stdout=asyncio.subprocess.PIPE,
+                                stderr=asyncio.subprocess.PIPE,
+                            )
+                        )
                     )
-                    stdout, _ = proc.communicate()
                     ext_ipv4 = stdout.decode().strip()
                 except Exception:
                     ext_ipv4 = ""
@@ -1228,12 +1350,15 @@ def _execute_command(task):
             # Fetch IPv6
             ext_ipv6 = ""
             try:
-                proc = subprocess.Popen(
-                    ["curl", "-6", "-s", "--max-time", "3", "ifconfig.me"],
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE
+                _rc6, stdout, _ = _run_async_coro(
+                    _exec_command(
+                        asyncio.create_subprocess_exec(
+                            "curl", "-6", "-s", "--max-time", "3", "ifconfig.me",
+                            stdout=asyncio.subprocess.PIPE,
+                            stderr=asyncio.subprocess.PIPE,
+                        )
+                    )
                 )
-                stdout, _ = proc.communicate()
                 candidate = stdout.decode().strip()
                 if ":" in candidate:
                     ext_ipv6 = candidate
@@ -1319,14 +1444,7 @@ def _execute_command(task):
                     mode = 'IPERF3'
                 else:
                     # Check if Ookla is available
-                    try:
-                        result = subprocess.run(['speedtest', '--version'], capture_output=True, timeout=5)
-                        if result.returncode == 0 and b'Speedtest by Ookla' in result.stdout:
-                            mode = 'OOKLA'
-                        else:
-                            mode = 'IPERF3'
-                    except Exception:
-                        mode = 'IPERF3'
+                    mode = 'OOKLA' if _is_ookla_available() else 'IPERF3'
             
             if mode == 'OOKLA':
                 # Use Ookla Speedtest CLI
@@ -1385,25 +1503,43 @@ def _execute_command(task):
                     ul_speed = 0.0
                     
                     # Download test
-                    cmd_dl = ["iperf3", "-c", host, "-p", str(port), "-J", "-t", "5", "-4", "-R"]
                     try:
-                        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
-                        res_dl = subprocess.check_output(
-                            cmd_dl, stderr=subprocess.STDOUT, timeout=30).decode()
+                        rc_dl, stdout_dl, _ = _run_async_coro(
+                            _exec_command(
+                                asyncio.create_subprocess_exec(
+                                    "iperf3", "-c", host, "-p", str(port), "-J", "-t", "5", "-4", "-R",
+                                    stdout=asyncio.subprocess.PIPE,
+                                    stderr=asyncio.subprocess.STDOUT,
+                                ),
+                                timeout_sec=30,
+                            )
+                        )
+                        if rc_dl != 0:
+                            raise RuntimeError(f"iperf3 failed ({rc_dl})")
+                        res_dl = stdout_dl.decode()
                         dl_speed = parse_iperf_json(res_dl, 'download')
-                    except subprocess.TimeoutExpired:
+                    except asyncio.TimeoutError:
                         logging.warning(f"DL test timeout for {host}:{port}")
                     except Exception as e:
                         logging.error(f"DL Test failed for {host}:{port}: {e}")
                     
                     # Upload test
-                    cmd_ul = ["iperf3", "-c", host, "-p", str(port), "-J", "-t", "5", "-4"]
                     try:
-                        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
-                        res_ul = subprocess.check_output(
-                            cmd_ul, stderr=subprocess.STDOUT, timeout=30).decode()
+                        rc_ul, stdout_ul, _ = _run_async_coro(
+                            _exec_command(
+                                asyncio.create_subprocess_exec(
+                                    "iperf3", "-c", host, "-p", str(port), "-J", "-t", "5", "-4",
+                                    stdout=asyncio.subprocess.PIPE,
+                                    stderr=asyncio.subprocess.STDOUT,
+                                ),
+                                timeout_sec=30,
+                            )
+                        )
+                        if rc_ul != 0:
+                            raise RuntimeError(f"iperf3 failed ({rc_ul})")
+                        res_ul = stdout_ul.decode()
                         ul_speed = parse_iperf_json(res_ul, 'upload')
-                    except subprocess.TimeoutExpired:
+                    except asyncio.TimeoutError:
                         logging.warning(f"UL test timeout for {host}:{port}")
                     except Exception as e:
                         logging.error(f"UL Test failed for {host}:{port}: {e}")
@@ -1436,40 +1572,57 @@ def _execute_command(task):
             is_root = os.geteuid() == 0
             apt_env = {**os.environ, "DEBIAN_FRONTEND": "noninteractive"}
             deadline = time.monotonic() + 1800
+            returncode = 0
+            stdout_text = ""
+            stderr_text = ""
             try:
                 for step in (("update",), ("upgrade", "-y"), ("autoremove", "-y")):
-                    options = {
-                        "capture_output": True, "text": True, "env": apt_env,
-                        "timeout": max(0, deadline - time.monotonic()),
-                    }
+                    timeout_sec = max(0.1, deadline - time.monotonic())
                     # Both executables are fixed and step comes only from the literals above.
                     if is_root:
-                        result = subprocess.run(["/usr/bin/apt", *step], **options)  # nosec B603
-                    else:
-                        result = subprocess.run(  # nosec B603
-                            ["/usr/bin/sudo", "DEBIAN_FRONTEND=noninteractive", "/usr/bin/apt", *step], **options,
+                        proc_coro = asyncio.create_subprocess_exec(
+                            "/usr/bin/apt",
+                            *step,
+                            env=apt_env,
+                            stdout=asyncio.subprocess.PIPE,
+                            stderr=asyncio.subprocess.PIPE,
                         )
-                    if result.returncode:
+                    else:
+                        proc_coro = asyncio.create_subprocess_exec(
+                            "/usr/bin/sudo",
+                            "DEBIAN_FRONTEND=noninteractive",
+                            "/usr/bin/apt",
+                            *step,
+                            env=apt_env,
+                            stdout=asyncio.subprocess.PIPE,
+                            stderr=asyncio.subprocess.PIPE,
+                        )
+                    returncode, stdout_b, stderr_b = _run_async_coro(
+                        _exec_command(proc_coro, timeout_sec=timeout_sec)
+                    )
+                    stdout_text = stdout_b.decode("utf-8", errors="replace")
+                    stderr_text = stderr_b.decode("utf-8", errors="replace")
+                    if returncode:
                         break
-                if result.returncode == 0:
+                if returncode == 0:
                     result_payload = {
                         "type": "i18n",
                         "key": "update_success",
                         "params": {
-                            "output": html.escape((result.stdout or "")[-2000:])
+                            "output": html.escape(stdout_text[-2000:])
                         }
                     }
                 else:
-                    error_text = result.stderr or result.stdout or "Unknown error"
+                    error_text = stderr_text or stdout_text or "Unknown error"
                     result_payload = {
                         "type": "i18n",
                         "key": "update_fail",
                         "params": {
-                            "code": result.returncode,
+                            "code": returncode,
                             "error": html.escape(error_text[-2000:])
                         }
                     }
-            except subprocess.TimeoutExpired:
+            except asyncio.TimeoutError:
                 result_payload = {
                     "type": "i18n",
                     "key": "update_fail",
@@ -1488,7 +1641,15 @@ def _execute_command(task):
             record_command_result(task, result_payload)
             send_heartbeat()
             try:
-                subprocess.Popen(["reboot"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                async def _spawn_reboot():
+                    return await asyncio.create_subprocess_exec(
+                        "reboot",
+                        stdout=asyncio.subprocess.DEVNULL,
+                        stderr=asyncio.subprocess.DEVNULL,
+                        start_new_session=True,
+                    )
+
+                _run_async_coro(_spawn_reboot())
             except Exception as e:
                 logger.error(f"Failed to reboot: {e}")
             return
@@ -1532,7 +1693,7 @@ def _execute_command(task):
                 "params": {"error": f"Unknown command: {cmd}"}
             }
 
-    except subprocess.TimeoutExpired:
+    except asyncio.TimeoutError:
         result_payload = {
             "type": "i18n",
             "key": "error_with_details",
@@ -1561,8 +1722,8 @@ def check_agent_health():
         # Any non-5xx response means endpoint is reachable (even if /health is not implemented)
         if response.status_code < 500:
             return True
-    except Exception:
-        pass
+    except Exception as exc:
+        logging.debug("Health endpoint probe failed for %s: %s", health_url, exc)
 
     # If health endpoint doesn't exist or is unstable, check heartbeat endpoint reachability
     try:
