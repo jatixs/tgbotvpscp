@@ -112,25 +112,25 @@ window.initSettings = function () {
         nodeUpdatePlan = data.node_plan || null;
 
         const wrapper = document.createElement('div');
-        wrapper.className = 'w-full flex items-center justify-between gap-2.5 sm:gap-3';
+        wrapper.className = 'update-status-row';
 
         const leftCol = document.createElement('div');
-        leftCol.className = 'flex items-center gap-2.5 sm:gap-3 min-w-0';
+        leftCol.className = 'update-status-main';
 
         if (data.update_available) {
             const iconBox = document.createElement('div');
-            iconBox.className = 'w-7 h-7 rounded-lg bg-blue-500/10 text-blue-500 flex items-center justify-center flex-shrink-0';
+            iconBox.className = 'update-status-icon bg-blue-500/10 text-blue-500';
             iconBox.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" /></svg>';
 
             const textBox = document.createElement('div');
-            textBox.className = 'min-w-0';
+            textBox.className = 'update-status-text';
 
             const titleDiv = document.createElement('div');
-            titleDiv.className = 'font-bold text-xs sm:text-[13px] text-green-600 dark:text-green-400 leading-tight';
+            titleDiv.className = 'update-status-title font-bold text-green-600 dark:text-green-400';
             titleDiv.textContent = window.I18N?.web_update_available_title || "Update Available!";
 
             const infoDiv = document.createElement('div');
-            infoDiv.className = 'text-[11px] sm:text-xs text-gray-500 dark:text-gray-400 mt-0.5 truncate';
+            infoDiv.className = 'update-status-subtitle text-gray-500 dark:text-gray-400';
             infoDiv.textContent = (window.I18N?.web_update_info || "Current: {local} → New: {remote}")
                 .replace('{local}', data.local_version)
                 .replace('{remote}', data.remote_version);
@@ -143,14 +143,14 @@ window.initSettings = function () {
             if (btnDoUpdate) btnDoUpdate.classList.remove('d-none');
         } else {
             const iconBox = document.createElement('div');
-            iconBox.className = 'w-7 h-7 rounded-lg bg-green-500/10 text-green-500 flex items-center justify-center flex-shrink-0';
+            iconBox.className = 'update-status-icon bg-green-500/10 text-green-500';
             iconBox.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd" /></svg>';
 
             const textBox = document.createElement('div');
-            textBox.className = 'min-w-0';
+            textBox.className = 'update-status-text';
 
             const uptodateDiv = document.createElement('div');
-            uptodateDiv.className = 'text-xs sm:text-[13px] font-medium text-gray-900 dark:text-white leading-snug';
+            uptodateDiv.className = 'update-status-title font-medium text-gray-900 dark:text-white';
             uptodateDiv.textContent = (window.I18N?.web_update_uptodate || "Latest version installed ({version})").replace('{version}', data.local_version);
 
             textBox.appendChild(uptodateDiv);
@@ -165,7 +165,7 @@ window.initSettings = function () {
         const nodeUpdates = data.node_updates || [];
         if (nodeUpdates.length > 0) {
             const rightCol = document.createElement('div');
-            rightCol.className = 'flex items-center flex-shrink-0';
+            rightCol.className = 'update-status-actions';
 
             const total = nodeUpdates.length;
             const pendingCount = nodeUpdates.filter(n => n.status === 'pending').length;
@@ -177,15 +177,15 @@ window.initSettings = function () {
 
             if (pendingCount > 0) {
                 badgeText = (window.I18N?.web_nodes_pending_badge || "Ноды: {count} к обн.").replace('{count}', pendingCount);
-                badgeClass = 'bg-yellow-500/10 hover:bg-yellow-500/20 text-yellow-600 dark:text-yellow-400 border-yellow-500/30';
+                badgeClass = 'update-nodes-badge--pending';
                 dotClass = 'bg-yellow-500 animate-pulse';
             } else if (failedCount > 0) {
                 badgeText = (window.I18N?.web_nodes_failed_badge || "Ноды: {count} ошибка").replace('{count}', failedCount);
-                badgeClass = 'bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border-red-500/30';
+                badgeClass = 'update-nodes-badge--failed';
                 dotClass = 'bg-red-500';
             } else {
                 badgeText = (window.I18N?.web_nodes_all_updated_badge || "Ноды: все обновлены ({count})").replace('{count}', total);
-                badgeClass = 'bg-green-500/10 hover:bg-green-500/20 text-green-600 dark:text-green-400 border-green-500/30';
+                badgeClass = 'update-nodes-badge--ok';
                 dotClass = 'bg-green-500';
             }
 
@@ -193,10 +193,10 @@ window.initSettings = function () {
             nodeBtn.type = 'button';
             nodeBtn.id = 'btn-open-node-updates-modal';
             nodeBtn.title = window.I18N?.web_nodes_badge_tooltip || "Нажмите для просмотра списка нод";
-            nodeBtn.className = `inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full text-xs font-semibold border transition shadow-sm active:scale-95 cursor-pointer select-none ${badgeClass}`;
+            nodeBtn.className = `update-nodes-badge shadow-sm active:scale-95 ${badgeClass}`;
 
             const dotSpan = document.createElement('span');
-            dotSpan.className = `w-1.5 h-1.5 rounded-full ${dotClass} flex-shrink-0`;
+            dotSpan.className = `update-nodes-badge-dot ${dotClass}`;
 
             const badgeSpan = document.createElement('span');
             badgeSpan.className = 'whitespace-nowrap';
@@ -461,10 +461,16 @@ window.initSettings = function () {
         newBtn.addEventListener('click', async function () {
             newBtn.disabled = true;
             const checkingText = (typeof window.I18N !== 'undefined' && window.I18N.web_update_checking) ? window.I18N.web_update_checking : "Checking...";
+            const checkingRow = document.createElement('div');
+            checkingRow.className = 'update-status-checking';
+            const checkingIconBox = document.createElement('div');
+            checkingIconBox.className = 'update-status-icon bg-blue-500/10 text-blue-500 dark:text-blue-400';
+            checkingIconBox.appendChild(createSpinnerSvg('animate-spin h-4 w-4'));
             const spinnerSpan = document.createElement('span');
-            spinnerSpan.className = 'text-gray-500';
+            spinnerSpan.className = 'update-status-title font-medium text-gray-500 dark:text-gray-400';
             spinnerSpan.textContent = checkingText;
-            updateStatusArea.replaceChildren(createSpinnerSvg(), spinnerSpan);
+            checkingRow.append(checkingIconBox, spinnerSpan);
+            updateStatusArea.replaceChildren(checkingRow);
             if (btnDoUpdate) btnDoUpdate.classList.add('d-none');
             targetBranch = null;
             nodeUpdatePlan = null;
@@ -477,7 +483,7 @@ window.initSettings = function () {
             } catch (error) {
                 const errorText = (window.I18N.web_update_error || "Error: {error}").replace('{error}', error.message);
                 const span = document.createElement('span');
-                span.className = 'text-red-500 text-sm';
+                span.className = 'text-red-500 text-sm leading-snug break-words';
                 const icon = document.createElement('i');
                 icon.className = 'fas fa-exclamation-triangle mr-1';
                 span.appendChild(icon);
@@ -522,7 +528,7 @@ window.initSettings = function () {
 
             const updatingText = (typeof window.I18N !== 'undefined' && window.I18N.web_update_started) ? window.I18N.web_update_started : "Updating...";
             const updatingSpan = document.createElement('span');
-            updatingSpan.className = 'text-blue-600 dark:text-blue-400 font-medium animate-pulse';
+            updatingSpan.className = 'text-blue-600 dark:text-blue-400 text-sm font-medium leading-snug animate-pulse';
             updatingSpan.textContent = updatingText;
             updateStatusArea.replaceChildren(updatingSpan);
 
@@ -549,7 +555,7 @@ window.initSettings = function () {
             } catch (error) {
                 const errorText = (window.I18N.web_update_error || "Error: {error}").replace('{error}', error.message);
                 const errorSpan = document.createElement('span');
-                errorSpan.className = 'text-red-500 text-sm';
+                errorSpan.className = 'text-red-500 text-sm leading-snug break-words';
                 errorSpan.textContent = errorText;
                 updateStatusArea.replaceChildren(errorSpan);
                 if (updateProgress) updateProgress.classList.add('d-none');

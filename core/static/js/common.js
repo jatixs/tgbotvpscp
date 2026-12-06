@@ -792,6 +792,9 @@ const HAPTIC_CONTROL_SELECTOR = 'button, a[href], [role="button"], [role="switch
 function initHapticsFeedback() {
     let active = null;
     let pending = null;
+    let lastPointerWasTouch = false;
+    let lastRangeControl = null;
+    const rangeState = new WeakMap();
     const options = { capture: true, passive: true };
 
     function resolve(target) {
@@ -831,21 +834,41 @@ function initHapticsFeedback() {
     document.addEventListener('pointerdown', e => {
         pending = null;
         if (!e.isPrimary) return;
+        lastPointerWasTouch = e.pointerType === 'touch';
         clear();
         if (e.pointerType !== 'touch' || e.button !== 0) return;
         const item = resolve(e.target);
         if (!item) return;
         active = { ...item, id: e.pointerId, bounds: item.visual.getBoundingClientRect(),
             before: state(item.control), value: item.control.valueAsNumber, time: -Infinity, leave: handlePointerLeave };
+        if (item.kind === 'range') {
+            lastRangeControl = item.control;
+            rangeState.set(item.control, { value: item.control.valueAsNumber, time: -Infinity, pendingHaptic: false });
+        }
         item.visual.addEventListener('pointerleave', handlePointerLeave);
         if (item.kind === 'button') item.visual.classList.add('is-haptic-pressed');
         else item.control.classList.add('is-control-pressed');
+    }, options);
+
+    document.addEventListener('touchstart', e => {
+        lastPointerWasTouch = true;
+        const item = resolve(e.target);
+        if (item?.kind === 'range') {
+            lastRangeControl = item.control;
+            if (!rangeState.has(item.control)) {
+                rangeState.set(item.control, { value: item.control.valueAsNumber, time: -Infinity, pendingHaptic: false });
+            }
+        }
     }, options);
 
     document.addEventListener('pointermove', e => {
         if (active?.id === e.pointerId && active.kind !== 'range' && !inside(e)) clear();
     }, options);
     document.addEventListener('pointerup', e => {
+        if (lastRangeControl) {
+            const entry = rangeState.get(lastRangeControl);
+            if (entry) entry.time = -Infinity;
+        }
         if (active?.id !== e.pointerId) return;
         if (active.kind !== 'range' && inside(e)) {
             pending = active;
@@ -854,6 +877,12 @@ function initHapticsFeedback() {
         }
         clear();
     }, options);
+    document.addEventListener('touchend', () => {
+        if (lastRangeControl) {
+            const entry = rangeState.get(lastRangeControl);
+            if (entry) entry.time = -Infinity;
+        }
+    }, options);
     document.addEventListener('pointercancel', e => {
         if (active?.id === e.pointerId) clear();
     }, options);
@@ -861,24 +890,45 @@ function initHapticsFeedback() {
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) { clear(); pending = null; }
     });
-    document.addEventListener('keydown', () => { pending = null; }, options);
+    document.addEventListener('keydown', () => { pending = null; lastPointerWasTouch = false; }, options);
 
     document.addEventListener('input', e => {
-        if (active?.kind !== 'range' || active.control !== e.target) return;
+        if (!e.isTrusted) return;
         const control = e.target;
+        if (!(control instanceof Element) || !control.matches('input[type="range"]')) return;
+        if (control.closest(':disabled, [aria-disabled="true"], [inert]')) return;
+        if (!lastPointerWasTouch && active?.control !== control) return;
         const value = control.valueAsNumber;
-        if (active.value === value) return;
+        if (Number.isNaN(value)) return;
+        const prev = rangeState.get(control);
+        if (prev && prev.value === value) return;
         const now = performance.now();
         const edge = value === Number(control.min || 0) || value === Number(control.max || 100);
-        if (!edge && now - active.time < HAPTIC_RANGE_INTERVAL_MS) return;
-        active.value = value;
-        active.time = now;
-        playHaptic(edge ? HAPTIC_RANGE_EDGE_MS : HAPTIC_RANGE_MS);
+        if (!edge && prev && now - prev.time < HAPTIC_RANGE_INTERVAL_MS) return;
+        lastRangeControl = control;
+        const vibrated = playHaptic(edge ? HAPTIC_RANGE_EDGE_MS : HAPTIC_RANGE_MS);
+        rangeState.set(control, {
+            value,
+            time: vibrated ? now : (prev ? prev.time : -Infinity),
+            pendingHaptic: !vibrated
+        });
     }, options);
 
     document.addEventListener('change', e => {
-        if (pending?.kind !== 'toggle' || pending.control !== e.target ||
-            state(e.target) === pending.before) return;
+        const control = e.target;
+        if (e.isTrusted && control instanceof Element && control.matches('input[type="range"]')) {
+            const prev = rangeState.get(control);
+            if (lastPointerWasTouch && prev?.pendingHaptic && !control.closest(':disabled, [aria-disabled="true"], [inert]')) {
+                const value = control.valueAsNumber;
+                const edge = value === Number(control.min || 0) || value === Number(control.max || 100);
+                const vibrated = playHaptic(edge ? HAPTIC_RANGE_EDGE_MS : HAPTIC_RANGE_MS);
+                prev.pendingHaptic = !vibrated;
+                if (vibrated) prev.time = performance.now();
+            }
+            return;
+        }
+        if (pending?.kind !== 'toggle' || pending.control !== control ||
+            state(control) === pending.before) return;
         pending = null;
         playHaptic(HAPTIC_TOGGLE_MS);
     }, options);
@@ -905,12 +955,13 @@ function initHapticsFeedback() {
 }
 
 function playHaptic(duration) {
-    if (typeof duration !== 'number' || typeof navigator.vibrate !== 'function') return;
+    if (typeof duration !== 'number' || typeof navigator.vibrate !== 'function') return false;
     try {
-        if (localStorage.getItem('haptics_enabled') === 'false') return;
-        navigator.vibrate(duration);
+        if (localStorage.getItem('haptics_enabled') === 'false') return false;
+        return navigator.vibrate(duration) !== false;
     } catch (error) {
         console.debug('Haptic feedback unavailable:', error);
+        return false;
     }
 }
 

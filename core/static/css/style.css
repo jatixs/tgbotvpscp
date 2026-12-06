@@ -202,6 +202,7 @@ body > nav {
 
 input[type="range"] {
 	color: #3b82f6;
+	touch-action: pan-y;
 }
 
 input[type="range"].accent-purple-500 {
@@ -1379,6 +1380,10 @@ html.perf-mode::view-transition-new(*) {
 
 html.perf-mode .panel-page-enter {
     animation: none !important;
+}
+
+html.perf-mode .animate-fade-in-up.opacity-0 {
+    opacity: 1 !important;
 }
 
 html.perf-mode .animate-float,
@@ -3529,4 +3534,155 @@ html[data-panel-navigating]::view-transition-new(panel-main) {
     box-shadow: 0.42px 6.25px 0 -0.42px color-mix(in srgb, currentColor 45%, transparent),
         -5.42px 12.08px 0 -0.42px color-mix(in srgb, currentColor 45%, transparent),
         0.42px 12.08px 0 -0.42px color-mix(in srgb, currentColor 20%, transparent);
+}
+
+/* Bot update status box (settings page) */
+#update-status-area {
+    min-height: 60px;
+    padding: 0.75rem 1rem;
+}
+
+.update-status-row {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.625rem;
+}
+
+.update-status-main {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    min-width: 0;
+    width: 100%;
+}
+
+.update-status-icon {
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 0.5rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.update-status-text {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.update-status-title {
+    font-size: 0.8125rem;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.update-status-subtitle {
+    font-size: 0.75rem;
+    line-height: 1.35;
+    margin-top: 0.125rem;
+    overflow-wrap: anywhere;
+}
+
+.update-status-actions {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    padding-left: calc(1.75rem + 0.625rem);
+}
+
+.update-status-checking {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    min-width: 0;
+}
+
+.update-nodes-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.25rem 0.6875rem;
+    border-radius: 9999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25;
+    border-width: 1px;
+    border-style: solid;
+    cursor: pointer;
+    user-select: none;
+    transition: background-color 150ms ease, transform 150ms ease;
+}
+
+.update-nodes-badge-dot {
+    width: 0.375rem;
+    height: 0.375rem;
+    border-radius: 9999px;
+    flex-shrink: 0;
+}
+
+.update-nodes-badge--ok {
+    background-color: rgba(34, 197, 94, 0.1);
+    border-color: rgba(34, 197, 94, 0.3);
+    color: #16a34a;
+}
+.update-nodes-badge--ok:hover {
+    background-color: rgba(34, 197, 94, 0.2);
+}
+html.dark .update-nodes-badge--ok {
+    color: #4ade80;
+}
+
+.update-nodes-badge--pending {
+    background-color: rgba(234, 179, 8, 0.1);
+    border-color: rgba(234, 179, 8, 0.3);
+    color: #ca8a04;
+}
+.update-nodes-badge--pending:hover {
+    background-color: rgba(234, 179, 8, 0.2);
+}
+html.dark .update-nodes-badge--pending {
+    color: #facc15;
+}
+
+.update-nodes-badge--failed {
+    background-color: rgba(239, 68, 68, 0.1);
+    border-color: rgba(239, 68, 68, 0.3);
+    color: #dc2626;
+}
+.update-nodes-badge--failed:hover {
+    background-color: rgba(239, 68, 68, 0.2);
+}
+html.dark .update-nodes-badge--failed {
+    color: #f87171;
+}
+
+@media (min-width: 640px) {
+    #update-status-area {
+        min-height: 66px;
+    }
+
+    .update-status-row {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+    }
+
+    .update-status-main {
+        width: auto;
+        flex: 1 1 auto;
+        gap: 0.75rem;
+    }
+
+    .update-status-actions {
+        padding-left: 0;
+    }
+
+    .update-nodes-badge {
+        padding: 0.25rem 0.75rem;
+    }
 }
