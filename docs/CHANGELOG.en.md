@@ -19,15 +19,20 @@
 
 ### 🐛 Fixed
 * **Process CPU Usage on Multi-Core Servers:** Fixed CPU percentage calculation where each core counted as `100%` (causing values above `100%`); usage now maps accurately to `0–100%` of total server capacity.
+* **Node Mass Commands:** Restored command validation in `/api/nodes/monitor/command` so bulk node actions (`selftest`, `speedtest`, `update`, `reboot`, and others) execute instead of returning `400 Bad Request`, with succeeded/failed counts and clear API error messages in the Nodes Monitor.
+* **Login Card in Performance Mode:** Fixed the sign-in card disappearing when Lite / Performance mode disables animations, and preserved the active Magic Link ID screen during periodic Telegram-only status refreshes.
+* **Mobile Update Status & Modal Polish:** Fixed mobile layout wrapping and spinner alignment in the Settings update status block, added smooth transitions and proper layering for the Ping Target and Meta modals, and rendered country flag icons properly inside the Node Updates modal.
+* **Range Slider Touch Haptics:** Fixed touch tracking on range sliders so haptic feedback triggers reliably on the first drag, track tap, and after interrupted gestures.
 * **Login Language Switcher:** Fixed language switching on the sign-in page so all labels, titles, and tooltips update properly.
 * **Background Error Logging:** Removed silent error swallowing in background monitoring, node agents, and live panel streams so failures are recorded in logs for faster troubleshooting.
 
 ### ✨ Changed
 * **Redesigned Agent & Node Updates Block:** Overhauled the updates section in Settings with a compact cluster status badge, a glassmorphic node-by-node breakdown modal with status borders, and each node's actual client version.
+* **Refined Sign-In & Magic Link UX:** Moved Magic Link into a dedicated button above Password Login with unified transition animations, replaced the text back link with a redesigned circular back arrow, and used the PWA favicon as the sign-in badge with an automatic fallback icon.
 * **More Flexible Touch & Haptic Feedback:** Reworked vibration feedback for confirmed actions and switches, and scoped elastic toggle scaling strictly to touch screens while respecting reduced-motion preferences.
-* **Visual Polish:** Added compact tooltip terminal icons, Telegram-blue sign-in styling, and clean CSS icons.
+* **Visual Polish:** Added compact tooltip terminal icons, Telegram-blue sign-in styling, symmetric operations history and gateway status icons, and clean CSS icons.
 * **Update Without Backup (`deploy.sh` / `deploy_en.sh`):** Replaced the `Show Git diff` prompt on local changes with `Update without backup (overwrite local changes)`.
-* **Under-the-Hood Security & Consistency:** Hardened the web UI against unsafe content injection, made system command execution more predictable, unified page translations across the panel, and brought monitoring documentation up to date.
+* **Under-the-Hood Security & Consistency:** Hardened the web UI against unsafe content injection, migrated remaining system command executions across the panel, CLI, watchdog, and node agent to asynchronous `create_subprocess_exec` with static executables (and pure-Python log tailing) without adding suppression comments, deduplicated SSE and auth helpers, unified page translations across the panel, and updated monitoring, README anchor links, and Telegram Login Widget (`Redirect URLs`) documentation.
 
 ---
 
