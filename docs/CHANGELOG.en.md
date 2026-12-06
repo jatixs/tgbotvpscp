@@ -5,13 +5,12 @@
 <h1 align="center">📝 Telegram VPS Management Bot — Changelog</h1>
 <p align="center">
     <img src="https://img.shields.io/badge/version-v1.28.2-blue?style=for-the-badge" alt="Version 1.28.2"/>
-    <img src="https://img.shields.io/badge/codename-Argus-0ea5e9?style=for-the-badge" alt="Codename Argus"/>
     <img src="https://img.shields.io/badge/build-101-purple?style=for-the-badge" alt="Build 101"/>
-    <img src="https://img.shields.io/badge/date-Dec%2023%202026-green?style=for-the-badge" alt="Date Dec 23 2026"/>
+    <img src="https://img.shields.io/badge/date-Dec%2007%202026-green?style=for-the-badge" alt="Date Dec 07 2026"/>
     <img src="https://img.shields.io/badge/status-stable-green?style=for-the-badge" alt="Status Stable"/>
 </p>
 
-## [1.28.2] - 2026-12-23 — Argus
+## [1.28.2] - 2026-12-07
 
 ### 🚀 Added
 * **Screenshot Mode:** A toggle in the header and mobile menu blurs sensitive data (IPs, server names, tokens, sessions, logs, and terminal output), saves your choice, and syncs across browser tabs while keeping empty search fields and mode hints readable.

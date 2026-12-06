@@ -5,13 +5,12 @@
 <h1 align="center">📝 Telegram VPS Management Bot — Список изменений</h1>
 <p align="center">
     <img src="https://img.shields.io/badge/version-v1.28.2-blue?style=for-the-badge" alt="Version 1.28.2"/>
-    <img src="https://img.shields.io/badge/codename-Argus-0ea5e9?style=for-the-badge" alt="Codename Argus"/>
     <img src="https://img.shields.io/badge/build-101-purple?style=for-the-badge" alt="Build 101"/>
-    <img src="https://img.shields.io/badge/date-Декабрь%2023%202026-green?style=for-the-badge" alt="Date Dec 23 2026"/>
+    <img src="https://img.shields.io/badge/date-Декабрь%2007%202026-green?style=for-the-badge" alt="Date Dec 07 2026"/>
     <img src="https://img.shields.io/badge/status-stable-green?style=for-the-badge" alt="Status Stable"/>
 </p>
 
-## [1.28.2] - 2026-12-23 — Argus
+## [1.28.2] - 2026-12-07
 
 ### 🚀 Добавлено
 * **Режим скриншота (Screenshot Mode):** Тумблер в шапке и мобильном меню размывает конфиденциальные данные (IP-адреса, названия серверов, токены, сессии, логи и терминал), запоминает выбор и синхронизируется между вкладками; пустой поиск и системные подсказки остаются видимыми.
