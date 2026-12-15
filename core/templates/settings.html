@@ -18,7 +18,7 @@
         <meta name="description" content="{{ web_meta_desc }}">
         <meta name="keywords" content="{{ web_meta_keywords }}">
         <link rel="stylesheet" href="/static/css/main.css?v={{ asset_ver }}">
-        <script src="/static/vendor/crypto-js.min.js"></script>
+        <script src="/static/vendor/crypto-js.min.js?v={{ asset_ver }}"></script>
         <script src="/static/js/theme_init.js?v={{ asset_ver }}"></script>
         <script src="/static/js/screenshot_mode.js?v={{ asset_ver }}"></script>
         <script>
@@ -33,204 +33,18 @@
         window.USER_ALERTS = JSON.parse({{ user_alerts_json | tojson }});
         {{ user_role_js | safe }}
         </script>
-        <script src="/static/vendor/twemoji.min.js" crossorigin="anonymous"></script>
-        <script src="/static/vendor/chart.js"></script>
-        <script src="/static/vendor/chartjs-plugin-zoom.min.js"></script>
-        <script src="/static/vendor/sortable.min.js"></script>
-        <link rel="stylesheet" href="/static/css/style.css?v={{ asset_ver }}">
+        <script src="/static/vendor/chart.js?v={{ asset_ver }}"></script>
+        <script src="/static/vendor/chartjs-plugin-zoom.min.js?v={{ asset_ver }}"></script>
+        <script src="/static/vendor/sortable.min.js?v={{ asset_ver }}"></script>
         {% if user_is_admin %}<link rel="stylesheet" href="/static/css/operations.css?v={{ asset_ver }}">{% endif %}
         <link rel="stylesheet" href="/static/css/icons.css?v={{ asset_ver }}">
-        <script src="/static/vendor/dompurify.min.js"></script>
+        <link rel="stylesheet" href="/static/css/style.css?v={{ asset_ver }}">
+        <script src="/static/vendor/dompurify.min.js?v={{ asset_ver }}"></script>
     </head>
-    <body class="bg-gray-100 text-gray-900 dark:bg-gray-900 dark:text-gray-100 font-sans selection:bg-blue-500/30 pb-10 overflow-x-hidden">
-		<div class="fixed top-[-10%] left-[-10%] w-96 h-96 rounded-full mix-blend-multiply dark:mix-blend-screen filter blur-3xl animate-float pointer-events-none opacity-70 dark:opacity-100 bg-blue-300 dark:bg-blue-600/20">
-			</div>
-		<div class="fixed bottom-[-10%] right-[-10%] w-96 h-96 rounded-full mix-blend-multiply dark:mix-blend-screen filter blur-3xl animate-float delay-2000 pointer-events-none opacity-70 dark:opacity-100 bg-purple-300 dark:bg-purple-600/20">
-			</div>
-        <nav class="bg-white/70 dark:bg-black/40 backdrop-blur-xl border-b border-white/20 dark:border-white/5 sticky top-0 z-40 shadow-sm dark:shadow-none">
-            <div class="max-w-7xl mx-auto px-3 py-2 sm:px-4 sm:py-3 flex flex-nowrap justify-between items-center gap-2">
-				<div class="flex items-center gap-2 sm:gap-3 min-w-0">
-                    <a href="{{ back_url }}" rel="nofollow"
-                       class="group shrink-0 flex items-center justify-center sm:justify-start gap-0 sm:gap-2 p-1.5 sm:px-3 sm:py-2 rounded-lg sm:rounded-xl transition-all duration-200 
-                              text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white
-                              hover:bg-gray-100 dark:hover:bg-white/10
-                              sm:text-gray-600 sm:dark:text-gray-300
-                              sm:bg-gray-100/50 sm:hover:bg-gray-200/50 sm:dark:bg-white/5 sm:dark:hover:bg-white/10
-                              sm:border sm:border-transparent sm:hover:border-gray-200 sm:dark:hover:border-white/5">
-                        <svg xmlns="http://www.w3.org/2000/svg"
-                             class="h-5 w-5 sm:group-hover:-translate-x-1 transition-transform duration-200"
-                             fill="none"
-                             viewBox="0 0 24 24"
-                             stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-                        </svg>
-                        <span class="hidden sm:inline font-bold text-sm">{{ web_back }}</span>
-                    </a>
-                    <span class="font-bold text-lg whitespace-nowrap truncate">{{ web_settings_page_title }}</span>
-                </div>
-                <div class="flex items-center gap-1 sm:gap-4 shrink-0">
-                    <button type="button" class="screenshot-toggle hide-on-mobile" data-screenshot-toggle data-enabled-message="{{ web_screenshot_mode_enabled }}" data-disabled-message="{{ web_screenshot_mode_disabled }}" role="switch" aria-checked="false"
-                            aria-label="{{ web_screenshot_mode }}"
-                            title="{{ web_screenshot_mode_hint }}">
-                        <span class="screenshot-toggle-icon" aria-hidden="true"></span>
-                        <span class="screenshot-toggle-track" aria-hidden="true"></span>
-                    </button>
-                    <div id="headerBillingContainer"></div>
-                    <div class="relative group">
-                        <button id="notifBtn"
-                                class="notif-btn flex items-center justify-center w-8 h-8 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition text-gray-600 dark:text-gray-400">
-                            <svg xmlns="http://www.w3.org/2000/svg"
-                                 class="h-5 w-5"
-                                 fill="none"
-                                 viewBox="0 0 24 24"
-                                 stroke="currentColor"
-                                 stroke-width="2">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-                            </svg>
-                            <span id="notifBadge" class="notif-badge hidden">0</span>
-                        </button>
-                        <div id="notifDropdown" class="notif-dropdown hidden rounded-2xl shadow-2xl">
-                            <div class="px-4 py-3 border-b border-gray-100 dark:border-white/5 bg-gray-50/50 dark:bg-white/5 backdrop-blur-sm rounded-t-2xl flex justify-between items-center">
-                                <span class="text-xs font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400"
-                                      data-i18n="web_notifications_title">{{ web_notifications_title }}</span>
-                                <button id="notifClearBtn"
-                                        class="text-[10px] font-bold text-red-500 hover:text-red-600 uppercase tracking-wider hidden transition"
-                                        data-i18n="web_clear_notifications">{{ web_clear_notifications }}</button>
-                            </div>
-                            <div id="notifList" class="max-h-[300px] overflow-y-auto custom-scrollbar"></div>
-                        </div>
-                    </div>
-                    <div class="relative group">
-                        <button class="flex items-center justify-center w-8 h-8 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition text-gray-600 dark:text-gray-400"
-                                id="langBtn">
-                            <svg xmlns="http://www.w3.org/2000/svg"
-                                 class="h-5 w-5"
-                                 fill="none"
-                                 viewBox="0 0 24 24"
-                                 stroke="currentColor"
-                                 stroke-width="2">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129" />
-                            </svg>
-                        </button>
-                        <div class="absolute right-0 top-full pt-2 w-32 hidden group-hover:block z-50">
-                            <div class="bg-white/90 dark:bg-gray-800 border border-gray-200 dark:border-white/10 rounded-xl shadow-xl backdrop-blur-sm overflow-hidden">
-                                <button onclick="setLanguage('ru')"
-                                        class="w-full text-left px-4 py-2 text-sm hover:bg-gray-100 dark:hover:bg-white/5 flex items-center gap-2 text-gray-800 dark:text-gray-200">
-                                    <span><i class="icon icon-flag-ru icon-md" style="width:1.25rem;height:1rem"></i></span> Русский
-                                </button>
-                                <button onclick="setLanguage('en')"
-                                        class="w-full text-left px-4 py-2 text-sm hover:bg-gray-100 dark:hover:bg-white/5 flex items-center gap-2 text-gray-800 dark:text-gray-200">
-                                    <span><i class="icon icon-flag-gb icon-md" style="width:1.25rem;height:1rem"></i></span> English
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                    <button onclick="toggleTheme(event)"
-                            class="hide-on-mobile flex items-center justify-center w-8 h-8 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition text-gray-600 dark:text-gray-400"
-                            id="themeBtn">
-                        <svg id="iconSun"
-                             xmlns="http://www.w3.org/2000/svg"
-                             class="h-5 w-5 hidden"
-                             fill="none"
-                             viewBox="0 0 24 24"
-                             stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
-                        </svg>
-                        <svg id="iconMoon"
-                             xmlns="http://www.w3.org/2000/svg"
-                             class="h-5 w-5 hidden"
-                             fill="none"
-                             viewBox="0 0 24 24"
-                             stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
-                        </svg>
-                        <svg id="iconAmoled" xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 hidden" fill="currentColor"
-                            viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
-                        </svg>
-                    </button>
-                    <!-- Mobile Settings Dropdown -->
-                    <div class="relative hide-on-desktop flex">
-                        <button
-                            onclick="toggleMobileSettings(event)"
-                            class="flex items-center justify-center w-8 h-8 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition text-gray-600 dark:text-gray-400"
-                            id="mobileSettingsBtn">
-                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                <path d="M5 21 L15 11 A1.41 1.41 0 0 1 17 9 L7 19 A1.41 1.41 0 0 1 5 21 Z" />
-                                <path d="M13.5 12.5 L15.5 10.5" />
-                                <path d="M10 2.5 Q10 6 13.5 6 Q10 6 10 9.5 Q10 6 6.5 6 Q10 6 10 2.5 Z" stroke-linejoin="round" />
-                                <path d="M18.5 1 Q18.5 3.5 21 3.5 Q18.5 3.5 18.5 6 Q18.5 3.5 16 3.5 Q18.5 3.5 18.5 1 Z" stroke-linejoin="round" />
-                                <path d="M20 9.5 Q20 11 21.5 11 Q20 11 20 12.5 Q20 11 18.5 11 Q20 11 20 9.5 Z" stroke-linejoin="round" />
-                            </svg>
-                        </button>
-                        <div id="mobileSettingsDropdown" class="absolute right-0 top-full pt-2 w-52 hidden z-50">
-                            <div
-                                class="bg-white/90 dark:bg-gray-800 border border-gray-200 dark:border-white/10 rounded-xl shadow-xl backdrop-blur-sm overflow-hidden py-1">
-                                <div class="w-full px-4 py-2 text-sm flex items-center justify-between text-gray-800 dark:text-gray-200 border-b border-gray-100 dark:border-white/5">
-                                    <span class="font-medium">{{ web_theme_label }}</span>
-                                    <div class="flex items-center gap-1 bg-gray-200/50 dark:bg-black/30 p-1 rounded-xl text-sm shrink-0" id="mobileThemeSegment">
-                                        <button onclick="setThemeDirect('light', event)" class="p-1.5 rounded-md transition-colors leading-none" id="mThemeLight">
-                                            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" /></svg>
-                                        </button>
-                                        <button onclick="setThemeDirect('dark', event)" class="p-1.5 rounded-md transition-colors leading-none" id="mThemeDark">
-                                            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" /></svg>
-                                        </button>
-                                        <button onclick="setThemeDirect('amoled', event)" class="p-1.5 rounded-md transition-colors leading-none" id="mThemeAmoled">
-                                            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="currentColor" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" /></svg>
-                                        </button>
-                                    </div>
-                                </div>
-                                <div data-haptics-toggle onclick="toggleHaptics()"
-                                    class="w-full cursor-pointer px-4 py-2 text-sm hover:bg-gray-100 dark:hover:bg-white/5 flex items-center justify-between text-gray-800 dark:text-gray-200 transition">
-                                    <span class="flex flex-col">
-                                        <span class="font-medium">{{ web_vibration_label }}</span>
-                                        <span data-haptics-unsupported hidden class="text-xs">{{ web_haptics_unsupported }}</span>
-                                    </span>
-                                    <label class="relative inline-flex items-center cursor-pointer" onclick="event.stopPropagation(); event.preventDefault(); toggleHaptics()">
-                                        <input type="checkbox" id="mHapticsCheckbox2" class="sr-only peer mHapticsCheckbox">
-                                        <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-green-500"></div>
-                                    </label>
-                                </div>
-                                <button type="button" class="screenshot-toggle screenshot-toggle-menu hover:bg-gray-100 dark:hover:bg-white/5 text-gray-800 dark:text-gray-200" data-screenshot-toggle data-enabled-message="{{ web_screenshot_mode_enabled }}" data-disabled-message="{{ web_screenshot_mode_disabled }}" role="switch" aria-checked="false"
-                                    title="{{ web_screenshot_mode_hint }}">
-                                    <span>{{ web_screenshot_mode }}</span>
-                                    <span class="screenshot-toggle-track" aria-hidden="true"></span>
-                                </button>
-                                <div class="w-full px-4 py-2 flex items-center justify-center gap-3 border-t border-gray-100 dark:border-white/5">
-                                    <button data-action="toggle-perf-mode" title="{{ web_toggle_perf_mode }}" class="p-2 rounded-xl bg-gray-200/50 dark:bg-black/30 transition text-yellow-500 hover:bg-black/5 dark:hover:bg-white/10 w-full flex justify-center active:scale-95">
-                                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
-                                    </button>
-                                    <button data-action="toggle-a11y-mode" title="{{ web_toggle_a11y_mode }}" class="p-2 rounded-xl bg-gray-200/50 dark:bg-black/30 transition text-blue-500 hover:bg-black/5 dark:hover:bg-white/10 w-full flex justify-center active:scale-95">
-                                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
-                                    </button>
-                                    <button data-action="toggle-holiday-mode" title="{{ web_toggle_holiday_mode }}" class="p-2 rounded-xl bg-gray-200/50 dark:bg-black/30 transition text-sky-400 hover:bg-black/5 dark:hover:bg-white/10 w-full flex justify-center active:scale-95 hidden">
-                                        <i class="icon icon-snowflake h-5 w-5"></i>
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                    <form action="/logout" method="POST" class="inline-block">
-                        <button type="submit"
-                                class="flex items-center justify-center w-8 h-8 rounded-lg hover:bg-red-100 dark:hover:bg-red-900/30 text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 transition"
-                                title="{{ web_logout }}">
-                            <svg xmlns="http://www.w3.org/2000/svg"
-                                 class="h-5 w-5"
-                                 fill="none"
-                                 viewBox="0 0 24 24"
-                                 stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-                            </svg>
-                        </button>
-                    </form>
-                    <div class="hidden md:flex items-center gap-2 bg-white/60 dark:bg-white/5 px-3 py-1.5 rounded-full border border-white/40 dark:border-white/5 shadow-sm dark:shadow-none max-w-[140px] sm:max-w-none">
-                        <span data-sensitive>{{ user_avatar | safe }}</span>
-                        <span class="text-xs font-medium text-gray-700 dark:text-gray-300 truncate"><span data-sensitive>{{ user_name }}</span></span>
-                    </div>
-                </div>
-            </div>
-        </nav>
+    <body class="panel-shell bg-gray-100 text-gray-900 dark:bg-gray-900 dark:text-gray-100 font-sans selection:bg-blue-500/30 pb-10 overflow-x-hidden">
+        <div class="ambient-bg" aria-hidden="true"></div>
+        {% set active_page = 'settings' %}
+        {% include '_panel_nav.html' %}
         <main data-panel-page="settings" data-panel-i18n="{{ i18n_json | forceescape }}" data-panel-key="{{ panel_web_key }}"
               data-panel-role="{{ panel_role }}" data-panel-role-level="{{ user_role_level }}" data-panel-owner="{{ panel_owner }}"
               data-panel-billing="{{ master_billing_json | default('null', true) | forceescape }}"
@@ -1445,6 +1259,7 @@
                 </div>
             </div>
         </div>
+        {% include '_vnc_modal.html' %}
         </div>
 
         <script src="/static/js/panel_bootstrap.js?v={{ asset_ver }}"></script>

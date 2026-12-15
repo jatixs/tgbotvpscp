@@ -106,7 +106,13 @@ async def handle_operations_page(request: web.Request) -> web.StreamResponse:
     except ValueError:
         raise web.HTTPBadRequest(text="Invalid filter")
     rows, pagination = await operations.history(**filters)
-    names = {node.id: node.name for node in await Node.all()}
+    node_objs = await Node.all()
+    names = {node.id: node.name for node in node_objs}
+    vnc_nodes = [{"name": _("web_notif_global_group_agent", lang), "ip": _agent_ip()}]
+    for node in node_objs:
+        ip = str(getattr(node, "ip", "") or "").strip()
+        if ip and ip not in {"Unknown", "Loading...", "-"}:
+            vnc_nodes.append({"name": str(getattr(node, "name", "Unknown") or "Unknown"), "ip": ip})
     labels = LABELS.get(lang, LABELS["en"])
     pagination_dict = pagination if isinstance(pagination, dict) else {}
     next_before = pagination.get("next_before") if isinstance(pagination, dict) else pagination
@@ -115,6 +121,11 @@ async def handle_operations_page(request: web.Request) -> web.StreamResponse:
         "statuses": ["queued", "dispatched", "running", "finished", "failed", "unknown", "legacy_sent"],
         "rows": [_encrypt_operation_display(present(row, names, lang)) for row in rows], "next_before": next_before,
         "nodes": {node_id: encrypt_for_web(name) for node_id, name in names.items()},
+        "vnc_nodes": vnc_nodes,
+        "user_is_admin": True,
+        "is_main_admin": _is_root(user),
+        "user_name": user.get("first_name", "User"),
+        "user_avatar": _get_avatar_html(user),
         "panel_web_key": get_web_key(), "panel_role": user.get("role", ROLE_USER),
         "panel_owner": "true" if _is_root(user) else "false", "user_role_level": get_role_level(int(user["id"])),
     }, request)
@@ -147,10 +158,10 @@ def _compute_asset_version() -> str:
     """
     static_dir = Path(BASE_DIR) / "core" / "static"
     latest = 0
-    for pattern in ("js/*.js", "css/*.css"):
+    for pattern in ("js/*.js", "css/*.css", "vendor/*.js", "vendor/*.css", "vendor/*.woff2"):
         for file in static_dir.glob(pattern):
             try:
-                latest = max(latest, int(file.stat().st_mtime))
+                latest = max(latest, file.stat().st_mtime_ns)
             except OSError:
                 continue
     return f"{APP_VERSION.lstrip('v')}.{latest or CACHE_VER}"
@@ -283,6 +294,85 @@ def _resolve_login_logo_icon(web_meta: dict[str, Any]) -> str:
     return ""
 
 
+_SHELL_TEMPLATES: Final[frozenset[str]] = frozenset({
+    "dashboard.html",
+    "nodes_monitor.html",
+    "settings.html",
+    "operations.html",
+})
+
+
+def _build_role_badge_html(user: dict[str, Any] | None, lang: str) -> str:
+    if not user:
+        return ""
+    role = str(user.get("role", ROLE_USER))
+    if _is_root(user):
+        return f'<span class="role-badge-owner inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{_("web_role_owner", lang)}</span>'
+    if role == "admins":
+        return f'<span class="role-badge-admin inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{_("web_role_admins", lang)}</span>'
+    return f'<span class="role-badge-user inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{_("web_role_users", lang)}</span>'
+
+
+def _enrich_shell_context(template_name: str, context: dict[str, Any], request: web.Request) -> None:
+    if template_name not in _SHELL_TEMPLATES:
+        return
+    lang = context.get("lang") or DEFAULT_LANGUAGE
+    user: dict[str, Any] | None = None
+    try:
+        user = web_auth.get_current_user(request)
+    except Exception:
+        user = None
+
+    clean_version = APP_VERSION.lstrip("v")
+    display_version = f"v{clean_version}"
+
+    context.setdefault("web_brand_name", TG_BOT_NAME)
+    context.setdefault("web_version", display_version)
+    context.setdefault("cache_ver", CACHE_VER)
+    context.setdefault("pwa_version", getattr(current_config, "INSTALLED_VERSION", display_version) or display_version)
+    context.setdefault("user_name", (user or {}).get("first_name", "User"))
+    context.setdefault("user_avatar", _get_avatar_html(user) if user else "")
+    context.setdefault("is_main_admin", _is_root(user) if user else (context.get("panel_owner") == "true"))
+    context.setdefault("user_is_admin", _is_admin(user) if user else False)
+    if "role_badge" not in context:
+        context["role_badge"] = _build_role_badge_html(user, lang)
+
+    shell_i18n_defaults = {
+        "web_notifications_title": _("web_notifications_title", lang),
+        "web_clear_notifications": _("web_clear_notifications", lang),
+        "web_logout": _("web_logout", lang),
+        "web_edit_ui": _("web_edit_ui", lang),
+        "web_vnc_terminal_title": _("web_vnc_terminal_title", lang),
+        "web_vnc_select_server": _("web_vnc_select_server", lang),
+        "web_copy_ip": _("web_copy_ip", lang),
+        "web_terminal_btn": _("web_terminal_btn", lang),
+        "web_dashboard_title": _("web_dashboard_title", lang),
+        "web_monitor_title": _("web_nodes_monitor_title", lang),
+        "web_settings_page_title": _("web_settings_page_title", lang),
+    }
+    for key, val in shell_i18n_defaults.items():
+        context.setdefault(key, val)
+
+    is_ru = str(lang).lower().startswith("ru")
+    context.setdefault("shell_nav_dashboard", "Дашборд" if is_ru else "Dashboard")
+    context.setdefault("shell_nav_nodes", "Ноды" if is_ru else "Nodes")
+    context.setdefault("shell_nav_operations", "Операции" if is_ru else "Operations")
+    context.setdefault("shell_search_placeholder", "Поиск по панели..." if is_ru else "Search panel...")
+
+    if template_name == "dashboard.html":
+        context.setdefault("breadcrumb_section", "Дашборд" if is_ru else "Dashboard")
+        context.setdefault("breadcrumb_sub", "Обзор" if is_ru else "Overview")
+    elif template_name == "nodes_monitor.html":
+        context.setdefault("breadcrumb_section", "Ноды" if is_ru else "Nodes")
+        context.setdefault("breadcrumb_sub", "Мониторинг" if is_ru else "Monitoring")
+    elif template_name == "settings.html":
+        context.setdefault("breadcrumb_section", "Система" if is_ru else "System")
+        context.setdefault("breadcrumb_sub", "Настройки" if is_ru else "Settings")
+    elif template_name == "operations.html":
+        context.setdefault("breadcrumb_section", "Ноды" if is_ru else "Nodes")
+        context.setdefault("breadcrumb_sub", "Операции" if is_ru else "Operations")
+
+
 def _render_html_response(template_name: str, context: dict[str, Any], request: web.Request) -> web.Response:
     lang = context.get("lang") or DEFAULT_LANGUAGE
     shared_defaults = {
@@ -301,7 +391,7 @@ def _render_html_response(template_name: str, context: dict[str, Any], request: 
         if key not in context:
             context[key] = _(i18n_key, lang)
 
-
+    _enrich_shell_context(template_name, context, request)
 
     template = JINJA_ENV.get_template(template_name)
     response = web.Response(text=template.render(**context), content_type="text/html")
@@ -503,13 +593,13 @@ async def handle_dashboard(request: web.Request) -> web.StreamResponse:
 
     if is_main_admin:
         role_text = _("web_role_owner", lang)
-        role_badge_html = f'<span class="role-badge-owner hidden sm:inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{role_text}</span>'
+        role_badge_html = f'<span class="role-badge-owner inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{role_text}</span>'
     elif role == "admins":
         role_text = _("web_role_admins", lang)
-        role_badge_html = f'<span class="role-badge-admin hidden sm:inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{role_text}</span>'
+        role_badge_html = f'<span class="role-badge-admin inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{role_text}</span>'
     else:
         role_text = _("web_role_users", lang)
-        role_badge_html = f'<span class="role-badge-user hidden sm:inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{role_text}</span>'
+        role_badge_html = f'<span class="role-badge-user inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{role_text}</span>'
 
     node_action_btn = ""
     settings_btn = ""
@@ -852,13 +942,13 @@ async def handle_nodes_monitor_page(request: web.Request) -> web.StreamResponse:
 
     if is_main_admin:
         role_text = _("web_role_owner", lang)
-        role_badge_html = f'<span class="role-badge-owner hidden sm:inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{role_text}</span>'
+        role_badge_html = f'<span class="role-badge-owner inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{role_text}</span>'
     elif role == "admins":
         role_text = _("web_role_admins", lang)
-        role_badge_html = f'<span class="role-badge-admin hidden sm:inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{role_text}</span>'
+        role_badge_html = f'<span class="role-badge-admin inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{role_text}</span>'
     else:
         role_text = _("web_role_users", lang)
-        role_badge_html = f'<span class="role-badge-user hidden sm:inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{role_text}</span>'
+        role_badge_html = f'<span class="role-badge-user inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{role_text}</span>'
 
     web_meta = getattr(current_config, "WEB_METADATA", {})
     custom_title = web_meta.get("title", "")
@@ -1333,6 +1423,7 @@ async def handle_settings_page(request: web.Request) -> web.StreamResponse:
         page_title = f"{_('web_settings_page_title', lang)} - {custom_title}"
 
     has_active_nodes = False
+    vnc_nodes = [{"name": _("web_notif_global_group_agent", lang), "ip": _agent_ip()}]
     try:
         all_nodes = await nodes_db.get_all_nodes()
         timeout_sec = getattr(current_config, "NODE_OFFLINE_TIMEOUT", 120)
@@ -1340,7 +1431,9 @@ async def handle_settings_page(request: web.Request) -> web.StreamResponse:
         for n in all_nodes.values():
             if now - n.get("last_seen", 0) < timeout_sec and not n.get("is_restarting"):
                 has_active_nodes = True
-                break
+            ip = str(n.get("ip", "")).strip()
+            if ip and ip not in {"Unknown", "Loading...", "-"}:
+                vnc_nodes.append({"name": n.get("name", "Unknown"), "ip": ip})
     except Exception:
         logging.debug("Unable to determine active nodes", exc_info=True)
 
@@ -1350,6 +1443,7 @@ async def handle_settings_page(request: web.Request) -> web.StreamResponse:
         "web_title": page_title,
         "web_favicon": web_meta.get("favicon", "/static/favicon.ico"),
         "web_custom_title": web_meta.get("title", ""),
+        "vnc_nodes": vnc_nodes,
         "web_meta_desc": web_meta.get("description", ""),
         "web_meta_keywords": web_meta.get("keywords", ""),
         "meta_locked": meta_locked,

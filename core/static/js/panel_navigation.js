@@ -173,6 +173,7 @@
                 document.title = doc.title;
                 if (doc.documentElement?.lang) document.documentElement.lang = doc.documentElement.lang;
                 if (doc.body) document.body.className = doc.body.className;
+                window.refreshLiquidGlass?.();
                 document.body.style.overflow = '';
                 if (history) window.history.pushState({ panelRoute: true }, '', targetUrl);
                 window.applyPanelBootstrap?.();
@@ -184,6 +185,10 @@
                 // A settings/dashboard error must not leave the replaced nav inert.
                 if (typeof window.initNotifications === 'function') window.initNotifications();
                 if (typeof window.renderHeaderBilling === 'function') window.renderHeaderBilling();
+                if (typeof window.renderDashboardBillingCard === 'function') window.renderDashboardBillingCard();
+                if (typeof window.updatePanelOnlineStatus === 'function') window.updatePanelOnlineStatus(window._panelOnlineState || 'online');
+                if (typeof window.initHolidayMood === 'function') window.initHolidayMood();
+                if (typeof window.closePanelCommandPalette === 'function') window.closePanelCommandPalette();
 
                 if (expectedPage === 'dashboard') {
                     window.initDashboard?.();
@@ -292,4 +297,341 @@
     if (pages.has(normalizePath(location.pathname))) {
         window.history.replaceState({ ...window.history.state, panelRoute: true }, '', location.href);
     }
+})();
+
+/* Global Command Palette ("Поиск по панели...") & Sidebar Edit Mode helper */
+(() => {
+    let selectedIndex = 0;
+    let filteredItems = [];
+
+    function isRu() {
+        return (document.documentElement.lang || '').toLowerCase().startsWith('ru');
+    }
+
+    function navigateSpa(href) {
+        if (!href) return;
+        const a = document.createElement('a');
+        a.href = href;
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+    }
+
+    function collectItems() {
+        const ru = isRu();
+        const items = [];
+        const isAdmin = Number(window.USER_ROLE_LEVEL || 0) >= 1 || Boolean(window.IS_MAIN_ADMIN);
+        const isRoot = Boolean(window.IS_MAIN_ADMIN);
+
+        items.push({
+            group: ru ? 'Навигация' : 'Navigation',
+            title: ru ? 'Дашборд — Обзор' : 'Dashboard — Overview',
+            meta: '/',
+            run: () => navigateSpa('/'),
+        });
+        items.push({
+            group: ru ? 'Навигация' : 'Navigation',
+            title: ru ? 'Ноды — Мониторинг серверов' : 'Nodes — Server monitoring',
+            meta: '/nodes',
+            run: () => navigateSpa('/nodes'),
+        });
+        if (isAdmin) {
+            items.push({
+                group: ru ? 'Навигация' : 'Navigation',
+                title: ru ? 'Операции — Журнал команд' : 'Operations — Command history',
+                meta: '/operations',
+                run: () => navigateSpa('/operations'),
+            });
+            items.push({
+                group: ru ? 'Навигация' : 'Navigation',
+                title: ru ? 'Настройки панели' : 'Panel settings',
+                meta: '/settings',
+                run: () => navigateSpa('/settings'),
+            });
+            items.push({
+                group: ru ? 'Инструменты' : 'Tools',
+                title: ru ? 'Веб-терминал (SSH)' : 'Web Terminal (SSH)',
+                meta: 'Modal',
+                run: () => window.openVncModal?.(),
+            });
+        }
+        if (isRoot) {
+            items.push({
+                group: ru ? 'Инструменты' : 'Tools',
+                title: ru ? 'Редактор виджетов дашборда' : 'Dashboard Widget Editor',
+                meta: 'Edit',
+                run: () => window.handleSidebarEditClick?.(),
+            });
+        }
+
+        const aiFab = document.getElementById('aiAgentFab');
+        if (aiFab) {
+            items.push({
+                group: ru ? 'Инструменты' : 'Tools',
+                title: ru ? 'ИИ Ассистент' : 'AI Agent Assistant',
+                meta: 'AI',
+                run: () => aiFab.click(),
+            });
+        }
+
+        items.push(
+            {
+                group: ru ? 'Оформление и режимы' : 'Appearance & Modes',
+                title: ru ? 'Тема: Тёмная (Neon Dark)' : 'Theme: Neon Dark',
+                meta: 'Dark',
+                run: () => window.setThemeDirect?.('dark'),
+            },
+            {
+                group: ru ? 'Оформление и режимы' : 'Appearance & Modes',
+                title: ru ? 'Тема: AMOLED (Чёрная)' : 'Theme: AMOLED Black',
+                meta: 'AMOLED',
+                run: () => window.setThemeDirect?.('amoled'),
+            },
+            {
+                group: ru ? 'Оформление и режимы' : 'Appearance & Modes',
+                title: ru ? 'Тема: Светлая' : 'Theme: Light',
+                meta: 'Light',
+                run: () => window.setThemeDirect?.('light'),
+            },
+            {
+                group: ru ? 'Оформление и режимы' : 'Appearance & Modes',
+                title: ru ? 'Переключить режим производительности' : 'Toggle Performance Mode',
+                meta: 'Perf',
+                run: () => window.togglePerfMode?.(),
+            },
+            {
+                group: ru ? 'Оформление и режимы' : 'Appearance & Modes',
+                title: ru ? 'Переключить режим для слабовидящих' : 'Toggle Accessibility Mode',
+                meta: 'A11y',
+                run: () => window.toggleA11yMode?.(),
+            },
+            {
+                group: ru ? 'Оформление и режимы' : 'Appearance & Modes',
+                title: ru ? 'Язык: Русский' : 'Language: Russian',
+                meta: 'RU',
+                run: () => window.setLanguage?.('ru'),
+            },
+            {
+                group: ru ? 'Оформление и режимы' : 'Appearance & Modes',
+                title: ru ? 'Язык: English' : 'Language: English',
+                meta: 'EN',
+                run: () => window.setLanguage?.('en'),
+            }
+        );
+
+        if (Array.isArray(window._servicesData)) {
+            window._servicesData.forEach((svc) => {
+                if (!svc || !svc.name) return;
+                items.push({
+                    group: ru ? 'Сервисы' : 'Services',
+                    title: `${svc.name}`,
+                    meta: `${svc.type || 'service'} • ${svc.status || ''}`,
+                    run: () => {
+                        if (typeof window.openServiceInfoModal === 'function') {
+                            window.openServiceInfoModal(svc.name, svc.type);
+                        } else {
+                            navigateSpa('/');
+                        }
+                    },
+                });
+            });
+        }
+
+        const dashNodes = document.querySelectorAll('#nodesList [data-token]');
+        dashNodes.forEach((el) => {
+            const nameEl = el.querySelector('[data-ref="name"], h4, h3');
+            const name = (nameEl?.textContent || '').trim();
+            const token = el.getAttribute('data-token');
+            const color = el.getAttribute('data-color') || '';
+            if (name && token) {
+                items.push({
+                    group: ru ? 'Ноды' : 'Nodes',
+                    title: name,
+                    meta: ru ? 'Подробнее' : 'Details',
+                    run: () => {
+                        if (typeof window.openNodeDetails === 'function') {
+                            window.openNodeDetails(token, color);
+                        } else {
+                            navigateSpa('/nodes');
+                        }
+                    },
+                });
+            }
+        });
+
+        const monitorNodes = document.querySelectorAll('#nodesGrid [data-node-id]');
+        monitorNodes.forEach((el) => {
+            const nameEl = el.querySelector('h3, [data-ref="name"]');
+            const name = (nameEl?.textContent || '').trim();
+            const nodeId = el.getAttribute('data-node-id');
+            if (name && nodeId) {
+                items.push({
+                    group: ru ? 'Ноды' : 'Nodes',
+                    title: name,
+                    meta: `#${nodeId}`,
+                    run: () => el.click(),
+                });
+            }
+        });
+
+        return items;
+    }
+
+    function renderPaletteList(query) {
+        const listEl = document.getElementById('commandPaletteList');
+        if (!listEl) return;
+
+        const q = (query || '').trim().toLowerCase();
+        const all = collectItems();
+        filteredItems = q
+            ? all.filter((item) => (
+                item.title.toLowerCase().includes(q)
+                || item.group.toLowerCase().includes(q)
+                || String(item.meta || '').toLowerCase().includes(q)
+            ))
+            : all;
+
+        if (selectedIndex >= filteredItems.length) selectedIndex = 0;
+        if (selectedIndex < 0) selectedIndex = 0;
+
+        listEl.textContent = '';
+
+        if (!filteredItems.length) {
+            const empty = document.createElement('div');
+            empty.className = 'py-8 text-center text-sm text-gray-400';
+            empty.textContent = isRu() ? 'Ничего не найдено' : 'No matching items';
+            listEl.appendChild(empty);
+            return;
+        }
+
+        let lastGroup = null;
+        filteredItems.forEach((item, idx) => {
+            if (item.group !== lastGroup) {
+                lastGroup = item.group;
+                const grp = document.createElement('div');
+                grp.className = 'command-palette-group';
+                grp.textContent = item.group;
+                listEl.appendChild(grp);
+            }
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = `command-palette-item${idx === selectedIndex ? ' is-selected' : ''}`;
+            btn.dataset.index = String(idx);
+
+            const titleSpan = document.createElement('span');
+            titleSpan.className = 'truncate font-semibold';
+            titleSpan.textContent = item.title;
+
+            const metaSpan = document.createElement('span');
+            metaSpan.className = 'command-palette-item-meta';
+            metaSpan.textContent = item.meta || '';
+
+            btn.appendChild(titleSpan);
+            btn.appendChild(metaSpan);
+            btn.addEventListener('click', () => executeItem(idx));
+            listEl.appendChild(btn);
+        });
+    }
+
+    function executeItem(index) {
+        const item = filteredItems[index];
+        if (!item) return;
+        closePanelCommandPalette();
+        try {
+            item.run();
+        } catch (err) {
+            console.error('Command palette action failed:', err);
+        }
+    }
+
+    function updateSelectedHighlight() {
+        const listEl = document.getElementById('commandPaletteList');
+        if (!listEl) return;
+        const buttons = listEl.querySelectorAll('.command-palette-item');
+        buttons.forEach((btn) => {
+            const idx = Number(btn.dataset.index);
+            const active = idx === selectedIndex;
+            btn.classList.toggle('is-selected', active);
+            if (active) btn.scrollIntoView({ block: 'nearest' });
+        });
+    }
+
+    window.openPanelCommandPalette = function () {
+        const backdrop = document.getElementById('panelCommandPalette');
+        const input = document.getElementById('commandPaletteInput');
+        if (!backdrop || !input) return;
+        selectedIndex = 0;
+        input.value = '';
+        renderPaletteList('');
+        backdrop.classList.remove('hidden');
+        requestAnimationFrame(() => input.focus());
+    };
+
+    window.closePanelCommandPalette = function () {
+        const backdrop = document.getElementById('panelCommandPalette');
+        if (backdrop) backdrop.classList.add('hidden');
+    };
+
+    window.handleSidebarEditClick = function () {
+        const page = document.querySelector('main[data-panel-page]')?.dataset?.panelPage;
+        if (page === 'dashboard' && typeof window.toggleDashboardEditMode === 'function') {
+            window.toggleDashboardEditMode();
+            return;
+        }
+        try {
+            sessionStorage.setItem('openEditOnDashboard', '1');
+        } catch (_) {}
+        navigateSpa('/');
+    };
+
+    document.addEventListener('input', (e) => {
+        if (e.target && e.target.id === 'commandPaletteInput') {
+            selectedIndex = 0;
+            renderPaletteList(e.target.value);
+        }
+    });
+
+    document.addEventListener('keydown', (e) => {
+        const backdrop = document.getElementById('panelCommandPalette');
+        const isOpen = backdrop && !backdrop.classList.contains('hidden');
+
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+            if (!backdrop) return;
+            e.preventDefault();
+            if (isOpen) window.closePanelCommandPalette();
+            else window.openPanelCommandPalette();
+            return;
+        }
+
+        if (!isOpen) {
+            const tag = (document.activeElement?.tagName || '').toLowerCase();
+            const isEditable = tag === 'input' || tag === 'textarea' || tag === 'select' || document.activeElement?.isContentEditable;
+            if (!isEditable && e.key === '/' && backdrop) {
+                e.preventDefault();
+                window.openPanelCommandPalette();
+            }
+            return;
+        }
+
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            window.closePanelCommandPalette();
+        } else if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            if (filteredItems.length) {
+                selectedIndex = (selectedIndex + 1) % filteredItems.length;
+                updateSelectedHighlight();
+            }
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (filteredItems.length) {
+                selectedIndex = (selectedIndex - 1 + filteredItems.length) % filteredItems.length;
+                updateSelectedHighlight();
+            }
+        } else if (e.key === 'Enter') {
+            e.preventDefault();
+            executeItem(selectedIndex);
+        }
+    });
 })();

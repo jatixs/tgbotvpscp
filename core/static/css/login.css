@@ -6,6 +6,16 @@ button {
 	transition-property: none !important;
 }
 
+body.auth-shell input {
+	background: var(--surface-card-inner, rgba(10, 13, 25, 0.62)) !important;
+	border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.1)) !important;
+	color: var(--text-primary, #f8fafc) !important;
+}
+
+body.auth-shell input:focus {
+	border-color: rgba(139, 92, 246, 0.65) !important;
+	box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.2) !important;
+}
 
 .transition-all {
 	transition-property: all !important;
