@@ -1262,23 +1262,29 @@ function renderNodeServices(token, services) {
                 const newTitle = isRunning
                     ? t('web_service_stop', 'Остановить', 'Stop')
                     : t('web_service_start', 'Запустить', 'Start');
-                const iconPaths = isRunning
-                    ? ['M21 12a9 9 0 11-18 0 9 9 0 0118 0z', 'M9 10a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z']
-                    : ['M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z', 'M21 12a9 9 0 11-18 0 9 9 0 0118 0z'];
 
                 toggleBtn.dataset.cmd = newCmd;
                 toggleBtn.title = newTitle;
-                toggleBtn.className = `p-1 ${isRunning ? 'text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-500/20' : 'text-green-600 dark:text-green-400 hover:bg-green-100 dark:hover:bg-green-500/20'} rounded`;
+                toggleBtn.setAttribute('aria-label', newTitle);
+                toggleBtn.className = `service-action-btn service-action-btn--sm ${isRunning ? 'service-action-btn--stop' : 'service-action-btn--start'}`;
                 const svg = toggleBtn.querySelector('svg');
                 if (svg) {
-                    svg.replaceChildren(...iconPaths.map(data => {
+                    svg.setAttribute('class', 'service-action-icon');
+                    svg.setAttribute('fill', 'currentColor');
+                    svg.setAttribute('stroke', 'none');
+                    if (isRunning) {
+                        const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+                        rect.setAttribute('x', '5.5');
+                        rect.setAttribute('y', '5.5');
+                        rect.setAttribute('width', '13');
+                        rect.setAttribute('height', '13');
+                        rect.setAttribute('rx', '3');
+                        svg.replaceChildren(rect);
+                    } else {
                         const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-                        path.setAttribute('stroke-linecap', 'round');
-                        path.setAttribute('stroke-linejoin', 'round');
-                        path.setAttribute('stroke-width', '2');
-                        path.setAttribute('d', data);
-                        return path;
-                    }));
+                        path.setAttribute('d', 'M8 6.82v10.36c0 .79.87 1.27 1.54.84l8.14-5.18a1 1 0 000-1.68L9.54 5.98A1 1 0 008 6.82z');
+                        svg.replaceChildren(path);
+                    }
                 }
             }
         });
@@ -1299,19 +1305,18 @@ function renderNodeServices(token, services) {
                     ${svc.type === 'docker' ? '<span class="text-xs text-blue-500">🐳</span>' : ''}
                 </div>
                 ${(window.USER_ROLE_LEVEL || 0) >= 1 ? `
-                <div class="flex gap-1">
-                    <button data-action="node-service-action" data-token="${escapeHtml(token)}" data-name="${escapeHtml(svc.name)}" data-cmd="restart" data-type="${escapeHtml(svc.type || 'systemd')}" class="p-1 text-yellow-600 dark:text-yellow-400 hover:bg-yellow-100 dark:hover:bg-yellow-500/20 rounded" title="Restart">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                        </svg>
+                <div class="service-action-group flex items-center gap-1.5 flex-shrink-0">
+                    <button type="button" data-action="node-service-action" data-token="${escapeHtml(token)}" data-name="${escapeHtml(svc.name)}" data-cmd="restart" data-type="${escapeHtml(svc.type || 'systemd')}" class="service-action-btn service-action-btn--sm service-action-btn--restart" title="${t('web_service_restart', 'Перезапустить', 'Restart')}" aria-label="${t('web_service_restart', 'Перезапустить', 'Restart')}">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="service-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 00-9-9 9.75 9.75 0 00-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 009 9 9.75 9.75 0 006.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
                     </button>
-                    <button data-svc-toggle="true" data-action="node-service-action" data-token="${escapeHtml(token)}" data-name="${escapeHtml(svc.name)}" data-cmd="${svc.status === 'running' ? 'stop' : 'start'}" data-type="${escapeHtml(svc.type || 'systemd')}"
-                            class="p-1 ${svc.status === 'running' ? 'text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-500/20' : 'text-green-600 dark:text-green-400 hover:bg-green-100 dark:hover:bg-green-500/20'} rounded"
-                            title="${svc.status === 'running' ? t('web_service_stop', 'Остановить', 'Stop') : t('web_service_start', 'Запустить', 'Start')}">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            ${svc.status === 'running' 
-                                ? '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 10a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z" />'
-                                : '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />'
+                    <button type="button" data-svc-toggle="true" data-action="node-service-action" data-token="${escapeHtml(token)}" data-name="${escapeHtml(svc.name)}" data-cmd="${svc.status === 'running' ? 'stop' : 'start'}" data-type="${escapeHtml(svc.type || 'systemd')}"
+                            class="service-action-btn service-action-btn--sm ${svc.status === 'running' ? 'service-action-btn--stop' : 'service-action-btn--start'}"
+                            title="${svc.status === 'running' ? t('web_service_stop', 'Остановить', 'Stop') : t('web_service_start', 'Запустить', 'Start')}"
+                            aria-label="${svc.status === 'running' ? t('web_service_stop', 'Остановить', 'Stop') : t('web_service_start', 'Запустить', 'Start')}">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="service-action-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            ${svc.status === 'running'
+                                ? '<rect x="5.5" y="5.5" width="13" height="13" rx="3"/>'
+                                : '<path d="M8 6.82v10.36c0 .79.87 1.27 1.54.84l8.14-5.18a1 1 0 000-1.68L9.54 5.98A1 1 0 008 6.82z"/>'
                             }
                         </svg>
                     </button>

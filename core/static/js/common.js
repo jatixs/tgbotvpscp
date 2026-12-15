@@ -13,41 +13,116 @@ if (window.Chart) {
         window.Chart.defaults.animations.colors.properties = ['color', 'borderColor'];
     }
 
-    const legendDatasetFadePlugin = {
-        id: 'legend-dataset-fade',
-        beforeDatasetDraw(chart, args) {
-            const fade = chart.$legendDatasetFades?.get(args.index);
-            if (!fade) return;
-            chart.ctx.save();
-            chart.ctx.globalAlpha *= fade.opacity;
-        },
-        afterDatasetDraw(chart, args) {
-            if (chart.$legendDatasetFades?.get(args.index)) chart.ctx.restore();
+    function resolveDatasetColor(dataset) {
+        if (!dataset) return '#38bdf8';
+        for (const candidate of [dataset.borderColor, dataset.pointBackgroundColor, dataset.backgroundColor]) {
+            if (typeof candidate === 'string' && candidate.trim()) {
+                return candidate.trim();
+            }
         }
-    };
-    // The built-in filler draws area fills in its own beforeDatasetDraw hook; it must run
-    // after ours so the gradient fill fades together with the line instead of snapping off.
-    const fillerPlugin = window.Chart.registry.plugins.get('filler');
-    if (fillerPlugin) window.Chart.unregister(fillerPlugin);
-    window.Chart.register(legendDatasetFadePlugin);
-    if (fillerPlugin) window.Chart.register(fillerPlugin);
+        return '#38bdf8';
+    }
 
-    window.Chart.defaults.plugins.legend.onClick = (event, item, legend) => {
-        const chart = legend.chart;
-        const datasetIndex = item.datasetIndex;
-        if (!Number.isInteger(datasetIndex) || chart.$legendDatasetFades?.has(datasetIndex)) return;
+    function ensureLegendContainer(chart) {
+        if (chart.$htmlLegendEl && chart.$htmlLegendEl.isConnected) {
+            return chart.$htmlLegendEl;
+        }
+        const wrapper = chart.canvas?.parentElement;
+        const host = wrapper?.parentElement;
+        if (!wrapper || !host) return null;
+
+        const canvasKey = chart.canvas.id || ('chart-' + chart.id);
+        const prev = wrapper.previousElementSibling;
+        let legendEl;
+        if (prev && prev.classList?.contains('chart-legend') && prev.dataset?.chartLegendFor === canvasKey) {
+            legendEl = prev;
+        } else {
+            legendEl = document.createElement('div');
+            legendEl.className = 'chart-legend';
+            legendEl.setAttribute('role', 'group');
+            legendEl.setAttribute('aria-label', 'Chart legend');
+            legendEl.dataset.chartLegendFor = canvasKey;
+            host.insertBefore(legendEl, wrapper);
+        }
+        chart.$htmlLegendEl = legendEl;
+        return legendEl;
+    }
+
+    function syncHtmlLegend(chart) {
+        if (!chart?.$useHtmlLegend) return;
+        const legendEl = ensureLegendContainer(chart);
+        if (!legendEl) return;
+
+        const datasets = chart.data?.datasets || [];
+        const entries = [];
+        datasets.forEach((ds, index) => {
+            if (ds && ds.label != null && String(ds.label).trim() !== '') {
+                entries.push({
+                    index,
+                    label: String(ds.label),
+                    color: resolveDatasetColor(ds)
+                });
+            }
+        });
+
+        if (!entries.length) {
+            legendEl.hidden = true;
+            return;
+        }
+        legendEl.hidden = false;
+
+        const signature = entries.map(e => `${e.index}|${e.label}|${e.color}`).join(';;');
+        if (legendEl.dataset.legendSig !== signature) {
+            legendEl.dataset.legendSig = signature;
+            const buttons = entries.map(entry => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'chart-legend-item';
+                btn.dataset.datasetIndex = String(entry.index);
+                btn.style.setProperty('--legend-color', entry.color);
+
+                const dot = document.createElement('span');
+                dot.className = 'chart-legend-dot';
+                dot.setAttribute('aria-hidden', 'true');
+
+                const labelSpan = document.createElement('span');
+                labelSpan.className = 'chart-legend-label';
+                labelSpan.textContent = entry.label;
+
+                btn.append(dot, labelSpan);
+                btn.addEventListener('click', () => toggleChartDatasetWithFade(chart, entry.index));
+                return btn;
+            });
+            legendEl.replaceChildren(...buttons);
+        }
+
+        for (const btn of legendEl.children) {
+            const idx = Number(btn.dataset.datasetIndex);
+            if (!Number.isInteger(idx)) continue;
+            const fade = chart.$legendDatasetFades?.get(idx);
+            const isVisible = fade ? fade.targetVisible : chart.isDatasetVisible(idx);
+            btn.classList.toggle('is-hidden', !isVisible);
+            btn.setAttribute('aria-pressed', String(isVisible));
+        }
+    }
+
+    function toggleChartDatasetWithFade(chart, datasetIndex) {
+        if (!chart || !Number.isInteger(datasetIndex) || chart.$legendDatasetFades?.has(datasetIndex)) return;
 
         const wasVisible = chart.isDatasetVisible(datasetIndex);
+        const targetVisible = !wasVisible;
         if (document.documentElement.classList.contains('perf-mode')) {
-            chart.setDatasetVisibility(datasetIndex, !wasVisible);
+            chart.setDatasetVisibility(datasetIndex, targetVisible);
             chart.update('none');
+            syncHtmlLegend(chart);
             return;
         }
 
         if (!wasVisible) chart.setDatasetVisibility(datasetIndex, true);
         chart.$legendDatasetFades = chart.$legendDatasetFades || new Map();
-        chart.$legendDatasetFades.set(datasetIndex, { opacity: wasVisible ? 1 : 0 });
+        chart.$legendDatasetFades.set(datasetIndex, { opacity: wasVisible ? 1 : 0, targetVisible });
         const fade = chart.$legendDatasetFades.get(datasetIndex);
+        syncHtmlLegend(chart);
         if (!wasVisible) chart.update('none');
 
         const startedAt = performance.now();
@@ -72,9 +147,55 @@ if (window.Chart) {
             chart.$legendDatasetFades.delete(datasetIndex);
             if (wasVisible) chart.setDatasetVisibility(datasetIndex, false);
             chart.update('none');
-        };
+            syncHtmlLegend(chart);
+        }
         requestAnimationFrame(animateFade);
+    }
+
+    const htmlPillLegendPlugin = {
+        id: 'html-pill-legend',
+        beforeInit(chart) {
+            const legendOpts = chart.options?.plugins?.legend;
+            const htmlOpts = chart.options?.plugins?.htmlLegend;
+            if (legendOpts?.display !== false && htmlOpts?.enabled !== false) {
+                chart.$useHtmlLegend = true;
+                if (legendOpts) legendOpts.display = false;
+            }
+        },
+        afterUpdate(chart) {
+            syncHtmlLegend(chart);
+        },
+        beforeDestroy(chart) {
+            if (chart.$htmlLegendEl) {
+                chart.$htmlLegendEl.remove();
+                chart.$htmlLegendEl = null;
+            }
+        }
     };
+
+    const legendDatasetFadePlugin = {
+        id: 'legend-dataset-fade',
+        beforeDatasetDraw(chart, args) {
+            const fade = chart.$legendDatasetFades?.get(args.index);
+            if (!fade) return;
+            chart.ctx.save();
+            chart.ctx.globalAlpha *= fade.opacity;
+        },
+        afterDatasetDraw(chart, args) {
+            if (chart.$legendDatasetFades?.get(args.index)) chart.ctx.restore();
+        }
+    };
+    // The built-in filler draws area fills in its own beforeDatasetDraw hook; it must run
+    // after ours so the gradient fill fades together with the line instead of snapping off.
+    const fillerPlugin = window.Chart.registry.plugins.get('filler');
+    if (fillerPlugin) window.Chart.unregister(fillerPlugin);
+    window.Chart.register(legendDatasetFadePlugin, htmlPillLegendPlugin);
+    if (fillerPlugin) window.Chart.register(fillerPlugin);
+
+    window.Chart.defaults.plugins.legend.onClick = (event, item, legend) => {
+        toggleChartDatasetWithFade(legend.chart, item.datasetIndex);
+    };
+    window.syncChartHtmlLegend = syncHtmlLegend;
 }
 
 // Export globally to resolve linter unused warnings
@@ -1058,49 +1179,12 @@ function styleGradientClouds(root) {
 }
 
 function parsePageEmojis(element) {
-    const root = element || document.body;
-    if (window.twemoji) {
-        window.twemoji.parse(root, {
-            callback: function(icon) {
-                if (/^1f1[e-f][0-9a-f]-1f1[e-f][0-9a-f]$/.test(icon)) {
-                    const code1 = parseInt(icon.substring(0, 5), 16);
-                    const code2 = parseInt(icon.substring(6, 11), 16);
-                    const char1 = String.fromCharCode(code1 - 0x1f1e6 + 97);
-                    const char2 = String.fromCharCode(code2 - 0x1f1e6 + 97);
-                    return 'https://flagcdn.com/' + char1 + char2 + '.svg';
-                }
-                // Leave native emoji glyphs intact; only country flags need a fallback.
-                return false;
-            },
-            className: 'emoji flagcdn',
-            attributes: function() {
-                return {
-                    style: 'width: 1.4em; height: 1em; object-fit: cover; border-radius: 2px; display: inline-block; vertical-align: -0.15em; box-shadow: 0 1px 2px rgba(0,0,0,0.1)'
-                };
-            }
-        });
-    }
-    styleGradientClouds(root);
-}
-
-function flagEmojiToUrl(match) {
-    const code1 = match.codePointAt(0);
-    const code2 = match.codePointAt(2);
-    const char1 = String.fromCharCode(code1 - 0x1F1E6 + 97);
-    const char2 = String.fromCharCode(code2 - 0x1F1E6 + 97);
-    return `https://flagcdn.com/${char1}${char2}.svg`;
-}
-
-function renderFlagEmojiImages(text) {
-    if (!text) return text;
-    const regex = /([\uD83C][\uDDE6-\uDDFF]){2}/g;
-    return text.replace(regex, function(match) {
-        return `<img src="${flagEmojiToUrl(match)}" class="emoji flagcdn" style="width: 1.4em; height: 1em; object-fit: cover; border-radius: 2px; display: inline-block; vertical-align: -0.15em; box-shadow: 0 1px 2px rgba(0,0,0,0.1)" alt="${match}" />`;
-    });
+    styleGradientClouds(element || document.body);
 }
 
 function replaceEmojisWithFlagsHTML(text) {
-    return renderFlagEmojiImages(text);
+    if (!text) return text;
+    return text.replace(/[\u{1F1E6}-\u{1F1FF}]{2}/gu, '<span class="country-flag">$&</span>');
 }
 window.replaceEmojisWithFlagsHTML = replaceEmojisWithFlagsHTML;
 
@@ -1122,46 +1206,23 @@ window.splitNodeFlag = splitNodeFlag;
 function setNodeIconFlag(iconBox, code) {
     if (!iconBox) return;
     const svg = iconBox.querySelector('svg');
-    let img = iconBox.querySelector('img.nm-flag-icon');
+    let flag = iconBox.querySelector('.nm-flag-icon');
     if (!code) {
-        if (img) img.remove();
+        flag?.remove();
         if (svg) svg.style.display = '';
         return;
     }
-    const src = `https://flagcdn.com/${code}.svg`;
-    if (!img) {
-        img = document.createElement('img');
-        img.className = 'nm-flag-icon';
-        img.alt = '';
-        iconBox.appendChild(img);
+    if (!flag) {
+        flag = document.createElement('span');
+        flag.className = 'nm-flag-icon';
+        iconBox.appendChild(flag);
     }
-    if (img.getAttribute('src') !== src) img.setAttribute('src', src);
+    flag.textContent = String.fromCodePoint(...Array.from(code, char => char.charCodeAt(0) - 97 + 0x1F1E6));
     if (svg) svg.style.display = 'none';
 }
 
-function createFlagImgNode(match) {
-    const img = document.createElement('img');
-    img.src = flagEmojiToUrl(match);
-    img.className = 'emoji flagcdn';
-    img.style.cssText = 'width: 1.4em; height: 1em; object-fit: cover; border-radius: 2px; display: inline-block; vertical-align: -0.15em; box-shadow: 0 1px 2px rgba(0,0,0,0.1)';
-    img.alt = match;
-    return img;
-}
-
 function appendTextWithFlags(parent, text) {
-    const str = String(text ?? '');
-    const regex = /([\uD83C][\uDDE6-\uDDFF]){2}/g;
-    let lastIndex = 0;
-    for (const match of str.matchAll(regex)) {
-        if (match.index > lastIndex) {
-            parent.appendChild(document.createTextNode(str.slice(lastIndex, match.index)));
-        }
-        parent.appendChild(createFlagImgNode(match[0]));
-        lastIndex = match.index + match[0].length;
-    }
-    if (lastIndex < str.length) {
-        parent.appendChild(document.createTextNode(str.slice(lastIndex)));
-    }
+    parent.appendChild(document.createTextNode(String(text ?? '')));
 }
 
 function renderNodeModalTitle(titleEl, rawName) {
@@ -1562,7 +1623,8 @@ let toastContainer = null;
 function getToastContainer() {
     if (!toastContainer) {
         toastContainer = document.createElement('div');
-        toastContainer.className = 'fixed bottom-4 right-4 z-[9999] flex flex-col items-end gap-2 pointer-events-none max-w-[calc(100vw-2rem)]';
+        toastContainer.id = 'appToastContainer';
+        toastContainer.className = 'app-toast-container fixed bottom-4 right-4 z-[9999] flex flex-col items-end gap-2 pointer-events-none max-w-[calc(100vw-2rem)]';
         document.body.appendChild(toastContainer);
     }
     return toastContainer;
@@ -1946,6 +2008,7 @@ function isHolidayPeriod() {
     return (now.getMonth() === 11 && now.getDate() === 31) || (now.getMonth() === 0 && now.getDate() <= 14);
 }
 let snowInterval = null;
+let holidayResizeBound = false;
 
 function initHolidayMood() {
     const isHoliday = isHolidayPeriod();
@@ -1986,10 +2049,16 @@ function initHolidayMood() {
     }
 
     createHolidayStructure();
-    window.addEventListener('resize', () => {
-        clearTimeout(window.resizeTimer);
-        window.resizeTimer = setTimeout(createHolidayStructure, 250);
-    });
+    if (!holidayResizeBound) {
+        holidayResizeBound = true;
+        window.addEventListener('resize', () => {
+            clearTimeout(window.resizeTimer);
+            window.resizeTimer = setTimeout(() => {
+                document.getElementById('holiday-lights')?.remove();
+                createHolidayStructure();
+            }, 250);
+        });
+    }
 
     const isEnabled = localStorage.getItem('holiday_mood') !== 'false';
     updateHolidayUI(isEnabled);
@@ -1997,20 +2066,26 @@ function initHolidayMood() {
         startHolidayEffects();
     }
 }
+window.initHolidayMood = initHolidayMood;
 
 function createHolidayStructure() {
-    if (document.getElementById('holiday-lights')) return;
-    const nav = document.querySelector('nav');
-    if (!nav) return;
+    const host = document.querySelector('.app-topbar') || document.querySelector('nav');
+    if (!host) return;
+    const existing = document.getElementById('holiday-lights');
+    if (existing) {
+        if (existing.parentElement === host) return;
+        existing.remove();
+    }
     let lights = document.createElement('ul');
     lights.id = 'holiday-lights';
     lights.className = 'lights-garland';
+    const hostWidth = host.clientWidth || window.innerWidth;
     const spacing = window.innerWidth < 640 ? 50 : 60;
-    const count = Math.floor(window.innerWidth / spacing);
+    const count = Math.max(1, Math.floor(hostWidth / spacing));
     for (let i = 0; i < count; i++) {
         lights.appendChild(document.createElement('li'));
     }
-    nav.appendChild(lights);
+    host.appendChild(lights);
     if (localStorage.getItem('holiday_mood') !== 'false') lights.classList.add('garland-on');
     if (!document.getElementById('snow-container')) {
         const snow = document.createElement('div');
@@ -2052,6 +2127,9 @@ window.toggleHolidayMood = toggleHolidayMood;
 document.addEventListener('app:action:toggle-holiday-mode', () => toggleHolidayMood());
 
 function startHolidayEffects() {
+    if (!document.getElementById('holiday-lights') || !document.getElementById('snow-container')) {
+        createHolidayStructure();
+    }
     startSnow();
     document.getElementById('holiday-lights')?.classList.add('garland-on');
 }
@@ -2097,9 +2175,43 @@ function dismissAllConnectionAlerts() {
     if (offlineToast) offlineToast.remove();
 }
 
+window._panelOnlineState = window._panelOnlineState || 'online';
+let serverRecovery = null;
+
+window.updatePanelOnlineStatus = function(state) {
+    const resolved = serverRecovery ? 'recovering'
+        : (state === 'offline' || state === 'connecting') ? state : 'online';
+    window._panelOnlineState = resolved;
+    const isRu = (document.documentElement.lang || '').toLowerCase().startsWith('ru');
+    const labels = {
+        online: 'Online',
+        connecting: isRu ? 'Подключение' : 'Connecting',
+        offline: isRu ? 'Офлайн' : 'Offline',
+        recovering: isRu ? 'Повтор' : 'Retry',
+    };
+    document.querySelectorAll('.online-pill').forEach(pill => {
+        pill.setAttribute('data-status', resolved);
+        const attempt = serverRecovery?.attempts;
+        if (serverRecovery) {
+            pill.title = (window.I18N?.web_server_rebooting_desc
+                || (isRu ? 'Восстановление связи с панелью' : 'Restoring the connection to the panel'));
+        } else {
+            pill.removeAttribute('title');
+        }
+        const txt = pill.querySelector('.online-pill-text');
+        if (txt) {
+            const isMobile = pill.closest('.app-topbar-mobile');
+            const label = isMobile && resolved !== 'recovering' ? labels[resolved].toLowerCase() : labels[resolved];
+            const text = attempt ? label + ' · ' + attempt : label;
+            if (txt.textContent !== text) txt.textContent = text;
+        }
+    });
+};
+
 function initSSE() {
     if (window.location.pathname === '/login' || window.location.pathname.startsWith('/reset_password')) return;
-    if (window._isSessionExpired) return;
+    if (window._isSessionExpired || serverRecovery) return;
+    window.updatePanelOnlineStatus('connecting');
 
     if (sseSource) {
         try { sseSource.close(); } catch (_) { }
@@ -2127,12 +2239,14 @@ function initSSE() {
 
     sseSource.onopen = () => {
         isSseConnected = true;
+        window.updatePanelOnlineStatus('online');
         resetConnectionWatchdog();
         dismissAllConnectionAlerts();
     };
 
     sseSource.addEventListener('agent_stats', () => {
         isSseConnected = true;
+        window.updatePanelOnlineStatus('online');
         resetConnectionWatchdog();
     });
 
@@ -2171,6 +2285,7 @@ function initSSE() {
 
     sseSource.onerror = () => {
         isSseConnected = false;
+        window.updatePanelOnlineStatus('offline');
         diagnoseConnectionIssue(false);
     };
 
@@ -2182,7 +2297,7 @@ function initSSE() {
 }
 
 async function diagnoseConnectionIssue(isWatchdog = false) {
-    if (window._isSessionExpired || document.getElementById('session-expired-overlay')) return;
+    if (serverRecovery || window._isSessionExpired || document.getElementById('session-expired-overlay')) return;
 
     // 1. Client offline check
     if (!navigator.onLine) {
@@ -2226,7 +2341,7 @@ async function diagnoseConnectionIssue(isWatchdog = false) {
         // Network error fetching /api/auth/status -> Server is restarting or unreachable!
     }
 
-    // 3. Server failed to answer -> show Server Restarting overlay
+    // The server is unreachable. Surface retries in the header.
     handleServerRestart();
 }
 
@@ -2271,6 +2386,7 @@ window.addEventListener('online', () => {
 });
 
 window.addEventListener('offline', () => {
+    window.updatePanelOnlineStatus('offline');
     handleClientOffline();
 });
 
@@ -2334,7 +2450,7 @@ function initNotifications() {
             clearNotifications(e);
             return;
         }
-        if (target.closest('#notifBtn')) {
+        if (target.closest('#notifBtn') || target.closest('#mobileNotifBtn')) {
             toggleNotifications();
         } else if (!target.closest('#notifDropdown')) {
             if (typeof closeNotifications === 'function') closeNotifications();
@@ -2348,6 +2464,8 @@ function initNotifications() {
 function handleSessionExpired() {
     if (window._isSessionExpired || document.getElementById('session-expired-overlay')) return;
     window._isSessionExpired = true;
+    stopServerRecovery();
+    window.updatePanelOnlineStatus('offline');
 
     try {
         sessionStorage.setItem('session_expired_popup', '1');
@@ -2372,8 +2490,6 @@ function handleSessionExpired() {
     }
 
     dismissAllConnectionAlerts();
-    const restartOverlay = document.getElementById('server-restart-overlay');
-    if (restartOverlay) restartOverlay.remove();
 
     const title = (typeof window.I18N !== 'undefined' && window.I18N.web_session_expired) ? window.I18N.web_session_expired : "Сессия истекла";
     const msg = (typeof window.I18N !== 'undefined' && window.I18N.web_session_expired_desc)
@@ -2435,128 +2551,63 @@ function handleFatalConnectionError() {
 }
 window.handleFatalConnectionError = handleFatalConnectionError;
 
+function stopServerRecovery() {
+    if (!serverRecovery) return;
+    clearTimeout(serverRecovery.timer);
+    serverRecovery.controller.abort();
+    serverRecovery = null;
+}
+
 function handleServerRestart() {
-    if (window._isSessionExpired || document.getElementById('session-expired-overlay')) return;
-    if (document.getElementById('server-restart-overlay')) return;
+    if (serverRecovery || window._isSessionExpired || document.getElementById('session-expired-overlay')) return;
 
     dismissAllConnectionAlerts();
+    if (sseSource) {
+        sseSource.close();
+        sseSource = null;
+        window.sseSource = null;
+    }
+    isSseConnected = false;
 
-    const title = (typeof window.I18N !== 'undefined' && window.I18N.web_server_rebooting) ? window.I18N.web_server_rebooting : "Восстановление сессии...";
-    const desc = (typeof window.I18N !== 'undefined' && window.I18N.web_server_rebooting_desc) ? window.I18N.web_server_rebooting_desc : "Ожидание восстановления связи с панелью управления...";
-    const checkAgainText = (typeof window.I18N !== 'undefined' && window.I18N.web_check_again) ? window.I18N.web_check_again : "Проверить сейчас";
+    const recovery = { attempts: 0, timer: null, controller: new AbortController() };
+    serverRecovery = recovery;
+    window.updatePanelOnlineStatus('recovering');
 
-    createBlurOverlay('server-restart-overlay', `
-        <div class="bg-white dark:bg-gray-800 rounded-3xl shadow-2xl p-8 max-w-sm w-full text-center border border-gray-200 dark:border-white/10 mx-auto">
-            <div class="w-16 h-16 bg-blue-500/10 dark:bg-blue-500/20 rounded-2xl mx-auto flex items-center justify-center mb-4">
-                <svg class="h-8 w-8 text-blue-500 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                </svg>
-            </div>
-            <h3 id="server-restart-title" class="text-xl font-bold text-gray-900 dark:text-white mb-2">${title}</h3>
-            <p id="server-restart-desc" class="text-gray-500 dark:text-gray-400 text-sm leading-relaxed mb-4">${desc}</p>
-            <div id="server-restart-badge" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-300 text-xs font-semibold">
-                <span class="w-2 h-2 rounded-full bg-blue-500 animate-ping"></span>
-                <span id="server-restart-status">Восстановление подключения...</span>
-            </div>
-            <div id="server-restart-actions" class="mt-4 hidden">
-                <button onclick="checkServerHealth(true)" class="w-full py-2.5 px-4 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition shadow-md">
-                    ${checkAgainText}
-                </button>
-            </div>
-        </div>
-    `);
+    async function checkServerHealth() {
+        if (serverRecovery !== recovery) return;
 
-    let attempts = 0;
-    let pollTimer = null;
-
-    async function checkServerHealth(manual = false) {
-        if (manual && pollTimer) {
-            clearTimeout(pollTimer);
-            pollTimer = null;
-        }
-
-        attempts++;
-        const statusEl = document.getElementById('server-restart-status');
-        if (statusEl) {
-            statusEl.textContent = `Проверка связи... (попытка ${attempts})`;
-        }
+        recovery.attempts++;
+        window.updatePanelOnlineStatus('recovering');
 
         try {
-            const res = await fetch('/api/auth/status', {
-                method: 'GET',
-                cache: 'no-store'
+            const response = await fetch('/api/auth/status', {
+                cache: 'no-store',
+                signal: recovery.controller.signal
             });
+            if (serverRecovery !== recovery) return;
 
-            if (res.status === 200) {
-                if (pollTimer) {
-                    clearTimeout(pollTimer);
-                    pollTimer = null;
-                }
-                if (statusEl) {
-                    const restoredText = (typeof window.I18N !== 'undefined' && window.I18N.web_server_restored) ? window.I18N.web_server_restored : "Связь восстановлена!";
-                    statusEl.textContent = restoredText;
-                }
-                const overlay = document.getElementById('server-restart-overlay');
-                if (overlay) {
-                    overlay.classList.add('opacity-0');
-                    setTimeout(() => {
-                        overlay.remove();
-                        document.body.style.overflow = '';
-                        initSSE();
-                    }, 600);
-                }
+            if (response.status === 200) {
+                stopServerRecovery();
+                initSSE();
                 return;
             }
 
-            if (res.status === 401 || res.status === 403) {
-                if (pollTimer) {
-                    clearTimeout(pollTimer);
-                    pollTimer = null;
-                }
-                const overlay = document.getElementById('server-restart-overlay');
-                if (overlay) {
-                    overlay.remove();
-                    document.body.style.overflow = '';
-                }
+            if (response.status === 401 || response.status === 403) {
                 handleSessionExpired();
                 return;
             }
         } catch (_) {
-            // Still unreachable
+            // Keep retrying while the recovery is active.
         }
 
-        if (attempts >= 15) {
-            const actions = document.getElementById('server-restart-actions');
-            if (actions) actions.classList.remove('hidden');
-            const descEl = document.getElementById('server-restart-desc');
-            if (descEl && typeof window.I18N !== 'undefined' && window.I18N.web_panel_unreachable_desc) {
-                descEl.textContent = window.I18N.web_panel_unreachable_desc;
-            }
-        }
-
-        if (document.getElementById('server-restart-overlay')) {
-            pollTimer = setTimeout(() => checkServerHealth(false), 2000);
+        if (serverRecovery === recovery) {
+            recovery.timer = setTimeout(checkServerHealth, 2000);
         }
     }
-    window.checkServerHealth = checkServerHealth;
 
-    pollTimer = setTimeout(() => checkServerHealth(false), 2000);
+    recovery.timer = setTimeout(checkServerHealth, 2000);
 }
 window.handleServerRestart = handleServerRestart;
-
-function createBlurOverlay(id, content) {
-    const overlay = document.createElement('div');
-    overlay.id = id;
-    overlay.className = 'fixed inset-0 z-[10000] bg-white/60 dark:bg-gray-900/80 backdrop-blur-lg flex items-center justify-center p-4 transition-opacity duration-500 opacity-0';
-    window.setSafeHTML(overlay, `<div class="text-center">${content}</div>`);
-
-    document.body.appendChild(overlay);
-    document.body.style.overflow = 'hidden';
-
-    requestAnimationFrame(() => {
-        overlay.classList.remove('opacity-0');
-    });
-}
 
 let notificationClearInProgress = false;
 
@@ -2645,8 +2696,13 @@ function updateNotifUI(list, count) {
     if (!badge || !listContainer) return;
 
     if (count > 0) {
-        setSafeText(badge, count > 99 ? '99+' : String(count));
+        const badgeText = count > 99 ? '99+' : String(count);
+        setSafeText(badge, badgeText);
         badge.classList.remove('hidden');
+        document.querySelectorAll('.mobile-notif-badge').forEach(el => {
+            setSafeText(el, badgeText);
+            el.classList.remove('hidden');
+        });
         if (lastUnreadCount !== -1 && count > lastUnreadCount) {
             if (bellIcon) {
                 bellIcon.classList.add('notif-bell-shake');
@@ -2670,7 +2726,10 @@ function updateNotifUI(list, count) {
                 }
             }
         }
-    } else badge.classList.add('hidden');
+    } else {
+        badge.classList.add('hidden');
+        document.querySelectorAll('.mobile-notif-badge').forEach(el => el.classList.add('hidden'));
+    }
 
     lastUnreadCount = count;
     lastNotificationsList = list;
@@ -2729,12 +2788,16 @@ function toggleNotifications() {
     if (!dropdown) return;
     if (dropdown.classList.contains('show')) closeNotifications();
     else {
+        if (typeof closeMobileSettings === 'function') closeMobileSettings();
         dropdown.classList.remove('hidden');
         setTimeout(() => dropdown.classList.add('show'), 10);
         if (lastUnreadCount > 0 && badge) {
             fetch('/api/notifications/read', {
                 method: 'POST'
-            }).then(() => badge.classList.add('hidden'));
+            }).then(() => {
+                badge.classList.add('hidden');
+                document.querySelectorAll('.mobile-notif-badge').forEach(el => el.classList.add('hidden'));
+            });
         }
     }
 }
@@ -2745,7 +2808,40 @@ function closeNotifications() {
     const d = document.getElementById('notifDropdown');
     if (d) {
         d.classList.remove('show');
-        setTimeout(() => d.classList.add('hidden'), 200);
+        setTimeout(() => {
+            if (!d.classList.contains('show')) d.classList.add('hidden');
+        }, 200);
+    }
+}
+
+let mobileSettingsCloseTimer = null;
+let moreSheetSettleTimer = null;
+
+function setMoreSheetBlur(card, progress) {
+    if (!card
+        || document.documentElement.classList.contains('perf-mode')
+        || (window.matchMedia && window.matchMedia('(prefers-reduced-transparency: reduce)').matches)) {
+        return;
+    }
+    const clamped = Math.min(1, Math.max(0, Number(progress) || 0));
+    const blurPx = (14 * (1 - clamped)).toFixed(2);
+    const satPct = Math.round(100 + 35 * (1 - clamped));
+    const filterVal = `blur(${blurPx}px) saturate(${satPct}%)`;
+    card.style.backdropFilter = filterVal;
+    card.style.webkitBackdropFilter = filterVal;
+}
+
+function resetMoreSheetCard(dropdown) {
+    clearTimeout(moreSheetSettleTimer);
+    moreSheetSettleTimer = null;
+    const card = dropdown?.querySelector('.more-sheet-card');
+    if (card) {
+        card.classList.remove('is-dragging', 'is-settling');
+        card.style.transform = '';
+        card.style.opacity = '';
+        card.style.transition = '';
+        card.style.backdropFilter = '';
+        card.style.webkitBackdropFilter = '';
     }
 }
 
@@ -2754,25 +2850,251 @@ function toggleMobileSettings(e) {
     const dropdown = document.getElementById('mobileSettingsDropdown');
     if (!dropdown) return;
 
-    if (!dropdown.classList.contains('hidden')) {
+    const isOpen = !dropdown.classList.contains('hidden') && dropdown.classList.contains('is-open');
+    if (isOpen) {
         closeMobileSettings();
     } else {
+        clearTimeout(mobileSettingsCloseTimer);
+        mobileSettingsCloseTimer = null;
         if (typeof closeNotifications === 'function') closeNotifications();
-        dropdown.classList.remove('hidden');
+        resetMoreSheetCard(dropdown);
+        dropdown.classList.remove('hidden', 'is-open');
+        window.refreshLiquidGlass?.();
+        void dropdown.offsetWidth;
+        dropdown.classList.add('is-open');
         requestAnimationFrame(() => {
             syncThemeGlider(true);
         });
     }
 }
 
-function closeMobileSettings() {
+function closeMobileSettings(immediate = false) {
     const dropdown = document.getElementById('mobileSettingsDropdown');
-    if (dropdown) {
+    clearTimeout(mobileSettingsCloseTimer);
+    mobileSettingsCloseTimer = null;
+    if (!dropdown) return;
+
+    if (dropdown.classList.contains('hidden')) {
+        dropdown.classList.remove('is-open');
+        resetMoreSheetCard(dropdown);
+        return;
+    }
+
+    const noAnim = Boolean(immediate)
+        || document.documentElement.classList.contains('perf-mode')
+        || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+    if (!noAnim) {
+        const card = dropdown.querySelector('.more-sheet-card');
+        if (card && !card.style.backdropFilter) {
+            card.classList.add('is-settling');
+            setMoreSheetBlur(card, 0);
+            void card.offsetWidth;
+        }
+        dropdown.classList.remove('is-open');
+        if (card) setMoreSheetBlur(card, 1);
+    } else {
+        dropdown.classList.remove('is-open');
+    }
+
+    if (noAnim) {
         dropdown.classList.add('hidden');
+        resetMoreSheetCard(dropdown);
+    } else {
+        mobileSettingsCloseTimer = setTimeout(() => {
+            mobileSettingsCloseTimer = null;
+            if (!dropdown.classList.contains('is-open')) {
+                dropdown.classList.add('hidden');
+                resetMoreSheetCard(dropdown);
+            }
+        }, 220);
     }
 }
 window.closeMobileSettings = closeMobileSettings;
 window.toggleMobileSettings = toggleMobileSettings;
+
+// Delegate so both liquid switches still work after the panel navigation is replaced.
+(function initLiquidSwitchDrag() {
+    let drag;
+    let draggedTrack;
+
+    document.addEventListener('pointerdown', event => {
+        if (!event.isPrimary || event.button !== 0) return;
+        draggedTrack = null;
+        const track = event.target.closest('#mobileSettingsDropdown .liquid-switch');
+        if (!track) return;
+        const control = track.closest('[role="switch"]') || track.closest('label')?.control;
+        if (!control || control.disabled) return;
+
+        const travel = track.clientWidth - track.querySelector('.liquid-switch-lens').offsetWidth - 4;
+        const checked = control.matches(':checked, [aria-checked="true"]');
+        drag = { track, control, travel, checked, start: event.clientX, id: event.pointerId };
+    });
+
+    document.addEventListener('pointermove', event => {
+        if (drag?.id !== event.pointerId) return;
+        const delta = event.clientX - drag.start;
+        if (drag.position === undefined && Math.abs(delta) < 5) return;
+        if (drag.position === undefined) drag.track.setPointerCapture(event.pointerId);
+        drag.position = Math.max(0, Math.min(drag.travel, (drag.checked ? drag.travel : 0) + delta));
+        drag.track.setAttribute('data-dragging', '');
+        drag.track.style.setProperty('--liquid-drag', drag.position + 'px');
+        drag.track.style.setProperty('--liquid-fill', (drag.position / drag.travel) * 100 + '%');
+    });
+
+    function finish(event) {
+        if (drag?.id !== event.pointerId) return;
+        const { track, control, travel, checked, position } = drag;
+        drag = null;
+        track.removeAttribute('data-dragging');
+        track.style.removeProperty('--liquid-drag');
+        track.style.removeProperty('--liquid-fill');
+        if (event.type !== 'pointerup' || position === undefined) return;
+
+        draggedTrack = track;
+        if ((position >= travel / 2) !== checked) control.click();
+    }
+
+    document.addEventListener('pointerup', finish);
+    document.addEventListener('pointercancel', finish);
+    document.addEventListener('lostpointercapture', finish);
+    document.addEventListener('click', event => {
+        if (!event.isTrusted || !draggedTrack?.contains(event.target)) return;
+        draggedTrack = null;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+    }, true);
+})();
+
+let moreSheetSwipeBound = false;
+function initMoreSheetSwipe() {
+    if (moreSheetSwipeBound) return;
+    moreSheetSwipeBound = true;
+
+    let dragState = null;
+
+    document.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        const dropdown = document.getElementById('mobileSettingsDropdown');
+        if (!dropdown || dropdown.classList.contains('hidden') || !dropdown.classList.contains('is-open')) return;
+        const card = dropdown.querySelector('.more-sheet-card');
+        if (!card) return;
+
+        const handleZone = e.target.closest('[data-more-sheet-handle]');
+        const insideCard = e.target.closest('#mobileSettingsDropdown .more-sheet-card');
+        if (!handleZone && !insideCard) return;
+        if (!handleZone && card.scrollHeight > card.clientHeight) return;
+
+        if (!handleZone && e.target.closest('a, button, input, label, [role="switch"]')) {
+            return;
+        }
+
+        clearTimeout(moreSheetSettleTimer);
+        moreSheetSettleTimer = null;
+        card.classList.remove('is-settling');
+
+        dragState = {
+            pointerId: e.pointerId,
+            dropdown,
+            card,
+            startY: e.clientY,
+            startTime: Date.now(),
+            startedOnHandle: Boolean(handleZone),
+            dy: 0
+        };
+        card.style.transition = '';
+        if (handleZone && typeof handleZone.setPointerCapture === 'function') {
+            try { handleZone.setPointerCapture(e.pointerId); } catch (_) {}
+        }
+    });
+
+    document.addEventListener('pointermove', (e) => {
+        if (!dragState || e.pointerId !== dragState.pointerId) return;
+        const dy = e.clientY - dragState.startY;
+        dragState.dy = dy;
+
+        if (!dragState.card.classList.contains('is-dragging') && Math.abs(dy) > 3) {
+            dragState.card.classList.add('is-dragging');
+        }
+
+        if (dy > 4 || dragState.startedOnHandle) {
+            e.preventDefault();
+        }
+
+        if (dy >= 0) {
+            dragState.card.style.transform = `translate3d(0, ${dy}px, 0)`;
+            dragState.card.style.opacity = String(Math.max(0.35, 1 - dy / 320));
+            setMoreSheetBlur(dragState.card, dy / 260);
+        } else {
+            const rubberY = Math.max(-18, dy * 0.18);
+            dragState.card.style.transform = `translate3d(0, ${rubberY}px, 0)`;
+            dragState.card.style.opacity = '1';
+            setMoreSheetBlur(dragState.card, 0);
+        }
+    }, { passive: false });
+
+    function finishDrag(e) {
+        if (!dragState || e.pointerId !== dragState.pointerId) return;
+        const state = dragState;
+        dragState = null;
+
+        const { dropdown, card, dy, startTime, startedOnHandle } = state;
+        const dt = Math.max(1, Date.now() - startTime);
+        const velocity = dy / dt;
+
+        card.classList.remove('is-dragging');
+
+        const isHandleTap = startedOnHandle && Math.abs(dy) < 8 && dt < 280;
+        const shouldDismiss = dy >= 60 || (velocity >= 0.4 && dy >= 20);
+
+        if (isHandleTap) {
+            card.style.transform = '';
+            card.style.opacity = '';
+            card.style.backdropFilter = '';
+            card.style.webkitBackdropFilter = '';
+            closeMobileSettings(false);
+        } else if (shouldDismiss) {
+            card.classList.add('is-settling');
+            card.style.transition = 'transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease, backdrop-filter 200ms ease, -webkit-backdrop-filter 200ms ease';
+            card.style.transform = 'translate3d(0, 115%, 0)';
+            card.style.opacity = '0';
+            setMoreSheetBlur(card, 1);
+            clearTimeout(moreSheetSettleTimer);
+            moreSheetSettleTimer = setTimeout(() => {
+                moreSheetSettleTimer = null;
+                closeMobileSettings(true);
+            }, 200);
+        } else {
+            card.classList.add('is-settling');
+            card.style.transition = 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease, backdrop-filter 240ms ease, -webkit-backdrop-filter 240ms ease';
+            card.style.transform = 'translate3d(0, 0, 0)';
+            card.style.opacity = '1';
+            setMoreSheetBlur(card, 0);
+            clearTimeout(moreSheetSettleTimer);
+            moreSheetSettleTimer = setTimeout(() => {
+                moreSheetSettleTimer = null;
+                if (!dragState) {
+                    resetMoreSheetCard(dropdown);
+                }
+            }, 240);
+        }
+    }
+
+    document.addEventListener('pointerup', finishDrag);
+    document.addEventListener('pointercancel', finishDrag);
+
+    document.addEventListener('keydown', (e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('[data-more-sheet-handle]')) {
+            e.preventDefault();
+            closeMobileSettings();
+        }
+    });
+}
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initMoreSheetSwipe);
+} else {
+    initMoreSheetSwipe();
+}
 
 function syncThemeGlider(immediate = false) {
     const segment = document.getElementById('mobileThemeSegment');
@@ -3233,6 +3555,7 @@ document.addEventListener('keydown', (e) => {
 function togglePerfMode() {
     const isPerfMode = document.documentElement.classList.toggle('perf-mode');
     localStorage.setItem('perf_mode', isPerfMode ? '1' : '0');
+    window.refreshLiquidGlass?.();
     if (window.Chart?.defaults) {
         if (isPerfMode) {
             window.Chart.defaults.animation = false;
@@ -3424,9 +3747,90 @@ window.renderHeaderBilling = function() {
     }
 };
 
+window.renderDashboardBillingCard = function() {
+    const card = document.querySelector('[data-block-id="quick_stats_billing"]');
+    const container = document.getElementById('dashboardBlocksContainer');
+    if (!card || !container) return;
+
+    const data = window.master_billing_json;
+    const isSet = Boolean(data && ((data.amount !== null && data.amount !== undefined) || data.next_payment_date));
+    if (!isSet) {
+        card.classList.add('billing-empty');
+        container.classList.add('kpi-4-col');
+        return;
+    }
+
+    card.classList.remove('billing-empty');
+    container.classList.toggle('kpi-4-col', card.classList.contains('hidden-block'));
+
+    const isRu = (document.documentElement.lang || '').toLowerCase().startsWith('ru');
+    const daysLeft = data.next_payment_date ? window.calculateDaysLeft(data.next_payment_date) : null;
+    const color = window.getBillingStatusColor(daysLeft);
+
+    const daysEl = document.getElementById('stat_billing_days');
+    const statusEl = document.getElementById('billing_status_badge');
+    const progEl = document.getElementById('prog_billing');
+    const expiryEl = document.getElementById('billing_expiry_text');
+
+    if (daysEl) {
+        if (daysLeft === null) {
+            daysEl.textContent = data.amount !== null && data.amount !== undefined ? `${data.amount} ${data.currency || '$'}` : '—';
+        } else if (daysLeft < 0) {
+            daysEl.textContent = isRu ? 'Просрочен' : 'Expired';
+        } else {
+            const tpl = window.I18N?.web_billing_badge_days || (isRu ? '{days} дней' : '{days} days');
+            daysEl.textContent = tpl.replace('{days}', String(daysLeft));
+        }
+    }
+
+    if (statusEl) {
+        statusEl.setAttribute('data-status', color);
+        if (daysLeft !== null && daysLeft < 0) {
+            statusEl.textContent = isRu ? 'ПРОСРОЧЕН' : 'EXPIRED';
+        } else if (daysLeft !== null && daysLeft <= 7) {
+            statusEl.textContent = isRu ? 'СКОРО' : 'SOON';
+        } else {
+            statusEl.textContent = isRu ? 'АКТИВНА' : 'ACTIVE';
+        }
+    }
+
+    if (progEl) {
+        let pct = 100;
+        if (daysLeft !== null) {
+            pct = daysLeft <= 0 ? 4 : Math.max(8, Math.min(100, Math.round((daysLeft / 30) * 100)));
+        }
+        progEl.style.width = `${pct}%`;
+    }
+
+    if (expiryEl) {
+        if (data.next_payment_date) {
+            const dt = new Date(data.next_payment_date);
+            const formatted = isNaN(dt.getTime()) ? String(data.next_payment_date) : dt.toLocaleDateString([], { day: '2-digit', month: '2-digit', year: '2-digit' });
+            const prefix = isRu ? 'До' : 'Until';
+            const paidLabel = isRu ? 'Оплачено' : 'Paid';
+            expiryEl.textContent = `${prefix} ${formatted} • ${paidLabel}`;
+        } else {
+            expiryEl.textContent = isRu ? 'Нажмите для деталей' : 'Click for details';
+        }
+    }
+
+    card.onclick = () => {
+        window.showBillingModal(
+            window.I18N?.master_server_name || 'Мой сервер (агент)',
+            data.amount !== null && data.amount !== undefined ? data.amount : null,
+            data.currency || '$',
+            data.next_payment_date || null,
+            daysLeft
+        );
+    };
+};
+
 document.addEventListener('DOMContentLoaded', () => {
     if (typeof window.renderHeaderBilling === 'function') {
         window.renderHeaderBilling();
+    }
+    if (typeof window.renderDashboardBillingCard === 'function') {
+        window.renderDashboardBillingCard();
     }
 });
 
@@ -3544,3 +3948,288 @@ window.closeDynamicModal = function(id) {
 })();
 
 window.toggleHaptics = toggleHaptics;
+
+// --- LIQUID GLASS ---
+(function initLiquidGlassModule() {
+    const NS = 'http://www.w3.org/2000/svg';
+    const cache = new Map();
+    const surfaces = {
+        dock: { bezelWidth: 22, displacement: 20, specularOpacity: 0.42, edgeSides: 'all' },
+        header: { bezelWidth: 20, displacement: 17, specularOpacity: 0.22, edgeSides: 'vertical' },
+        sheet: { bezelWidth: 24, displacement: 19, specularOpacity: 0.31, edgeSides: 'all' }
+    };
+    let resizeTimer = null;
+
+    function buildLiquidGlassMaps({ width, height, radius, bezelWidth, displacement, specularOpacity, edgeSides }) {
+        const W = width;
+        const H = height;
+        const R = Math.min(radius, W / 2, H / 2);
+
+        const dispCanvas = document.createElement('canvas');
+        dispCanvas.width = W;
+        dispCanvas.height = H;
+        const dispCtx = dispCanvas.getContext('2d');
+        const specCanvas = document.createElement('canvas');
+        specCanvas.width = W;
+        specCanvas.height = H;
+        const specCtx = specCanvas.getContext('2d');
+        if (!dispCtx || !specCtx) return null;
+
+        const dispImg = dispCtx.createImageData(W, H);
+        const dd = dispImg.data;
+        const specImg = specCtx.createImageData(W, H);
+        const sd = specImg.data;
+
+        const hw = W / 2;
+        const hh = H / 2;
+
+        for (let y = 0; y < H; y++) {
+            const cy = y + 0.5;
+            for (let x = 0; x < W; x++) {
+                const cx = x + 0.5;
+                const idx = (y * W + x) * 4;
+
+                let distToEdge = bezelWidth + 1;
+                let nx = 0;
+                let ny = 0;
+
+                if (edgeSides === 'vertical') {
+                    const distTop = cy;
+                    const distBottom = H - cy;
+                    distToEdge = Math.min(distTop, distBottom);
+                    ny = distTop < distBottom ? 1 : -1;
+                } else {
+                    const sx = cx < hw ? -1 : 1;
+                    const sy = cy < hh ? -1 : 1;
+                    const qx = Math.abs(cx - hw) - (hw - R);
+                    const qy = Math.abs(cy - hh) - (hh - R);
+
+                    if (qx > 0 && qy > 0) {
+                        const q = Math.hypot(qx, qy) || 0.001;
+                        distToEdge = Math.max(0, R - q);
+                        nx = -(sx * qx) / q;
+                        ny = -(sy * qy) / q;
+                    } else {
+                        const dxEdge = hw - Math.abs(cx - hw);
+                        const dyEdge = hh - Math.abs(cy - hh);
+                        if (dxEdge < dyEdge) {
+                            distToEdge = Math.max(0, dxEdge);
+                            nx = -sx;
+                        } else {
+                            distToEdge = Math.max(0, dyEdge);
+                            ny = -sy;
+                        }
+                    }
+                }
+
+                if (distToEdge < bezelWidth && distToEdge >= 0) {
+                    const t = Math.min(1, Math.max(0, distToEdge / bezelWidth));
+                    // A smooth falloff spreads refraction across the bevel and keeps the center stable.
+                    const mag = 1 - t * t * (3 - 2 * t);
+
+                    dd[idx] = Math.round(128 + nx * mag * 127);
+                    dd[idx + 1] = Math.round(128 + ny * mag * 127);
+                    dd[idx + 2] = 128;
+                    dd[idx + 3] = 255;
+
+                    const edgeFactor = Math.pow(1 - t, 2.2);
+                    const lightPrimary = Math.max(0, -(nx * -0.55 + ny * -0.835));
+                    const lightSecondary = Math.max(0, -(nx * 0.45 + ny * 0.893)) * 0.35;
+                    const rim = Math.min(1, (lightPrimary * 0.95 + lightSecondary + 0.14) * edgeFactor);
+                    const alpha = Math.round(rim * specularOpacity * 255);
+                    sd[idx] = 255;
+                    sd[idx + 1] = 255;
+                    sd[idx + 2] = 255;
+                    sd[idx + 3] = alpha;
+                } else {
+                    dd[idx] = 128;
+                    dd[idx + 1] = 128;
+                    dd[idx + 2] = 128;
+                    dd[idx + 3] = 255;
+                    sd[idx] = 0;
+                    sd[idx + 1] = 0;
+                    sd[idx + 2] = 0;
+                    sd[idx + 3] = 0;
+                }
+            }
+        }
+
+        dispCtx.putImageData(dispImg, 0, 0);
+        specCtx.putImageData(specImg, 0, 0);
+        return {
+            displacementUrl: dispCanvas.toDataURL('image/png'),
+            specularUrl: specCanvas.toDataURL('image/png'),
+            scale: displacement * 2
+        };
+    }
+
+    function createFilterElement(id) {
+        const filter = document.createElementNS(NS, 'filter');
+        filter.setAttribute('id', id);
+        filter.setAttribute('filterUnits', 'userSpaceOnUse');
+        filter.setAttribute('color-interpolation-filters', 'sRGB');
+
+        const blur = document.createElementNS(NS, 'feGaussianBlur');
+        blur.setAttribute('in', 'SourceGraphic');
+        blur.setAttribute('stdDeviation', id === 'liquid-glass-dock' ? '3' : '6');
+        blur.setAttribute('result', 'blurred_source');
+
+        const dispImg = document.createElementNS(NS, 'feImage');
+        dispImg.setAttribute('data-role', 'displacement');
+        dispImg.setAttribute('x', '0');
+        dispImg.setAttribute('y', '0');
+        dispImg.setAttribute('preserveAspectRatio', 'none');
+        dispImg.setAttribute('result', 'displacement_map');
+
+        filter.append(blur, dispImg);
+        // Refract each color channel by a slightly different amount.
+        for (const [index, channel] of ['red', 'green', 'blue'].entries()) {
+            const displacement = document.createElementNS(NS, 'feDisplacementMap');
+            displacement.setAttribute('in', 'blurred_source');
+            displacement.setAttribute('in2', 'displacement_map');
+            displacement.setAttribute('xChannelSelector', 'R');
+            displacement.setAttribute('yChannelSelector', 'G');
+
+            const isolate = document.createElementNS(NS, 'feColorMatrix');
+            const matrix = Array(20).fill(0);
+            matrix[index * 6] = 1;
+            matrix[18] = 1;
+            isolate.setAttribute('values', matrix.join(' '));
+            isolate.setAttribute('result', channel);
+            filter.append(displacement, isolate);
+        }
+
+        for (const [input, channel, result] of [
+            ['red', 'green', 'red_green'],
+            ['red_green', 'blue', 'displaced']
+        ]) {
+            const combine = document.createElementNS(NS, 'feBlend');
+            combine.setAttribute('in', input);
+            combine.setAttribute('in2', channel);
+            combine.setAttribute('mode', 'screen');
+            combine.setAttribute('result', result);
+            filter.appendChild(combine);
+        }
+
+        const sat = document.createElementNS(NS, 'feColorMatrix');
+        sat.setAttribute('in', 'displaced');
+        sat.setAttribute('type', 'saturate');
+        sat.setAttribute('values', '1.5');
+        sat.setAttribute('result', 'displaced_saturated');
+
+        const specImg = document.createElementNS(NS, 'feImage');
+        specImg.setAttribute('data-role', 'specular');
+        specImg.setAttribute('x', '0');
+        specImg.setAttribute('y', '0');
+        specImg.setAttribute('preserveAspectRatio', 'none');
+        specImg.setAttribute('result', 'specular_layer');
+
+        const blend = document.createElementNS(NS, 'feBlend');
+        blend.setAttribute('in', 'displaced_saturated');
+        blend.setAttribute('in2', 'specular_layer');
+        blend.setAttribute('mode', 'screen');
+
+        filter.append(sat, specImg, blend);
+        return filter;
+    }
+
+    function ensureLiquidGlassSvg() {
+        let svg = document.getElementById('liquidGlassSvgDefs');
+        if (!svg) {
+            svg = document.createElementNS(NS, 'svg');
+            svg.setAttribute('id', 'liquidGlassSvgDefs');
+            svg.setAttribute('aria-hidden', 'true');
+            svg.setAttribute('width', '0');
+            svg.setAttribute('height', '0');
+            svg.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden;pointer-events:none';
+            const defs = document.createElementNS(NS, 'defs');
+            for (const surface of Object.keys(surfaces)) {
+                defs.appendChild(createFilterElement('liquid-glass-' + surface));
+            }
+            svg.appendChild(defs);
+            document.body?.appendChild(svg);
+        }
+        return svg;
+    }
+
+    function applyFilterMaps(filter, width, height, maps) {
+        if (!filter || !maps) return false;
+        const W = String(Math.round(width));
+        const H = String(Math.round(height));
+        filter.setAttribute('x', '0');
+        filter.setAttribute('y', '0');
+        filter.setAttribute('width', W);
+        filter.setAttribute('height', H);
+
+        const dispImg = filter.querySelector('[data-role="displacement"]');
+        const specImg = filter.querySelector('[data-role="specular"]');
+
+        if (dispImg) {
+            dispImg.setAttribute('width', W);
+            dispImg.setAttribute('height', H);
+            dispImg.setAttribute('href', maps.displacementUrl);
+        }
+        if (specImg) {
+            specImg.setAttribute('width', W);
+            specImg.setAttribute('height', H);
+            specImg.setAttribute('href', maps.specularUrl);
+        }
+        filter.querySelectorAll('feDisplacementMap').forEach((channel, index) => {
+            channel.setAttribute('scale', String(maps.scale * (0.9 + index * 0.1)));
+        });
+        return true;
+    }
+
+    function updateLiquidGlassFilters() {
+        const root = document.documentElement;
+        const headerEl = document.querySelector('#appNav [data-liquid-glass="header"]');
+        if (!headerEl
+            || root.classList.contains('perf-mode')
+            || (window.matchMedia && window.matchMedia('(prefers-reduced-transparency: reduce)').matches)) {
+            root.classList.remove('liquid-glass-ready');
+            return;
+        }
+
+        ensureLiquidGlassSvg();
+
+        for (const element of document.querySelectorAll('#appNav [data-liquid-glass]')) {
+            const surface = element.dataset.liquidGlass;
+            const width = element.offsetWidth;
+            const height = element.offsetHeight;
+            if (!width || !height) continue;
+
+            const radius = parseFloat(getComputedStyle(element).borderTopLeftRadius) || 0;
+            const key = `${width}x${height}/${radius}`;
+            if (cache.get(surface) === key) continue;
+
+            const maps = buildLiquidGlassMaps({ width, height, radius, ...surfaces[surface] });
+            if (!applyFilterMaps(document.getElementById('liquid-glass-' + surface), width, height, maps)) {
+                root.classList.remove('liquid-glass-ready');
+                return;
+            }
+            cache.set(surface, key);
+        }
+
+        root.classList.add('liquid-glass-ready');
+    }
+
+    // Firefox and WebKit can accept the CSS syntax without rendering SVG refraction.
+    if (!CSS.supports('backdrop-filter', 'url(#liquid-glass-header)')
+        || !/\b(?:Chrome|Chromium)\//.test(navigator.userAgent)
+        || /\b(?:iPhone|iPad|iPod)\b/.test(navigator.userAgent)) return;
+
+    window.refreshLiquidGlass = updateLiquidGlassFilters;
+    window.matchMedia('(prefers-reduced-transparency: reduce)')
+        .addEventListener('change', updateLiquidGlassFilters);
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', () => requestAnimationFrame(updateLiquidGlassFilters));
+    } else {
+        requestAnimationFrame(updateLiquidGlassFilters);
+    }
+
+    window.addEventListener('resize', () => {
+        clearTimeout(resizeTimer);
+        resizeTimer = setTimeout(updateLiquidGlassFilters, 140);
+    });
+})();

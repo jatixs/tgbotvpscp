@@ -1,0 +1,483 @@
+{% set _lang = lang | default('ru') %}
+{% set _page = active_page | default('dashboard') %}
+{% set _is_admin = user_is_admin | default(false) %}
+{% set _is_root = is_main_admin | default(false) %}
+{% set _brand_raw = web_brand_name | default('Jatix Cloud') | string %}
+{% set _brand = _brand_raw.replace('☁️', '').replace('☁', '').replace('⛅', '').strip() or _brand_raw %}
+{% set _ver_raw = web_version | default('') | string %}
+{% set _ver = ('v' ~ _ver_raw) if (_ver_raw and not _ver_raw.startswith('v')) else _ver_raw %}
+{% set _vnc_title = web_vnc_terminal_title | default('SSH-терминал' if _lang == 'ru' else 'SSH Terminal') %}
+{% set _vnc_short = 'Терминал' if _lang == 'ru' else 'Terminal' %}
+{% set _edit_title = web_edit_ui | default('Редактировать интерфейс' if _lang == 'ru' else 'Edit layout') %}
+{% set _edit_short = 'Редактор' if _lang == 'ru' else 'Editor' %}
+{% set _settings_title = web_settings_page_title | default('Настройки' if _lang == 'ru' else 'Settings') %}
+{% set _notif_title = web_notifications_title | default('Уведомления' if _lang == 'ru' else 'Notifications') %}
+{% set _clear_notif = web_clear_notifications | default('Очистить' if _lang == 'ru' else 'Clear') %}
+{% set _logout_title = web_logout | default('Выйти' if _lang == 'ru' else 'Logout') %}
+{% set _nodes_title = shell_nav_nodes | default('Ноды' if _lang == 'ru' else 'Nodes') %}
+{% set _ops_title = shell_nav_operations | default('Операции' if _lang == 'ru' else 'Operations') %}
+{% set _dash_title = shell_nav_dashboard | default('Дашборд' if _lang == 'ru' else 'Dashboard') %}
+{% set _search_placeholder = shell_search_placeholder | default('Поиск по панели...' if _lang == 'ru' else 'Search panel...') %}
+{% set _crumb_section = breadcrumb_section | default(_dash_title) %}
+{% set _crumb_sub = breadcrumb_sub | default('Обзор' if _lang == 'ru' else 'Overview') %}
+{% set _more_label = 'Ещё' if _lang == 'ru' else 'More' %}
+{% set _server_label = 'Сервер' if _lang == 'ru' else 'Server' %}
+{% set _notif_short = 'Уведомления' if _lang == 'ru' else 'Alerts' %}
+{% set _lang_label = 'Язык' if _lang == 'ru' else 'Language' %}
+
+<nav id="appNav" class="app-nav" data-active-page="{{ _page }}">
+    <!-- Desktop Left Sidebar -->
+    <aside class="app-sidebar" aria-label="Sidebar">
+        <div class="sidebar-brand">
+            <a href="/" rel="nofollow" class="sidebar-brand-row text-decoration-none">
+                <span class="brand-cloud-mark" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none">
+                        <defs>
+                            <linearGradient id="brandCloudGradSidebar" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stop-color="#c084fc" />
+                                <stop offset="52%" stop-color="#818cf8" />
+                                <stop offset="100%" stop-color="#22d3ee" />
+                            </linearGradient>
+                        </defs>
+                        <path stroke="url(#brandCloudGradSidebar)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="rgba(56, 189, 248, 0.08)" d="M6.8 18.5h10.4a4.1 4.1 0 0 0 .95-8.08A5.7 5.7 0 0 0 7.1 8.85 4.4 4.4 0 0 0 6.8 18.5Z"/>
+                    </svg>
+                </span>
+                <span class="brand-title-gradient sidebar-brand-name" data-i18n="web_brand_name">{{ _brand }}</span>
+            </a>
+            <div class="sidebar-brand-meta">
+                {% if _ver %}
+                <span class="version-pill">{{ _ver }}</span>
+                {% endif %}
+                {{ role_badge | default('') | safe }}
+            </div>
+        </div>
+
+        <div class="sidebar-nav-list custom-scrollbar">
+            <a href="/" rel="nofollow" class="sidebar-link {% if _page == 'dashboard' %}is-active{% endif %}">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+                </svg>
+                <span>{{ _dash_title }}</span>
+            </a>
+
+            <a href="/nodes" rel="nofollow" class="sidebar-link {% if _page == 'nodes' %}is-active{% endif %}">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01" />
+                </svg>
+                <span>{{ _nodes_title }}</span>
+            </a>
+
+            {% if _is_admin %}
+            <a href="/operations" rel="nofollow" class="sidebar-link {% if _page == 'operations' %}is-active{% endif %}">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 3v5h5" />
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 7v5l4 2" />
+                </svg>
+                <span>{{ _ops_title }}</span>
+            </a>
+
+            <button type="button" onclick="openVncModal()" class="sidebar-link" title="{{ _vnc_title }}">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                </svg>
+                <span>{{ _vnc_short }}</span>
+            </button>
+            {% endif %}
+
+            {% if _is_root %}
+            <button type="button" id="btnEditDashboard" onclick="handleSidebarEditClick()" class="sidebar-link" title="{{ _edit_title }}">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                </svg>
+                <span>{{ _edit_short }}</span>
+            </button>
+            {% endif %}
+
+            {% if _is_admin %}
+            <a href="/settings{% if _page == 'nodes' %}?return_to=/nodes{% endif %}" rel="nofollow" class="sidebar-link {% if _page == 'settings' %}is-active{% endif %}">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+                <span>{{ _settings_title }}</span>
+            </a>
+            {% endif %}
+        </div>
+
+        <div class="sidebar-footer">
+            <button type="button" data-action="toggle-perf-mode" title="{{ web_toggle_perf_mode | default('Perf mode') }}" aria-label="{{ web_toggle_perf_mode | default('Perf mode') }}" class="sidebar-util-btn text-yellow-500">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                </svg>
+            </button>
+            <button type="button" data-action="toggle-a11y-mode" title="{{ web_toggle_a11y_mode | default('A11y mode') }}" aria-label="{{ web_toggle_a11y_mode | default('A11y mode') }}" class="sidebar-util-btn text-blue-400">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                </svg>
+            </button>
+            <button type="button" class="sidebar-util-btn screenshot-toggle" data-screenshot-toggle data-enabled-message="{{ web_screenshot_mode_enabled | default('Screenshot mode enabled') }}" data-disabled-message="{{ web_screenshot_mode_disabled | default('Screenshot mode disabled') }}" role="switch" aria-checked="false" aria-label="{{ web_screenshot_mode | default('Screenshot mode') }}" title="{{ web_screenshot_mode_hint | default('Privacy blur') }}">
+                <span class="screenshot-toggle-icon" aria-hidden="true"></span>
+            </button>
+            <button type="button" data-action="toggle-holiday-mode" id="holidayBtnDesktop" title="{{ web_toggle_holiday_mode | default('Holiday mode') }}" aria-label="{{ web_toggle_holiday_mode | default('Holiday mode') }}" class="sidebar-util-btn text-sky-400 hidden">
+                <i class="icon icon-snowflake h-4 w-4"></i>
+            </button>
+        </div>
+    </aside>
+
+    <!-- Topbar (Desktop & Mobile) -->
+    <div class="app-topbar-glass" aria-hidden="true"></div>
+    <header class="app-topbar" data-liquid-glass="header">
+        <!-- Desktop Topbar -->
+        <div class="app-topbar-desktop">
+            <div class="topbar-left">
+                <span id="panelOnlinePill" class="online-pill" data-status="online" role="status" aria-atomic="true">
+                    <span class="online-pill-dot" aria-hidden="true"></span>
+                    <span id="panelOnlineText" class="online-pill-text">Online</span>
+                </span>
+                <div class="topbar-breadcrumb">
+                    <span class="topbar-crumb-section">{{ _crumb_section }}</span>
+                    <span class="topbar-crumb-sep">/</span>
+                    <span class="topbar-crumb-current">{{ _crumb_sub }}</span>
+                </div>
+                {% if _page == 'nodes' %}
+                <div class="hidden xl:flex items-center gap-1.5 text-xs ml-2">
+                    <span class="px-2 py-0.5 rounded-lg bg-white/5 border border-white/10 text-gray-500 dark:text-gray-300 font-bold">
+                        {{ web_stats_total | default('Total') }}: <span id="nodesTotal">0</span>
+                    </span>
+                    <span class="px-2 py-0.5 rounded-lg bg-green-500/10 border border-green-500/20 text-green-600 dark:text-green-400 font-bold">
+                        <i class="icon icon-dot icon-dot-green icon-sm"></i> <span id="nodesOnline">0</span>
+                    </span>
+                    <span class="px-2 py-0.5 rounded-lg bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 font-bold">
+                        <i class="icon icon-dot icon-dot-red icon-sm"></i> <span id="nodesOffline">0</span>
+                    </span>
+                </div>
+                {% endif %}
+            </div>
+
+            <div class="topbar-right">
+                <button type="button" class="topbar-search" onclick="openPanelCommandPalette()" title="{{ _search_placeholder }}">
+                    <span class="truncate">{{ _search_placeholder }}</span>
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 shrink-0 opacity-75" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                    </svg>
+                </button>
+
+                <div id="headerBillingContainer"></div>
+
+                <!-- Theme Toggle -->
+                <button type="button" onclick="toggleTheme(event)" class="topbar-icon-btn" id="themeBtn" title="{{ web_theme_label | default('Theme') }}">
+                    <svg id="iconSun" xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+                    </svg>
+                    <svg id="iconMoon" xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+                    </svg>
+                    <svg id="iconAmoled" xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 hidden" fill="currentColor" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+                    </svg>
+                </button>
+
+                <!-- Notifications -->
+                <div class="relative group">
+                    <button type="button" id="notifBtn" class="notif-btn topbar-icon-btn" title="{{ _notif_title }}">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                        </svg>
+                        <span id="notifBadge" class="notif-badge hidden">0</span>
+                    </button>
+                </div>
+
+                <!-- Language Switcher -->
+                <div class="relative group">
+                    <button type="button" class="topbar-icon-btn" id="langBtn" title="{{ _lang_label }}">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129" />
+                        </svg>
+                    </button>
+                    <div class="absolute right-0 top-full pt-2 w-36 hidden group-hover:block z-50">
+                        <div class="bg-white/95 dark:bg-gray-900 border border-gray-200 dark:border-white/10 rounded-xl shadow-xl backdrop-blur-md overflow-hidden">
+                            <button type="button" onclick="setLanguage('ru')" class="w-full text-left px-4 py-2 text-sm hover:bg-gray-100 dark:hover:bg-white/5 flex items-center gap-2 text-gray-800 dark:text-gray-200">
+                                <span><i class="icon icon-flag-ru icon-md" style="width:1.25rem;height:1rem"></i></span> Русский
+                            </button>
+                            <button type="button" onclick="setLanguage('en')" class="w-full text-left px-4 py-2 text-sm hover:bg-gray-100 dark:hover:bg-white/5 flex items-center gap-2 text-gray-800 dark:text-gray-200">
+                                <span><i class="icon icon-flag-gb icon-md" style="width:1.25rem;height:1rem"></i></span> English
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- User Profile Pill -->
+                <div class="topbar-user-pill">
+                    <span data-sensitive>{{ user_avatar | default('') | safe }}</span>
+                    <span class="truncate"><span data-sensitive>{{ user_name | default('User') }}</span></span>
+                </div>
+
+                <!-- Logout -->
+                <form action="/logout" method="POST" class="inline-block">
+                    <button type="submit" class="topbar-icon-btn is-danger" title="{{ _logout_title }}" aria-label="{{ _logout_title }}">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                        </svg>
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Mobile Minimal Topbar (Matches Concept Image 1) -->
+        <div class="app-topbar-mobile">
+            <div class="flex items-center gap-2 min-w-0">
+                <span class="brand-cloud-mark is-mobile" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none">
+                        <defs>
+                            <linearGradient id="brandCloudGradMobile" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" stop-color="#c084fc" />
+                                <stop offset="52%" stop-color="#818cf8" />
+                                <stop offset="100%" stop-color="#22d3ee" />
+                            </linearGradient>
+                        </defs>
+                        <path stroke="url(#brandCloudGradMobile)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="rgba(56, 189, 248, 0.08)" d="M6.8 18.5h10.4a4.1 4.1 0 0 0 .95-8.08A5.7 5.7 0 0 0 7.1 8.85 4.4 4.4 0 0 0 6.8 18.5Z"/>
+                    </svg>
+                </span>
+                <span class="brand-title-gradient mobile-brand-title font-extrabold truncate" data-i18n="web_brand_name">{{ _brand }}</span>
+                <span class="online-pill mobile-online-pill" data-status="online" role="status" aria-atomic="true">
+                    <span class="online-pill-dot" aria-hidden="true"></span>
+                    <span class="online-pill-text">online</span>
+                </span>
+            </div>
+
+            <button type="button" class="mobile-version-pill" onclick="openPanelCommandPalette()" aria-label="{{ _search_placeholder }}">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 opacity-75" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                </svg>
+                <span>{{ _ver or 'Panel' }}</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Mobile Bottom Floating Glass Dock (Concept Image 1) -->
+    <div class="app-mobile-dock" data-liquid-glass="dock" role="navigation" aria-label="Mobile Navigation">
+        {% if _is_admin %}
+        <button type="button" onclick="openVncModal()" class="dock-item" title="{{ _vnc_title }}">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+            <span class="dock-label">{{ _vnc_short }}</span>
+        </button>
+        {% else %}
+        <a href="/nodes" rel="nofollow" class="dock-item {% if _page == 'nodes' %}is-active{% endif %}">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2" />
+            </svg>
+            <span class="dock-label">{{ _nodes_title }}</span>
+        </a>
+        {% endif %}
+
+        {% if _is_root %}
+        <button type="button" id="mobileEditBtn" onclick="handleSidebarEditClick()" class="dock-item" title="{{ _edit_title }}">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+            </svg>
+            <span class="dock-label">{{ _edit_short }}</span>
+        </button>
+        {% else %}
+        <button type="button" onclick="openPanelCommandPalette()" class="dock-item" title="{{ _search_placeholder }}">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+            <span class="dock-label">{{ 'Поиск' if _lang == 'ru' else 'Search' }}</span>
+        </button>
+        {% endif %}
+
+        <a href="/" rel="nofollow" class="dock-item dock-item-center {% if _page == 'dashboard' %}is-active{% endif %}">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01" />
+            </svg>
+            <span class="dock-label">{{ _server_label }}</span>
+        </a>
+
+        <button type="button" id="mobileNotifBtn" class="dock-item" title="{{ _notif_title }}">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+            </svg>
+            <span class="mobile-notif-badge hidden">0</span>
+            <span class="dock-label">{{ _notif_short }}</span>
+        </button>
+
+        {% if _is_admin %}
+        <a href="/settings{% if _page == 'nodes' %}?return_to=/nodes{% endif %}" rel="nofollow" class="dock-item {% if _page == 'settings' %}is-active{% endif %}">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            <span class="dock-label">{{ _settings_title }}</span>
+        </a>
+        {% else %}
+        <a href="/nodes" rel="nofollow" class="dock-item {% if _page == 'nodes' %}is-active{% endif %}">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7" />
+            </svg>
+            <span class="dock-label">{{ _nodes_title }}</span>
+        </a>
+        {% endif %}
+
+        <button type="button" id="mobileSettingsBtn" onclick="toggleMobileSettings(event)" class="dock-item dock-item-more" title="{{ _more_label }}">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
+                <circle cx="12" cy="12" r="9" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M10.5 8.5l3.5 3.5-3.5 3.5" />
+            </svg>
+            <span class="dock-label">{{ _more_label }}</span>
+        </button>
+    </div>
+
+    <!-- Notifications Dropdown (shared across desktop, tablet, and mobile) -->
+    <div id="notifDropdown" class="notif-dropdown hidden rounded-2xl shadow-2xl">
+        <div class="px-4 py-3 border-b border-gray-100 dark:border-white/5 bg-gray-50/50 dark:bg-white/5 backdrop-blur-sm rounded-t-2xl flex justify-between items-center">
+            <span class="text-xs font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400" data-i18n="web_notifications_title">{{ _notif_title }}</span>
+            <button type="button" id="notifClearBtn" class="text-[10px] font-bold text-red-500 hover:text-red-600 uppercase tracking-wider hidden transition" data-i18n="web_clear_notifications">{{ _clear_notif }}</button>
+        </div>
+        <div id="notifList" class="max-h-[300px] overflow-y-auto custom-scrollbar"></div>
+    </div>
+
+    <!-- Mobile "More" Sheet (#mobileSettingsDropdown) -->
+    <div id="mobileSettingsDropdown" class="hidden">
+        <div class="more-sheet-card" data-liquid-glass="sheet">
+            <div class="more-sheet-handle-zone" data-more-sheet-handle role="button" tabindex="0" aria-label="{{ 'Закрыть' if _lang == 'ru' else 'Close' }}">
+                <div class="more-sheet-handle" aria-hidden="true"></div>
+            </div>
+
+            <!-- Quick Navigation Links -->
+            <div class="more-nav-grid">
+                <a href="/nodes" rel="nofollow" onclick="closeMobileSettings()" class="more-nav-tile is-cyan {% if _page == 'nodes' %}is-active{% endif %}">
+                    <span class="more-nav-icon" aria-hidden="true">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01" />
+                        </svg>
+                    </span>
+                    <span class="more-nav-label">{{ _nodes_title }}</span>
+                </a>
+                {% if _is_admin %}
+                <a href="/operations" rel="nofollow" onclick="closeMobileSettings()" class="more-nav-tile is-violet {% if _page == 'operations' %}is-active{% endif %}">
+                    <span class="more-nav-icon" aria-hidden="true">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                    </span>
+                    <span class="more-nav-label">{{ _ops_title }}</span>
+                </a>
+                {% endif %}
+                <button type="button" onclick="closeMobileSettings(); openPanelCommandPalette();" class="more-nav-tile is-indigo">
+                    <span class="more-nav-icon" aria-hidden="true">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                        </svg>
+                    </span>
+                    <span class="more-nav-label">{{ 'Поиск' if _lang == 'ru' else 'Search' }}</span>
+                </button>
+            </div>
+
+            <!-- Settings Group -->
+            <div class="more-settings-group">
+                <!-- Theme Segment -->
+                <div class="more-row">
+                    <span class="more-row-label">{{ web_theme_label | default('Theme') }}</span>
+                    <div class="more-theme-segment" id="mobileThemeSegment">
+                        <button type="button" onclick="setThemeDirect('light', event)" id="mThemeLight" title="Light">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" /></svg>
+                        </button>
+                        <button type="button" onclick="setThemeDirect('dark', event)" id="mThemeDark" title="Dark">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" /></svg>
+                        </button>
+                        <button type="button" onclick="setThemeDirect('amoled', event)" id="mThemeAmoled" title="AMOLED">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="currentColor" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" /></svg>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Language Picker -->
+                <div class="more-row">
+                    <span class="more-row-label">{{ _lang_label }}</span>
+                    <div class="more-lang-group">
+                        <button type="button" onclick="setLanguage('ru')" class="more-lang-btn {% if _lang == 'ru' %}is-active{% endif %}">
+                            <i class="icon icon-flag-ru more-flag-icon" aria-hidden="true"></i>
+                            <span>RU</span>
+                        </button>
+                        <button type="button" onclick="setLanguage('en')" class="more-lang-btn {% if _lang != 'ru' %}is-active{% endif %}">
+                            <i class="icon icon-flag-gb more-flag-icon" aria-hidden="true"></i>
+                            <span>EN</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Haptics -->
+                <div data-haptics-toggle onclick="toggleHaptics()" class="more-row more-row-interactive">
+                    <span class="more-row-text">
+                        <span class="more-row-label">{{ web_vibration_label | default('Vibration') }}</span>
+                        <span data-haptics-unsupported hidden class="more-row-hint">{{ web_haptics_unsupported | default('') }}</span>
+                    </span>
+                    <label class="more-switch" onclick="event.stopPropagation()">
+                        <input type="checkbox" id="mHapticsCheckbox" class="sr-only peer mHapticsCheckbox" onchange="toggleHaptics()" aria-label="{{ web_vibration_label | default('Vibration') }}">
+                        <span class="more-switch-track liquid-switch" aria-hidden="true"><span class="liquid-switch-lens"></span></span>
+                    </label>
+                </div>
+
+                <!-- Screenshot Privacy Mode -->
+                <button type="button" class="more-row more-row-interactive screenshot-toggle screenshot-toggle-menu" data-screenshot-toggle data-enabled-message="{{ web_screenshot_mode_enabled | default('Screenshot mode enabled') }}" data-disabled-message="{{ web_screenshot_mode_disabled | default('Screenshot mode disabled') }}" role="switch" aria-checked="false" title="{{ web_screenshot_mode_hint | default('') }}">
+                    <span class="more-row-label">{{ web_screenshot_mode | default('Screenshot mode') }}</span>
+                    <span class="screenshot-toggle-track liquid-switch" aria-hidden="true"><span class="liquid-switch-lens"></span></span>
+                </button>
+            </div>
+
+            <!-- Mode Toggles & Logout -->
+            <div class="more-actions-grid">
+                <button type="button" data-action="toggle-perf-mode" title="{{ web_toggle_perf_mode | default('Perf mode') }}" class="more-action-btn is-perf">
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
+                    <span class="more-action-label">{{ 'Эконом' if _lang == 'ru' else 'Perf' }}</span>
+                </button>
+                <button type="button" data-action="toggle-a11y-mode" title="{{ web_toggle_a11y_mode | default('A11y mode') }}" class="more-action-btn is-a11y">
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
+                    <span class="more-action-label">{{ 'Контраст' if _lang == 'ru' else 'A11y' }}</span>
+                </button>
+                <button type="button" data-action="toggle-holiday-mode" id="holidayBtn" title="{{ web_toggle_holiday_mode | default('Holiday mode') }}" class="more-action-btn is-holiday hidden">
+                    <i class="icon icon-snowflake" aria-hidden="true"></i>
+                    <span class="more-action-label">{{ 'Праздник' if _lang == 'ru' else 'Holiday' }}</span>
+                </button>
+                <form action="/logout" method="POST" class="more-action-form">
+                    <button type="submit" title="{{ _logout_title }}" class="more-action-btn is-danger">
+                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                        </svg>
+                        <span class="more-action-label">{{ 'Выход' if _lang == 'ru' else 'Logout' }}</span>
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+    <svg width="0" height="0" class="absolute" aria-hidden="true">
+        <filter id="panel-switch-goo" x="-30%" y="-50%" width="160%" height="200%">
+            <feGaussianBlur in="SourceGraphic" stdDeviation="1.5" />
+            <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 12 -5" />
+            <feComposite in="SourceGraphic" operator="atop" />
+        </filter>
+    </svg>
+</nav>
+
+{% set _lang = lang | default('ru') %}
+<div id="panelCommandPalette" class="command-palette-backdrop hidden" role="dialog" aria-modal="true" aria-label="{{ shell_search_placeholder | default('Поиск по панели...' if _lang == 'ru' else 'Search panel...') }}" onclick="if(event.target === this) closePanelCommandPalette()">
+    <div class="command-palette-dialog">
+        <div class="command-palette-head">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-cyan-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+            <input type="text" id="commandPaletteInput" class="command-palette-input" autocomplete="off" spellcheck="false"
+                placeholder="{{ shell_search_placeholder | default('Поиск по панели...' if _lang == 'ru' else 'Search panel...') }}">
+            <button type="button" onclick="closePanelCommandPalette()" class="text-xs px-2 py-1 rounded-lg border border-white/10 text-gray-400 hover:text-white transition">ESC</button>
+        </div>
+        <div id="commandPaletteList" class="command-palette-list custom-scrollbar"></div>
+        <div class="command-palette-foot">
+            <span>{{ '↑↓ выбор • Enter переход' if _lang == 'ru' else '↑↓ select • Enter open' }}</span>
+            <span>Ctrl+K</span>
+        </div>
+    </div>
+</div>

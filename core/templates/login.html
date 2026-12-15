@@ -18,7 +18,7 @@
         <meta name="description" content="{{ web_meta_desc }}">
         <meta name="keywords" content="{{ web_meta_keywords }}">
 		<link rel="stylesheet" href="/static/css/main.css?v={{ asset_ver }}">
-        <script src="/static/vendor/crypto-js.min.js"></script>
+        <script src="/static/vendor/crypto-js.min.js?v={{ asset_ver }}"></script>
         <script src="/static/js/theme_init.js?v={{ asset_ver }}"></script>
         <script src="/static/js/screenshot_mode.js?v={{ asset_ver }}"></script>
         <script>
@@ -38,15 +38,16 @@
         {{ web_key_js | safe }}
         </script>
         {% if tg_client_id %}
-        <script async src="https://oauth.telegram.org/js/telegram-login.js?6" data-client-id="{{ tg_client_id }}" data-onauth="onTelegramAuth(data)" data-request-access="write"></script>
+        <script async src="/static/vendor/telegram-login.js?v={{ asset_ver }}" data-client-id="{{ tg_client_id }}" data-onauth="onTelegramAuth(data)" data-request-access="write"></script>
         {% endif %}
-        <link rel="stylesheet" href="/static/css/style.css?v={{ asset_ver }}">
     <link rel="stylesheet" href="/static/css/icons.css?v={{ asset_ver }}">
         <link rel="stylesheet" href="/static/css/login.css?v={{ asset_ver }}">
-        <script src="/static/vendor/telegram-web-app.js"></script>
-        <script src="/static/vendor/dompurify.min.js"></script>
+        <link rel="stylesheet" href="/static/css/style.css?v={{ asset_ver }}">
+        <script src="/static/vendor/telegram-web-app.js?v={{ asset_ver }}"></script>
+        <script src="/static/vendor/dompurify.min.js?v={{ asset_ver }}"></script>
     </head>
-    <body class="bg-gray-100 text-gray-900 dark:bg-gray-900 dark:text-gray-100 font-sans selection:bg-blue-500/30 overflow-hidden relative">
+    <body class="auth-shell bg-gray-100 text-gray-900 dark:bg-gray-900 dark:text-gray-100 font-sans selection:bg-blue-500/30 overflow-hidden relative">
+        <div class="ambient-bg" aria-hidden="true"></div>
         <div class="absolute top-6 left-6 z-50 flex items-center gap-2">
             <button data-action="toggle-perf-mode" title="{{ web_toggle_perf_mode }}" aria-label="{{ web_toggle_perf_mode }}" class="p-2.5 rounded-full bg-white/30 dark:bg-black/30 backdrop-blur-md border border-white/20 dark:border-white/10 shadow-xl text-yellow-500 hover:text-yellow-600 dark:hover:text-yellow-400 hover:scale-110 focus:ring-2 focus:ring-yellow-500 focus:outline-none transition-all">
                 <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
@@ -63,17 +64,13 @@
                 <button onclick="setLoginLanguage('ru')"
                         id="btn-ru"
                         class="relative z-10 w-1/2 h-full flex items-center justify-center gap-2 rounded-full focus:outline-none transition-colors duration-200 group">
-                    <img src="https://flagcdn.com/ru.svg"
-                         alt="RU"
-                         class="w-5 h-auto rounded-[2px] filter drop-shadow-sm object-cover">
+                    <i class="icon icon-flag-ru w-5 h-4" aria-hidden="true"></i>
                     <span class="text-xs font-bold tracking-wider uppercase font-mono mt-0.5 group-hover:opacity-100 opacity-80 transition-opacity">RU</span>
                 </button>
                 <button onclick="setLoginLanguage('en')"
                         id="btn-en"
                         class="relative z-10 w-1/2 h-full flex items-center justify-center gap-2 rounded-full focus:outline-none transition-colors duration-200 group">
-                    <img src="https://flagcdn.com/gb.svg"
-                         alt="EN"
-                         class="w-5 h-auto rounded-[2px] filter drop-shadow-sm object-cover">
+                    <i class="icon icon-flag-gb w-5 h-4" aria-hidden="true"></i>
                     <span class="text-xs font-bold tracking-wider uppercase font-mono mt-0.5 group-hover:opacity-100 opacity-80 transition-opacity">EN</span>
                 </button>
             </div>
@@ -85,7 +82,7 @@
             </div>
         </div>
         <div class="min-h-screen flex flex-col items-center justify-center p-4 relative z-10">
-            <div class="w-full max-w-md bg-white/70 dark:bg-gray-800/60 backdrop-blur-xl border border-white/20 dark:border-white/10 rounded-3xl shadow-2xl p-8 transform transition-all hover:scale-[1.01] duration-500 animate-fade-in-up relative"
+            <div class="auth-glass-card w-full max-w-md bg-white/70 dark:bg-gray-800/60 backdrop-blur-xl border border-white/20 dark:border-white/10 rounded-3xl shadow-2xl p-8 transform transition-all hover:scale-[1.01] duration-500 animate-fade-in-up relative"
                  id="main-card">
                 <button id="back-arrow"
                         class="absolute top-6 left-6 p-2.5 rounded-full text-gray-400 hover:text-gray-700 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 transition hidden z-20 group"
@@ -136,7 +133,7 @@
                 {% endif %}
                 <div id="forms-container">
                     <div id="magic-form">
-                        <div id="telegram-widget-container"
+                        <div id="telegram-widget-container" data-widget-src="/static/vendor/telegram-widget.js?v={{ asset_ver }}"
                              class="{% if not tg_client_id %}hidden{% endif %} mb-6 flex flex-col items-center justify-center">
                             <button type="button" class="tg-auth-button shadow-lg shadow-blue-500/20" data-i18n="login_via_telegram_btn">
                                 {{ login_via_telegram_btn }}
@@ -451,8 +448,6 @@
             </div>
         </div>
         
-        <script src="/static/vendor/twemoji.min.js"
-                crossorigin="anonymous"></script>
         <script src="/static/js/browser_utils.js?v={{ asset_ver }}"></script>
         <script src="/static/js/common.js?v={{ asset_ver }}"></script>
         <script src="/static/js/login.js?v={{ asset_ver }}"></script>

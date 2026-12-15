@@ -933,8 +933,11 @@
         const tickColor = isDark ? '#9ca3af' : '#6b7280';
 
         // Resolve each gradient after the expanded chart has laid out its plot area.
-        const datasets = sourceChart.data.datasets.map(ds => {
+        const datasets = sourceChart.data.datasets.map((ds, index) => {
             const copy = { ...ds };
+            if (typeof sourceChart.isDatasetVisible === 'function' && !sourceChart.isDatasetVisible(index)) {
+                copy.hidden = true;
+            }
             if (copy.fill) {
                 const color = (typeof copy.borderColor === 'string' && copy.borderColor)
                     || (typeof copy.backgroundColor === 'string' && copy.backgroundColor);
@@ -1045,6 +1048,7 @@
         if (body) {
             body.innerHTML = '';
         }
+        overlay?.querySelectorAll('.chart-legend').forEach(el => el.remove());
 
         if (dialog) {
             dialog.style.minHeight = originalMinHeight;

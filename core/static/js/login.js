@@ -641,7 +641,7 @@ document.addEventListener("DOMContentLoaded", () => {
     } else if (botUsername && !isIp && !isLocalhost && isHttps && container && magicForm) {
         const script = document.createElement('script');
         script.async = true;
-        script.src = "https://telegram.org/js/telegram-widget.js?22";
+        script.src = container.dataset.widgetSrc;
         script.setAttribute('data-telegram-login', botUsername);
         script.setAttribute('data-size', 'large');
         script.setAttribute('data-radius', '12');

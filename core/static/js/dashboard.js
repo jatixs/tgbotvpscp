@@ -140,7 +140,17 @@ window.initDashboard = function () {
     }
 
     initDashboardUptimeTooltip();
+    if (typeof window.renderDashboardBillingCard === 'function') window.renderDashboardBillingCard();
     if (typeof updateQuickStatCharts === 'function') updateQuickStatCharts();
+
+    try {
+        if (sessionStorage.getItem('openEditOnDashboard') === '1') {
+            sessionStorage.removeItem('openEditOnDashboard');
+            if (!isDashboardEditMode && typeof toggleDashboardEditMode === 'function') {
+                setTimeout(() => toggleDashboardEditMode(), 80);
+            }
+        }
+    } catch (_) {}
 };
 
 function cleanupDashboardSources() {
@@ -168,6 +178,18 @@ function cleanupDashboardSources() {
 
 window.destroyDashboard = function () {
     cleanupDashboardSources();
+    isDashboardEditMode = false;
+    if (dashboardSortable) {
+        try { dashboardSortable.destroy(); } catch {}
+        dashboardSortable = null;
+    }
+    const hiddenPanel = document.getElementById('hiddenBlocksPanel');
+    if (hiddenPanel) {
+        hiddenPanel.classList.add('hidden', 'opacity-0', 'translate-y-10');
+        hiddenPanel.classList.remove('opacity-100', 'translate-y-0');
+    }
+    document.getElementById('btnEditDashboard')?.classList.remove('is-active');
+    document.getElementById('mobileEditBtn')?.classList.remove('is-active');
     if (typeof window.closeHintModal === 'function') window.closeHintModal();
     if (typeof closeNodeModal === 'function') closeNodeModal();
     if (typeof window.closeVncModal === 'function') window.closeVncModal();
@@ -818,19 +840,19 @@ function applyAgentWarning(type, val, threshold, def) {
 
     if (isPeak) {
         warnIcon.classList.remove('hidden');
-        statEl.className = `text-2xl font-black text-red-600 dark:text-red-400`;
+        statEl.className = `kpi-value text-red-600 dark:text-red-400`;
         progEl.className = `h-1.5 rounded-full transition-all duration-1000 ease-out bg-red-500`;
-        if (iconContainer) iconContainer.className = `p-2 rounded-xl relative bg-red-100 dark:bg-red-500/20 text-red-600 dark:text-red-400`;
+        if (iconContainer) iconContainer.className = `kpi-icon-box relative bg-red-100 dark:bg-red-500/20 text-red-600 dark:text-red-400`;
     } else if (isWarn) {
         warnIcon.classList.remove('hidden');
-        statEl.className = `text-2xl font-black text-orange-500 dark:text-orange-400`;
+        statEl.className = `kpi-value text-orange-500 dark:text-orange-400`;
         progEl.className = `h-1.5 rounded-full transition-all duration-1000 ease-out bg-orange-500`;
-        if (iconContainer) iconContainer.className = `p-2 rounded-xl relative bg-orange-100 dark:bg-orange-500/20 text-orange-600 dark:text-orange-400`;
+        if (iconContainer) iconContainer.className = `kpi-icon-box relative bg-orange-100 dark:bg-orange-500/20 text-orange-600 dark:text-orange-400`;
     } else {
         warnIcon.classList.add('hidden');
-        statEl.className = `text-2xl font-black ${def.text}`;
+        statEl.className = `kpi-value ${def.text}`;
         progEl.className = `h-1.5 rounded-full transition-all duration-1000 ease-out ${def.bg}`;
-        if (iconContainer) iconContainer.className = `p-2 rounded-xl relative ${def.iconBg} ${def.text}`;
+        if (iconContainer) iconContainer.className = `kpi-icon-box kpi-icon-${type} relative`;
     }
 }
 
@@ -931,9 +953,9 @@ function updateAgentStatsUI(data) {
                 progCpu.style.width = data.stats.cpu + "%";
                 if (typeof window.SYS_CONFIG !== 'undefined') {
                     applyAgentWarning('cpu', data.stats.cpu, window.SYS_CONFIG.cpu_threshold || 90, {
-                        text: 'text-indigo-600 dark:text-indigo-400',
-                        bg: 'bg-indigo-500',
-                        iconBg: 'bg-indigo-100 dark:bg-indigo-500/20'
+                        text: 'text-sky-500 dark:text-sky-400',
+                        bg: 'bg-sky-500',
+                        iconBg: 'bg-sky-100 dark:bg-sky-500/20'
                     });
                 }
             }
@@ -1258,8 +1280,8 @@ function hidePillTooltip() {
 
 function updateChartsColors() {
     const isDark = document.documentElement.classList.contains('dark');
-    const gridColor = isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.05)';
-    const tickColor = isDark ? '#9ca3af' : '#6b7280';
+    const gridColor = isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.06)';
+    const tickColor = isDark ? '#94a3b8' : '#64748b';
     [agentChart, chartRes, chartNet].forEach(chart => {
         if (chart) {
             chart.options.scales.x.grid.color = 'transparent';
@@ -1361,9 +1383,9 @@ function renderQuickStatChart(canvasId, existingChart, colorRgb, historyKey) {
 }
 
 function updateQuickStatCharts() {
-    quickCpuChart = renderQuickStatChart('quickCpuChart', quickCpuChart, getQuickStatColor('cpu', 'rgb(99, 102, 241)'), 'cpu');
-    quickRamChart = renderQuickStatChart('quickRamChart', quickRamChart, getQuickStatColor('ram', 'rgb(168, 85, 247)'), 'ram');
-    quickDiskChart = renderQuickStatChart('quickDiskChart', quickDiskChart, getQuickStatColor('disk', 'rgb(34, 197, 94)'), 'disk');
+    quickCpuChart = renderQuickStatChart('quickCpuChart', quickCpuChart, getQuickStatColor('cpu', 'rgb(56, 189, 248)'), 'cpu');
+    quickRamChart = renderQuickStatChart('quickRamChart', quickRamChart, getQuickStatColor('ram', 'rgb(192, 132, 252)'), 'ram');
+    quickDiskChart = renderQuickStatChart('quickDiskChart', quickDiskChart, getQuickStatColor('disk', 'rgb(52, 211, 153)'), 'disk');
 }
 
 function renderAgentChart(series, animate = true) {
@@ -1383,8 +1405,8 @@ function renderAgentChart(series, animate = true) {
     const ctx = canvas.getContext('2d');
 
     const isDark = document.documentElement.classList.contains('dark');
-    const gridColor = isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.05)';
-    const tickColor = isDark ? '#9ca3af' : '#6b7280';
+    const gridColor = isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.06)';
+    const tickColor = isDark ? '#94a3b8' : '#64748b';
     const isMobile = window.innerWidth < 640;
     const maxTicks = isMobile ? 3 : 8;
 
@@ -1488,8 +1510,18 @@ function renderAgentChart(series, animate = true) {
         }
     } else {
         const opts = window.buildInteractiveChartOptions ? window.buildInteractiveChartOptions(optsBase) : optsBase;
-        const rxGrad = getGradient(ctx, 'rgb(34, 197, 94)');
-        const txGrad = getGradient(ctx, 'rgb(59, 130, 246)');
+        const rxGrad = getGradient(ctx, 'rgb(34, 211, 238)');
+        const txGrad = getGradient(ctx, 'rgb(168, 85, 247)');
+        const pingGrad = ctx.createLinearGradient(0, 0, 0, 260);
+        pingGrad.addColorStop(0, 'rgba(244, 63, 94, 0.24)');
+        pingGrad.addColorStop(1, 'rgba(244, 63, 94, 0.0)');
+        const pingDataset = Object.assign(window.createPingDataset(series.ping), {
+            borderColor: '#f43f5e',
+            backgroundColor: pingGrad,
+            pointBackgroundColor: '#ef4444',
+            fill: true,
+            tension: 0.35
+        });
 
         agentChart = new window.Chart(ctx, {
             type: 'line',
@@ -1498,18 +1530,20 @@ function renderAgentChart(series, animate = true) {
                 datasets: [{
                     label: (typeof window.I18N !== 'undefined' && window.I18N.web_label_rx) ? window.I18N.web_label_rx : 'ВХ',
                     data: netRx, yAxisID: 'y',
-                    borderColor: '#22c55e',
+                    borderColor: '#22d3ee',
                     borderWidth: 2,
                     backgroundColor: rxGrad,
+                    tension: 0.38,
                     fill: true
                 }, {
                     label: (typeof window.I18N !== 'undefined' && window.I18N.web_label_tx) ? window.I18N.web_label_tx : 'ИСХ',
                     data: netTx, yAxisID: 'y',
-                    borderColor: '#3b82f6',
+                    borderColor: '#a855f7',
                     borderWidth: 2,
                     backgroundColor: txGrad,
+                    tension: 0.38,
                     fill: true
-                }, window.createPingDataset(series.ping)]
+                }, pingDataset]
             },
             options: opts
         });
@@ -1589,14 +1623,15 @@ function setLogLoading() {
 
     const loader = document.createElement('div');
     loader.id = 'log-loader';
-    loader.className = 'absolute inset-0 z-50 flex flex-col items-center justify-center bg-white/90 dark:bg-gray-900/90 backdrop-blur-sm transition-opacity duration-300 opacity-0';
+    loader.className = 'absolute inset-0 z-50 flex flex-col items-center justify-center transition-opacity duration-300 opacity-0';
+    loader.setAttribute('role', 'status');
 
     loader.innerHTML = window.DOMPurify.sanitize(`
-        <svg class="animate-spin h-10 w-10 text-blue-600 dark:text-blue-400 mb-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+        <svg class="animate-spin h-10 w-10 mb-3" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
             <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
             <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
         </svg>
-        <span class="text-sm font-medium text-gray-600 dark:text-gray-300 animate-pulse">${escapeHtml(loadingText)}</span>
+        <span class="text-sm font-medium">${escapeHtml(loadingText)}</span>
     `);
 
     container.appendChild(loader);
@@ -3153,16 +3188,16 @@ function renderServices(services, forceRender = false) {
             // Show Start only if NOT running
             if (!isRunning) {
                 buttonsHtml += `
-                    <button data-action="control-service" data-name="${item.name}" data-type="${item.type}" data-cmd="start" class="group w-8 h-8 flex items-center justify-center rounded-lg bg-green-500/20 hover:bg-green-700 transition-all duration-200 hover:scale-110 hover:shadow-lg hover:shadow-green-500/30 active:scale-95" title="${window.i18n.btn_start}">
-                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-green-500 group-hover:text-white transition-colors" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                    <button type="button" data-action="control-service" data-name="${item.name}" data-type="${item.type}" data-cmd="start" class="service-action-btn service-action-btn--start" title="${window.i18n.btn_start}" aria-label="${window.i18n.btn_start}">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="service-action-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 6.82v10.36c0 .79.87 1.27 1.54.84l8.14-5.18a1 1 0 000-1.68L9.54 5.98A1 1 0 008 6.82z"/></svg>
                     </button>
                 `;
             }
             // Show Restart only if running
             if (isRunning) {
                 buttonsHtml += `
-                    <button data-action="control-service" data-name="${item.name}" data-type="${item.type}" data-cmd="restart" class="group w-8 h-8 flex items-center justify-center rounded-lg bg-blue-500/20 hover:bg-blue-700 transition-all duration-200 hover:scale-110 hover:shadow-lg hover:shadow-blue-500/30 active:scale-95" title="${window.i18n.btn_restart}">
-                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-blue-500 group-hover:text-white group-hover:animate-spin transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                    <button type="button" data-action="control-service" data-name="${item.name}" data-type="${item.type}" data-cmd="restart" class="service-action-btn service-action-btn--restart" title="${window.i18n.btn_restart}" aria-label="${window.i18n.btn_restart}">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="service-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 00-9-9 9.75 9.75 0 00-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 009 9 9.75 9.75 0 006.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
                     </button>
                 `;
             }
@@ -3170,15 +3205,15 @@ function renderServices(services, forceRender = false) {
         if (roleLevel >= 2 && isRunning) {
             // Show Stop only if running
             buttonsHtml += `
-                <button data-action="control-service" data-name="${item.name}" data-type="${item.type}" data-cmd="stop" class="group w-8 h-8 flex items-center justify-center rounded-lg bg-red-500/20 hover:bg-red-700 transition-all duration-200 hover:scale-110 hover:shadow-lg hover:shadow-red-500/30 active:scale-95" title="${window.i18n.btn_stop}">
-                     <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-red-500 group-hover:text-white transition-colors" fill="currentColor" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
+                <button type="button" data-action="control-service" data-name="${item.name}" data-type="${item.type}" data-cmd="stop" class="service-action-btn service-action-btn--stop" title="${window.i18n.btn_stop}" aria-label="${window.i18n.btn_stop}">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="service-action-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5.5" y="5.5" width="13" height="13" rx="3"/></svg>
                 </button>
             `;
         }
 
-        // Compact inline card for service - clickable for info
+        // Full-width sleek inner card for service - clickable for info
         const card = document.createElement('div');
-        card.className = 'service-card w-fit bg-gray-50 dark:bg-black/20 rounded-xl px-4 py-3 flex items-center justify-between gap-3 transition hover:bg-gray-100 dark:hover:bg-white/5 cursor-pointer';
+        card.className = 'service-card neo-service-card w-full bg-gray-50 dark:bg-black/20 rounded-xl px-4 py-3 flex items-center justify-between gap-3 transition hover:bg-gray-100 dark:hover:bg-white/5 cursor-pointer';
         card.dataset.name = item.name;
         card.dataset.type = item.type;
         card.onclick = (e) => {
@@ -3195,7 +3230,7 @@ function renderServices(services, forceRender = false) {
                     <span class="text-[10px] text-gray-500 dark:text-gray-400 uppercase tracking-wider">${item.type}</span>
                 </div>
             </div>
-            <div class="flex items-center gap-1.5 flex-shrink-0">
+            <div class="service-action-group flex items-center gap-2 flex-shrink-0">
                 ${buttonsHtml}
             </div>
         `);
@@ -4093,10 +4128,30 @@ const SIZES_ORDER = ['small', 'medium', 'standard', 'wide', 'large'];
 let isDashboardEditMode = false;
 let dashboardSortable = null;
 
+function syncKpiGridColumns() {
+    const container = document.getElementById('dashboardBlocksContainer');
+    if (!container) return;
+    const billingCard = container.querySelector('[data-block-id="quick_stats_billing"]');
+    const billingHidden = !billingCard || billingCard.classList.contains('hidden-block') || billingCard.classList.contains('billing-empty');
+    container.classList.toggle('kpi-4-col', billingHidden);
+}
+
+function captureDefaultDashboardOrder(container) {
+    if (!container || container.dataset.defaultOrder) return;
+    const ids = Array.from(container.querySelectorAll('.dashboard-block'))
+        .map(block => block.getAttribute('data-block-id'))
+        .filter(Boolean);
+    container.dataset.defaultOrder = JSON.stringify(ids);
+}
+
 function applyDashboardLayout() {
+    const container = document.getElementById('dashboardBlocksContainer');
     const blocks = document.querySelectorAll('.dashboard-block');
+    captureDefaultDashboardOrder(container);
+
     const saved = localStorage.getItem('dashboardLayout');
-    
+    if (container) container.classList.toggle('has-custom-layout', Boolean(saved));
+
     if (!saved) {
         // Fallback: apply default sizes
         blocks.forEach(block => {
@@ -4105,12 +4160,12 @@ function applyDashboardLayout() {
                 if (defSize) block.setAttribute('data-current-size', defSize);
             }
         });
+        syncKpiGridColumns();
         return;
     }
     
     try {
         const layout = JSON.parse(saved);
-        const container = document.getElementById('dashboardBlocksContainer');
         if (!container) return;
         
         layout.forEach(item => {
@@ -4133,6 +4188,7 @@ function applyDashboardLayout() {
                 }
             }
         });
+        syncKpiGridColumns();
     } catch(e) {}
 }
 
@@ -4172,6 +4228,7 @@ function initDashboardEditOverlays() {
 }
 
 function saveDashboardLayout() {
+    const container = document.getElementById('dashboardBlocksContainer');
     const blocks = document.querySelectorAll('.dashboard-block');
     const layout = [];
     blocks.forEach(block => {
@@ -4182,6 +4239,7 @@ function saveDashboardLayout() {
         });
     });
     localStorage.setItem('dashboardLayout', JSON.stringify(layout));
+    if (container) container.classList.add('has-custom-layout');
 }
 
 function autoSizeMovedBlock(item) {
@@ -4242,27 +4300,36 @@ function toggleDashboardEditMode() {
     const container = document.getElementById('dashboardBlocksContainer');
     const panel = document.getElementById('hiddenBlocksPanel');
     const btn = document.getElementById('btnEditDashboard');
+    const mobileBtn = document.getElementById('mobileEditBtn');
     if (!container) return;
-    
+
     isDashboardEditMode = !isDashboardEditMode;
-    
+
     if (isDashboardEditMode) {
         initDashboardEditOverlays();
         container.classList.add('edit-mode');
-        panel.classList.remove('hidden');
-        setTimeout(() => {
-            panel.classList.remove('opacity-0', 'translate-y-10');
-            panel.classList.add('opacity-100', 'translate-y-0');
-        }, 10);
-        
-        btn.classList.add('bg-blue-500', 'text-white');
-        btn.classList.remove('bg-blue-500/10', 'text-blue-600', 'dark:text-blue-400');
-        
-        if (!dashboardSortable) {
+        if (panel) {
+            panel.classList.remove('hidden');
+            setTimeout(() => {
+                panel.classList.remove('opacity-0', 'translate-y-10');
+                panel.classList.add('opacity-100', 'translate-y-0');
+            }, 10);
+        }
+
+        if (btn) btn.classList.add('is-active');
+        if (mobileBtn) mobileBtn.classList.add('is-active');
+
+        if (dashboardSortable && dashboardSortable.el !== container) {
+            try { dashboardSortable.destroy(); } catch {}
+            dashboardSortable = null;
+        }
+        if (!dashboardSortable && typeof window.Sortable !== 'undefined') {
             dashboardSortable = window.Sortable.create(container, {
                 animation: 300,
                 easing: "cubic-bezier(0.25, 1, 0.5, 1)",
                 handle: '.edit-overlay',
+                filter: 'button',
+                preventOnFilter: false,
                 ghostClass: 'opacity-50',
                 onEnd: function(evt) {
                     if (window.innerWidth >= 640) {
@@ -4272,20 +4339,27 @@ function toggleDashboardEditMode() {
                     applyDashboardLayout();
                 }
             });
+        } else if (dashboardSortable) {
+            dashboardSortable.option('disabled', false);
         }
-        
+
         updateHiddenBlocksPanel();
     } else {
         container.classList.remove('edit-mode');
+        if (dashboardSortable) {
+            dashboardSortable.option('disabled', true);
+        }
         // Close any open size pickers
         document.querySelectorAll('.size-picker').forEach(p => p.remove());
-        panel.classList.remove('opacity-100', 'translate-y-0');
-        panel.classList.add('opacity-0', 'translate-y-10');
-        setTimeout(() => panel.classList.add('hidden'), 300);
-        
-        btn.classList.remove('bg-blue-500', 'text-white');
-        btn.classList.add('bg-blue-500/10', 'text-blue-600', 'dark:text-blue-400');
-        
+        if (panel) {
+            panel.classList.remove('opacity-100', 'translate-y-0');
+            panel.classList.add('opacity-0', 'translate-y-10');
+            setTimeout(() => panel.classList.add('hidden'), 300);
+        }
+
+        if (btn) btn.classList.remove('is-active');
+        if (mobileBtn) mobileBtn.classList.remove('is-active');
+
         saveDashboardLayout();
     }
 }
@@ -4293,13 +4367,21 @@ function toggleDashboardEditMode() {
 function showSizePickerOverlay(e, btn) {
     e.stopPropagation();
     const block = btn.closest('.dashboard-block');
+    const container = document.getElementById('dashboardBlocksContainer');
+    const isDefaultFullUptime = window.innerWidth < 1024
+        && block.dataset.blockId === 'quick_stats_uptime'
+        && (!container || !container.classList.contains('has-custom-layout'));
+    if (window.innerWidth < 640 && block.classList.contains('kpi-card')) {
+        applyPickedSize(e, (isDefaultFullUptime || block.dataset.currentSize !== 'small') ? 'small' : 'large');
+        return;
+    }
     const overlay = block.querySelector('.edit-overlay');
     if (!overlay) return;
 
     // Close any other open pickers first
     document.querySelectorAll('.size-picker').forEach(p => p.remove());
 
-    const currentSize = block.getAttribute('data-current-size') || 'standard';
+    const currentSize = isDefaultFullUptime ? 'large' : (block.getAttribute('data-current-size') || 'standard');
     const lblSize = (typeof window.I18N !== 'undefined' && window.I18N.web_widget_size) ? window.I18N.web_widget_size : 'Размер';
 
     const sizeLabels = { small: 'S', medium: 'M', standard: 'STD', wide: 'W', large: 'L' };
@@ -4435,6 +4517,7 @@ function hideDashboardBlock(e, btn) {
         block.classList.add('hidden-block');
         block.style.opacity = '';
         block.style.transform = '';
+        syncKpiGridColumns();
         saveDashboardLayout();
         updateHiddenBlocksPanel();
     }, 300);
@@ -4444,6 +4527,7 @@ function restoreDashboardBlock(blockId) {
     const block = document.querySelector(`[data-block-id="${blockId}"]`);
     if (block) {
         block.classList.remove('hidden-block');
+        syncKpiGridColumns();
         block.style.opacity = '0';
         block.style.transform = 'scale(0.9)';
         
@@ -4485,6 +4569,7 @@ function updateHiddenBlocksPanel() {
         hiddenBlocks.forEach(block => {
             const blockId = block.getAttribute('data-block-id');
             const namesMap = {
+                'quick_stats_billing': (typeof window.I18N !== 'undefined' && window.I18N.web_billing_title) ? window.I18N.web_billing_title : 'Срок аренды',
                 'quick_stats_uptime': (typeof window.I18N !== 'undefined' && window.I18N.web_uptime) ? window.I18N.web_uptime : 'Аптайм',
                 'quick_stats_cpu': 'CPU',
                 'quick_stats_ram': 'RAM',
@@ -4516,3 +4601,39 @@ function updateHiddenBlocksPanel() {
         });
     }
 }
+
+window.resetDashboardLayout = function () {
+    const container = document.getElementById('dashboardBlocksContainer');
+    if (!container) return;
+
+    localStorage.removeItem('dashboardLayout');
+    container.classList.remove('has-custom-layout');
+
+    try {
+        const order = JSON.parse(container.dataset.defaultOrder || '[]');
+        order.forEach(id => {
+            const block = container.querySelector(`[data-block-id="${id}"]`);
+            if (block) container.appendChild(block);
+        });
+    } catch (_) {}
+
+    container.querySelectorAll('.dashboard-block').forEach(block => {
+        block.classList.remove('hidden-block');
+        const defSize = block.getAttribute('data-default-size');
+        Object.values(DASHBOARD_SIZES).forEach(cls => {
+            cls.split(' ').forEach(c => block.classList.remove(c));
+        });
+        if (defSize) {
+            block.setAttribute('data-current-size', defSize);
+            if (DASHBOARD_SIZES[defSize]) {
+                DASHBOARD_SIZES[defSize].split(' ').forEach(c => block.classList.add(c));
+            }
+        } else {
+            block.removeAttribute('data-current-size');
+        }
+    });
+
+    syncKpiGridColumns();
+    updateHiddenBlocksPanel();
+    if (typeof updateQuickStatCharts === 'function') updateQuickStatCharts();
+};

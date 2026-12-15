@@ -918,7 +918,7 @@ setup_repo_and_dirs() {
         fi
     else
         BOT_INSTALL_PATH="${staging_path}"
-        if ! download_vendor_assets; then
+        if ! download_vendor_assets "${live_path}/core/static/vendor"; then
             BOT_INSTALL_PATH="${live_path}"
             sudo rm -rf "${staging_path}"
             return 1
@@ -941,99 +941,75 @@ setup_repo_and_dirs() {
     sudo rm -rf "${previous_path}"
 }
 
-download_vendor_assets() {
-    msg_info "Downloading local JS/CSS dependencies..."
-    local vendor_dir="${BOT_INSTALL_PATH}/core/static/vendor"
-    sudo mkdir -p "${vendor_dir}"
-    curl_cdn() {
-        local dest="$1"; shift
-        local label="$1"; shift
-        local filename="$(basename "${dest}")"
-        local urls=("$@")
-        if [ ! -s "${dest}" ]; then
-            local raw_repo_url="https://raw.githubusercontent.com/${GITHUB_REPO}/${GIT_BRANCH}/core/static/vendor/${filename}"
-            run_logged "/tmp/${SERVICE_NAME}_install.log" append sudo curl -fsSL --connect-timeout 8 --max-time 20 --retry 1 \
-                -o "${dest}" "${raw_repo_url}" || true
-        fi
-        local backup_tmp=""
-        if [ -s "${dest}" ]; then
-            backup_tmp=$(mktemp "/tmp/${label// /_}.XXXXXX" 2>/dev/null || echo "/tmp/${filename}.bak.$$")
-            sudo cp -f "${dest}" "${backup_tmp}" 2>/dev/null || true
-        fi
-
-        local updated=false
-        for url in "${urls[@]}"; do
-            local tmp_download="${dest}.tmp.$$"
-            if run_logged "/tmp/${SERVICE_NAME}_install.log" append sudo curl -fsSL --connect-timeout 5 --max-time 15 \
-                -o "${tmp_download}" "${url}"; then
-                if [ -s "${tmp_download}" ]; then
-                    sudo mv -f "${tmp_download}" "${dest}"
-                    updated=true
-                    break
-                fi
-            fi
-            sudo rm -f "${tmp_download}" 2>/dev/null || true
-            echo "  ⚠ CDN unavailable: ${url}" >> /tmp/${SERVICE_NAME}_install.log
-        done
-
-        # 3. If CDN update failed, restore/keep the verified copy from repository
-        if [ "$updated" = false ]; then
-            if [ -n "${backup_tmp}" ] && [ -s "${backup_tmp}" ]; then
-                sudo cp -f "${backup_tmp}" "${dest}" 2>/dev/null || true
-                echo "  ℹ ${label}: CDN update unavailable, using verified copy from repository." >> /tmp/${SERVICE_NAME}_install.log
-            fi
-        fi
-        [ -n "${backup_tmp}" ] && sudo rm -f "${backup_tmp}" 2>/dev/null || true
-
-        if [ -s "${dest}" ]; then
-            return 0
-        fi
-
-        msg_error "Failed to retrieve ${label} from repository or CDNs"
-        return 1
-    }
-
-    run_with_spinner "Downloading Twemoji" curl_cdn "${vendor_dir}/twemoji.min.js" "Twemoji" \
-        "https://unpkg.com/@twemoji/api@15.1.0/dist/twemoji.min.js" \
-        "https://cdn.jsdelivr.net/npm/@twemoji/api@15.1.0/dist/twemoji.min.js" \
-        "https://fastly.jsdelivr.net/npm/@twemoji/api@15.1.0/dist/twemoji.min.js"
-
-    run_with_spinner "Downloading Chart.js" curl_cdn "${vendor_dir}/chart.js" "Chart.js" \
-        "https://cdn.jsdelivr.net/npm/chart.js" \
-        "https://fastly.jsdelivr.net/npm/chart.js" \
-        "https://unpkg.com/chart.js/dist/chart.umd.min.js"
-    sudo cp -f "${vendor_dir}/chart.js" "${vendor_dir}/chart.umd.min.js" 2>/dev/null || true
-
-    run_with_spinner "Downloading xterm.js" curl_cdn "${vendor_dir}/xterm.js" "xterm.js" \
-        "https://cdn.jsdelivr.net/npm/xterm/lib/xterm.js" \
-        "https://fastly.jsdelivr.net/npm/xterm/lib/xterm.js" \
-        "https://unpkg.com/xterm/lib/xterm.js"
-
-    run_with_spinner "Downloading xterm.css" curl_cdn "${vendor_dir}/xterm.css" "xterm.css" \
-        "https://cdn.jsdelivr.net/npm/xterm/css/xterm.css" \
-        "https://fastly.jsdelivr.net/npm/xterm/css/xterm.css" \
-        "https://unpkg.com/xterm/css/xterm.css"
-
-    run_with_spinner "Downloading xterm-addon-fit" curl_cdn "${vendor_dir}/xterm-addon-fit.js" "xterm-addon-fit" \
-        "https://cdn.jsdelivr.net/npm/xterm-addon-fit/lib/xterm-addon-fit.js" \
-        "https://fastly.jsdelivr.net/npm/xterm-addon-fit/lib/xterm-addon-fit.js" \
-        "https://unpkg.com/xterm-addon-fit/lib/xterm-addon-fit.js"
-
-    run_with_spinner "Downloading SortableJS" curl_cdn "${vendor_dir}/sortable.min.js" "SortableJS" \
-        "https://cdn.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js" \
-        "https://fastly.jsdelivr.net/npm/sortablejs@latest/Sortable.min.js" \
-        "https://unpkg.com/sortablejs@latest/Sortable.min.js"
-
-    run_with_spinner "Downloading DOMPurify" curl_cdn "${vendor_dir}/dompurify.min.js" "DOMPurify" \
-        "https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.0.6/purify.min.js" \
-        "https://cdn.jsdelivr.net/npm/dompurify@3.0.6/dist/purify.min.js" \
-        "https://unpkg.com/dompurify@3.0.6/dist/purify.min.js"
-
-    run_with_spinner "Downloading CryptoJS" curl_cdn "${vendor_dir}/crypto-js.min.js" "CryptoJS" \
-        "https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js" \
-        "https://cdn.jsdelivr.net/npm/crypto-js@4.1.1/crypto-js.min.js" \
-        "https://unpkg.com/crypto-js@4.1.1/crypto-js.min.js"
+vendor_asset_valid() {
+    local file="$1" asset="$2"
+    [ -f "$file" ] && [ -s "$file" ] || return 1
+    case "$asset" in
+        *.woff2) [ "$(head -c 4 "$file")" = wOF2 ] ;;
+        *.js|*.css) LC_ALL=C grep -q '[{}]' "$file" && ! LC_ALL=C grep -qiE '^[[:space:]]*<(!doctype|html|head|body)' "$file" ;;
+    esac
 }
+
+download_vendor_assets() (
+    local vendor_dir="$BOT_INSTALL_PATH/core/static/vendor" previous="${1:-}"
+    local asset source url tmp
+    local -a urls
+    sudo mkdir -p "$vendor_dir" || return 1
+    local work
+    work=$(sudo mktemp -d "$vendor_dir/.download.XXXXXX") || return 1
+    trap 'sudo rm -rf -- "$work"' EXIT
+    sudo chmod 755 "$work" || return 1
+    tmp="$work/asset"
+    msg_info "Updating WebUI dependencies..."
+    while read -r asset source; do
+        case "$source" in
+            https://*) urls=("$source") ;;
+            *) urls=("https://cdn.jsdelivr.net/npm/$source" "https://fastly.jsdelivr.net/npm/$source" "https://unpkg.com/$source") ;;
+        esac
+        for url in "${urls[@]}"; do
+            sudo rm -f -- "$tmp" || return 1
+            if run_logged "/tmp/${SERVICE_NAME}_install.log" append sudo curl -fsSL --proto '=https' --connect-timeout 5 --max-time 15 \
+                -o "$tmp" "$url" && vendor_asset_valid "$tmp" "$asset"; then
+                sudo chmod 644 "$tmp" || return 1
+                sudo mv -f -- "$tmp" "$vendor_dir/$asset" || return 1
+                continue 2
+            fi
+        done
+        if [ -n "$previous" ] && vendor_asset_valid "$previous/$asset" "$asset"; then
+            sudo install -m 644 "$previous/$asset" "$tmp" && sudo mv -f -- "$tmp" "$vendor_dir/$asset" || return 1
+        elif ! vendor_asset_valid "$vendor_dir/$asset" "$asset"; then
+            msg_error "No download or valid local copy available: $asset"
+            return 1
+        fi
+        msg_warning "Download unavailable, using local copy: $asset"
+    done <<'WEBUI_ASSETS'
+chart.js chart.js@latest/dist/chart.umd.min.js
+chartjs-plugin-zoom.min.js chartjs-plugin-zoom@latest/dist/chartjs-plugin-zoom.min.js
+crypto-js.min.js crypto-js@latest/crypto-js.min.js
+dompurify.min.js dompurify@latest/dist/purify.min.js
+sortable.min.js sortablejs@latest/Sortable.min.js
+telegram-login.js https://oauth.telegram.org/js/telegram-login.js
+telegram-web-app.js https://telegram.org/js/telegram-web-app.js
+telegram-widget.js https://telegram.org/js/telegram-widget.js
+TwemojiCountryFlags.woff2 country-flag-emoji-polyfill@latest/dist/TwemojiCountryFlags.woff2
+xterm.js @xterm/xterm@latest/lib/xterm.js
+xterm.css @xterm/xterm@latest/css/xterm.css
+xterm-addon-fit.js @xterm/addon-fit@latest/lib/addon-fit.js
+xterm-addon-web-links.js @xterm/addon-web-links@latest/lib/addon-web-links.js
+WEBUI_ASSETS
+)
+
+# Preserve the installed assets across git reset until all downloads have finished.
+reset_and_refresh_vendor() (
+    local backup
+    backup=$(mktemp -d) || return 1
+    trap 'sudo rm -rf -- "$backup"' EXIT
+    if [ -d "$BOT_INSTALL_PATH/core/static/vendor" ]; then
+        sudo cp -R "$BOT_INSTALL_PATH/core/static/vendor" "$backup/vendor" || return 1
+    fi
+    run_with_spinner "Git reset" "$@" git reset --hard "origin/${GIT_BRANCH}" || return 1
+    download_vendor_assets "$backup/vendor"
+)
 
 load_cached_env() {
     local env_file="${ENV_FILE}"
@@ -2112,7 +2088,7 @@ update_bot() {
         fi
     fi
 
-    if ! run_with_spinner "Git reset" $exec_cmd git reset --hard "origin/${GIT_BRANCH}"; then return 1; fi
+    reset_and_refresh_vendor $exec_cmd || return 1
     
     local new_ver=""
     
@@ -2143,7 +2119,6 @@ update_bot() {
         return 1
     fi
 
-    download_vendor_assets
     if [ -f "${ENV_FILE}" ] && grep -q "INSTALL_MODE=secure" "${ENV_FILE}"; then
         sudo chown -R ${SERVICE_USER}:${SERVICE_USER} "${BOT_INSTALL_PATH}/core/static/vendor" 2>/dev/null || true
     fi
