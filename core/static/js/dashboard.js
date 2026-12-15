@@ -663,18 +663,6 @@ document.addEventListener('DOMContentLoaded', () => {
     initNodeSortDropdown();
 });
 
-function updateNodesScrollMode(container, count) {
-    if (count > 3) {
-        const w = window.innerWidth;
-        const maxH = w < 640 ? '500px' : w < 1024 ? '420px' : '320px';
-        container.style.maxHeight = maxH;
-        container.classList.add('overflow-y-auto', 'custom-scrollbar');
-    } else {
-        container.style.maxHeight = '';
-        container.classList.remove('overflow-y-auto', 'custom-scrollbar');
-    }
-}
-
 function renderNodesList() {
     const container = document.getElementById('nodesList');
     if (!container) return;
@@ -686,13 +674,11 @@ function renderNodesList() {
             emptyText = (typeof window.I18N !== 'undefined' && window.I18N.web_search_nothing_found) ? window.I18N.web_search_nothing_found : "Nothing found";
         }
         container.innerHTML = window.DOMPurify.sanitize(`<div class="text-center py-8 text-gray-400 dark:text-gray-500 text-sm">${emptyText}</div>`);
-        updateNodesScrollMode(container, 0);
         return;
     }
 
     container.innerHTML = window.DOMPurify.sanitize('');
     renderedCount = 0;
-    updateNodesScrollMode(container, currentRenderList.length);
     renderNextNodeBatch();
     
     if (typeof window.Sortable !== 'undefined') {
@@ -1388,6 +1374,29 @@ function updateQuickStatCharts() {
     quickDiskChart = renderQuickStatChart('quickDiskChart', quickDiskChart, getQuickStatColor('disk', 'rgb(52, 211, 153)'), 'disk');
 }
 
+// Chart.js normally interpolates by array index. After a rolling snapshot,
+// start each point at the previous coordinates of the same measurement.
+const agentStreamPlugin = {
+    id: 'agentStream',
+    beforeDatasetsUpdate(chart, { mode }) {
+        const previous = chart.__streamPositions;
+        if (mode !== 'stream' || !previous) return;
+        chart.data.datasets.forEach((dataset, index) => {
+            const meta = chart.getDatasetMeta(index);
+            const positions = previous[index];
+            meta.data.forEach((point, i) => {
+                const time = chart.__sampleTimes[i];
+                if (time == null || dataset.data[i] == null) return;
+                // Grow a new segment out of the last visible sample. Never
+                // bridge a missing measurement or a break in the time axis.
+                const old = positions.get(time) ?? positions.get(chart.__sampleTimes[i - 1]);
+                point.x = old?.x ?? chart.chartArea.right;
+                point.y = old?.y ?? meta.yScale.getPixelForValue(dataset.data[i]);
+            });
+        });
+    }
+};
+
 function renderAgentChart(series, animate = true) {
     const canvas = document.getElementById('agentChart');
     if (!canvas) return;
@@ -1396,6 +1405,7 @@ function renderAgentChart(series, animate = true) {
     const netTx = series.tx;
     if (!series.labels.length) {
         if (agentChart) {
+            agentChart.__sampleTimes = [];
             agentChart.data.labels = [];
             agentChart.data.datasets.forEach(ds => { ds.data = []; });
             agentChart.update(animate && !document.documentElement.classList.contains('perf-mode') ? undefined : 'none');
@@ -1487,7 +1497,13 @@ function renderAgentChart(series, animate = true) {
         }
     };
     if (agentChart) {
+        const times = agentChart.__sampleTimes;
+        const last = times?.at(-1);
+        const advance = series.timestamps.at(-1) - last;
+        const streaming = series.isLive && advance > 0 && series.timestamps.includes(last);
+        const motion = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         const applyAgentChartData = () => {
+            agentChart.__sampleTimes = series.timestamps;
             agentChart.data.labels = labels;
             agentChart.data.datasets[0].data = netRx;
             agentChart.data.datasets[1].data = netTx;
@@ -1502,7 +1518,23 @@ function renderAgentChart(series, animate = true) {
         };
 
         if (window.updateChartWithLiveData) {
-            window.updateChartWithLiveData(agentChart, applyAgentChartData, 'agentChart', animate);
+            const slide = streaming && motion && !document.documentElement.classList.contains('perf-mode');
+            if (slide) {
+                agentChart.__streamPositions = agentChart.data.datasets.map((_, index) => {
+                    const positions = new Map();
+                    agentChart.getDatasetMeta(index).data.forEach(({ x, y, skip }, i) => {
+                        if (!skip && times[i] != null) positions.set(times[i], { x, y });
+                    });
+                    return positions;
+                });
+                agentChart.options.transitions.stream.animation.duration = Math.min(1900, advance * 950);
+            }
+            try {
+                window.updateChartWithLiveData(agentChart, applyAgentChartData, 'agentChart',
+                    motion && (animate || slide), slide ? 'stream' : undefined);
+            } finally {
+                delete agentChart.__streamPositions;
+            }
         } else {
             applyAgentChartData();
             agentChart.update(animate && !document.documentElement.classList.contains('perf-mode') ? undefined : 'none');
@@ -1525,6 +1557,7 @@ function renderAgentChart(series, animate = true) {
 
         agentChart = new window.Chart(ctx, {
             type: 'line',
+            plugins: [agentStreamPlugin],
             data: {
                 labels,
                 datasets: [{
@@ -1545,8 +1578,15 @@ function renderAgentChart(series, animate = true) {
                     fill: true
                 }, pingDataset]
             },
-            options: opts
+            options: {
+                ...opts,
+                transitions: {
+                    ...opts.transitions,
+                    stream: { animation: { duration: 950, easing: 'linear' } }
+                }
+            }
         });
+        agentChart.__sampleTimes = series.timestamps;
         agentChart.__chartTimeWindow = { min: series.minIndex, max: series.maxIndex };
         if (window.attachChartInteractions) window.attachChartInteractions(agentChart, 'agentChart');
     }
@@ -3007,24 +3047,6 @@ window.resetTrafficDashboard = async function () {
     } catch (e) {
         const errorShort = (typeof window.I18N !== 'undefined' && window.I18N.web_conn_error_short) ? window.I18N.web_conn_error_short : "Conn Error";
         await window.showModalAlert(String(e), errorShort);
-    }
-};
-
-window.openAddNodeModal = function () {
-    const m = document.getElementById('addNodeModal');
-    if (m) {
-        document.getElementById('nodeResultDash')?.classList.add('hidden');
-        const i = document.getElementById('newNodeNameDash');
-        if (i) {
-            i.value = '';
-            if (typeof window.validateNodeInput === 'function') window.validateNodeInput();
-        }
-        window.animateModalOpen(m, true);
-        if (i) {
-            setTimeout(() => {
-                i.focus({ preventScroll: true });
-            }, 150);
-        }
     }
 };
 

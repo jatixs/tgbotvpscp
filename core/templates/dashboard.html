@@ -403,6 +403,15 @@
                                 d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
                         </svg>
                         {{ web_node_mgmt_title }}
+                        {% if user_is_admin %}
+                        <button type="button" onclick="openAddNodeModal()" title="{{ web_add_node_section }}"
+                            aria-label="{{ web_add_node_section }}"
+                            class="flex items-center justify-center w-8 h-8 rounded-full text-purple-600 dark:text-purple-400 bg-purple-100/50 dark:bg-purple-500/20 hover:bg-purple-100 dark:hover:bg-purple-500/30 transition">
+                            <svg aria-hidden="true" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-width="2" d="M6 12h12M12 6v12" />
+                            </svg>
+                        </button>
+                        {% endif %}
                     </h3>
                     <div class="flex gap-2">
 
@@ -427,39 +436,39 @@
                             class="w-full pl-10 pr-4 py-2 bg-gray-50 dark:bg-black/20 border border-gray-200 dark:border-white/10 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition-all duration-300 placeholder-gray-400 text-gray-900 dark:text-white"
                             placeholder="{{ web_search_placeholder }}">
                     </div>
-                    <div class="relative w-full sm:w-auto" id="nodeSortDropdownWrapper" data-txt-custom="{{ web_filter_sort_custom }}" data-txt-ping="{{ web_filter_sort_ping }}" data-txt-name="{{ web_filter_sort_name }}">
+                    <div class="relative w-full sm:w-auto" id="nodeSortDropdownWrapper" data-txt-custom="{{ web_nodes_monitor_filter_sort_custom }}" data-txt-ping="{{ web_nodes_monitor_filter_sort_ping }}" data-txt-name="{{ web_nodes_monitor_filter_sort_name }}">
                         <button id="nodeSortBtn" onclick="document.getElementById('nodeSortMenu').classList.toggle('hidden')" class="w-full sm:w-auto px-4 py-2 bg-gray-50 dark:bg-black/20 border border-gray-200 dark:border-white/10 rounded-xl text-sm font-medium text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500/50 transition-all duration-300 flex items-center justify-between gap-3 whitespace-nowrap">
                             <svg class="h-4 w-4 text-gray-500 dark:text-gray-400 shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4h13M3 8h9m-9 4h6m4 0l4-4m0 0l4 4m-4-4v12" />
                             </svg>
-                            <span id="nodeSortSelectedText" class="truncate">{{ web_filter_sort_custom }}</span>
+                            <span id="nodeSortSelectedText" class="truncate">{{ web_nodes_monitor_filter_sort_custom }}</span>
                             <svg class="h-4 w-4 text-gray-400 shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
                             </svg>
                         </button>
                         <div id="nodeSortMenu" class="hidden absolute right-0 mt-2 w-full sm:w-48 bg-white dark:bg-gray-800 border border-gray-100 dark:border-white/10 rounded-xl shadow-xl z-50 overflow-hidden">
-                            <button onclick="selectNodeSort('custom', '{{ web_filter_sort_custom }}')" class="w-full text-left px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5 flex items-center gap-3 transition-colors">
+                            <button onclick="selectNodeSort('custom', this.textContent.trim())" class="w-full text-left px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5 flex items-center gap-3 transition-colors">
                                 <svg class="h-4 w-4 text-gray-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 11.5V14m0-2.5v-6a1.5 1.5 0 113 0m-3 6a1.5 1.5 0 00-3 0v2a7.5 7.5 0 0015 0v-5a1.5 1.5 0 00-3 0m-6-3V11m0-5.5v-1a1.5 1.5 0 013 0v1m0 0V11m0-5.5a1.5 1.5 0 013 0v3m0 0V11" />
                                 </svg>
-                                {{ web_filter_sort_custom }}
+                                {{ web_nodes_monitor_filter_sort_custom }}
                             </button>
-                            <button onclick="selectNodeSort('ping', '{{ web_filter_sort_ping }}')" class="w-full text-left px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5 flex items-center gap-3 transition-colors border-t border-gray-50 dark:border-white/5">
+                            <button onclick="selectNodeSort('ping', this.textContent.trim())" class="w-full text-left px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5 flex items-center gap-3 transition-colors border-t border-gray-50 dark:border-white/5">
                                 <svg class="h-4 w-4 text-gray-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
                                 </svg>
-                                {{ web_filter_sort_ping }}
+                                {{ web_nodes_monitor_filter_sort_ping }}
                             </button>
-                            <button onclick="selectNodeSort('name', '{{ web_filter_sort_name }}')" class="w-full text-left px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5 flex items-center gap-3 transition-colors border-t border-gray-50 dark:border-white/5">
+                            <button onclick="selectNodeSort('name', this.textContent.trim())" class="w-full text-left px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5 flex items-center gap-3 transition-colors border-t border-gray-50 dark:border-white/5">
                                 <svg class="h-4 w-4 text-gray-400" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4h13M3 8h9m-9 4h6m4 0l4-4m0 0l4 4m-4-4v12" />
                                 </svg>
-                                {{ web_filter_sort_name }}
+                                {{ web_nodes_monitor_filter_sort_name }}
                             </button>
                         </div>
                     </div>
                 </div>
-                <div class="space-y-3 pr-2 pb-3 max-h-[400px] overflow-y-auto custom-scrollbar" id="nodesList">
+                <div class="space-y-3 custom-scrollbar" id="nodesList">
                     <div class="text-center py-8 text-gray-400 dark:text-gray-500 text-sm">
                         <svg class="animate-spin h-5 w-5 mx-auto mb-2 opacity-50" xmlns="http://www.w3.org/2000/svg"
                             fill="none" viewBox="0 0 24 24">

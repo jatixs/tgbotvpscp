@@ -575,7 +575,7 @@ function chartDataMatchesSnapshot(chart, labels, datasets) {
     return true;
 }
 
-function updateChartWithLiveData(chart, applyData, canvasOrId, animate = true) {
+function updateChartWithLiveData(chart, applyData, canvasOrId, animate = true, animationMode) {
     if (!chart || typeof applyData !== 'function') return false;
 
     chart.__liveZoomState = chart.__liveZoomState || {};
@@ -593,7 +593,7 @@ function updateChartWithLiveData(chart, applyData, canvasOrId, animate = true) {
     alignChartToLiveWindow(chart);
     const changed = !chartDataMatchesSnapshot(chart, previousLabels, previousDatasets);
     const shouldAnimate = animate && !document.documentElement.classList.contains('perf-mode');
-    if (changed) chart.update(shouldAnimate ? undefined : 'none');
+    if (changed) chart.update(shouldAnimate ? animationMode : 'none');
     refreshChartZoomState(chart, canvasOrId);
     window.syncActiveExpandedChart?.(chart);
     return changed;
@@ -904,6 +904,7 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 const HAPTIC_PRESS_MS = 18;
+const HAPTIC_DOCK_MS = 12;
 const HAPTIC_RANGE_MS = 10;
 const HAPTIC_RANGE_EDGE_MS = 16;
 const HAPTIC_RANGE_INTERVAL_MS = 45;
@@ -916,6 +917,7 @@ function initHapticsFeedback() {
     let lastPointerWasTouch = false;
     let lastRangeControl = null;
     const rangeState = new WeakMap();
+    const dockReleases = new WeakMap();
     const options = { capture: true, passive: true };
 
     function resolve(target) {
@@ -935,10 +937,20 @@ function initHapticsFeedback() {
         return control.matches('input') ? control.checked : control.getAttribute('aria-checked');
     }
 
-    function clear() {
+    function clear(completed = false) {
         if (!active) return;
+        const { visual, dockPressStart } = active;
         active.control.classList.remove('is-control-pressed');
-        active.visual.classList.remove('is-haptic-pressed');
+        // Let even a quick tap register visually without delaying the action.
+        const remaining = completed && dockPressStart != null ? 80 - (performance.now() - dockPressStart) : 0;
+        if (remaining > 0) {
+            dockReleases.set(visual, setTimeout(() => {
+                visual.classList.remove('is-haptic-pressed');
+                dockReleases.delete(visual);
+            }, remaining));
+        } else {
+            visual.classList.remove('is-haptic-pressed');
+        }
         active.visual.removeEventListener('pointerleave', active.leave);
         active = null;
     }
@@ -957,11 +969,17 @@ function initHapticsFeedback() {
         if (!e.isPrimary) return;
         lastPointerWasTouch = e.pointerType === 'touch';
         clear();
-        if (e.pointerType !== 'touch' || e.button !== 0) return;
+        if (e.button !== 0) return;
+        const dock = e.target.closest('.app-mobile-dock .dock-item');
+        if (!dock && e.pointerType !== 'touch') return;
         const item = resolve(e.target);
         if (!item) return;
         active = { ...item, id: e.pointerId, bounds: item.visual.getBoundingClientRect(),
             before: state(item.control), value: item.control.valueAsNumber, time: -Infinity, leave: handlePointerLeave };
+        if (dock) {
+            clearTimeout(dockReleases.get(dock));
+            active.dockPressStart = performance.now();
+        }
         if (item.kind === 'range') {
             lastRangeControl = item.control;
             rangeState.set(item.control, { value: item.control.valueAsNumber, time: -Infinity, pendingHaptic: false });
@@ -992,6 +1010,12 @@ function initHapticsFeedback() {
         }
         if (active?.id !== e.pointerId) return;
         if (active.kind !== 'range' && inside(e)) {
+            if (active.dockPressStart != null) {
+                // SPA links consume the click before the generic haptic handler.
+                clear(true);
+                if (e.isTrusted && e.pointerType === 'touch') playHaptic(HAPTIC_DOCK_MS);
+                return;
+            }
             pending = active;
             const pressEntry = active;
             setTimeout(() => { if (Object.is(pending, pressEntry)) pending = null; }, 700);
@@ -1895,13 +1919,15 @@ window.toggleHint = toggleHint;
 window.closeHintModal = closeHintModal;
 
 function initAddNodeLogic() {
-    const i = document.getElementById('newNodeNameDash');
-    if (i) {
-        i.addEventListener('input', validateNodeInput);
-        i.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' && !document.getElementById('btnAddNodeDash').disabled) addNodeDash();
-        });
-    }
+    // Both pages replace the dialog during SPA navigation.
+    document.addEventListener('input', e => {
+        if (e.target.id === 'newNodeNameDash') validateNodeInput();
+    });
+    document.addEventListener('keydown', e => {
+        if (e.target.id !== 'newNodeNameDash' || e.key !== 'Enter' || e.isComposing) return;
+        e.preventDefault();
+        if (!e.repeat) document.getElementById('btnAddNodeDash')?.click();
+    });
 }
 
 function openAddNodeModal() {
@@ -1930,7 +1956,7 @@ function validateNodeInput() {
     const b = document.getElementById('btnAddNodeDash');
     if (!i || !b) return;
 
-    if (i.value.trim().length >= 2) {
+    if (i.value.trim().length >= 2 && !i.readOnly) {
         b.disabled = false;
         b.classList.remove('bg-gray-200', 'dark:bg-gray-700', 'text-gray-400', 'dark:text-gray-500', 'cursor-not-allowed');
         b.classList.add('bg-purple-600', 'text-white', 'hover:bg-purple-700', 'shadow-lg');
@@ -1946,10 +1972,13 @@ window.closeAddNodeModal = closeAddNodeModal;
 window.validateNodeInput = validateNodeInput;
 async function addNodeDash() {
     const i = document.getElementById('newNodeNameDash');
-    const n = i.value.trim();
-    if (!n) return;
-
     const btn = document.getElementById('btnAddNodeDash');
+    const result = document.getElementById('nodeResultDash');
+    const token = document.getElementById('newNodeTokenDash');
+    const command = document.getElementById('newNodeCmdDash');
+    const n = i?.value.trim();
+    if (!n || n.length < 2 || !btn || btn.disabled || !result || !token || !command) return;
+    i.readOnly = true;
     const originalNodes = btn ? Array.from(btn.cloneNode(true).childNodes) : [];
 
     if (btn) {
@@ -1969,21 +1998,19 @@ async function addNodeDash() {
             })
         });
         const d = await r.json();
+        if (!result.isConnected) return;
         if (r.ok) {
-            document.getElementById('nodeResultDash').classList.remove('hidden');
             const tokenVal = (typeof window.decryptData === 'function') ? window.decryptData(d.token) : d.token;
             const cmdVal = (typeof window.decryptData === 'function') ? window.decryptData(d.command) : d.command;
-            document.getElementById('newNodeTokenDash').innerText = tokenVal;
-            document.getElementById('newNodeCmdDash').innerText = cmdVal;
-            if (typeof window.NODES_DATA !== 'undefined') window.NODES_DATA.push({
-                token: d.token,
-                name: n,
-                ip: 'Unknown'
-            });
-            if (typeof window.renderNodes === 'function') window.renderNodes();
-            if (typeof window.fetchNodesList === 'function') window.fetchNodesList();
+            token.textContent = tokenVal;
+            command.textContent = cmdVal;
+            result.classList.remove('hidden');
             i.value = '';
-            validateNodeInput();
+            // The dashboard receives its list via SSE. Only settings owns the table.
+            if (document.getElementById('nodesTableBody') && Array.isArray(window.NODES_DATA) && d.id != null) {
+                window.NODES_DATA.push({ id: d.id, name: n, ip: 'Unknown' });
+                window.renderNodes?.();
+            }
         } else {
             const errTxt = (typeof window.I18N !== 'undefined' && window.I18N.web_error_short) ? window.I18N.web_error_short : 'Error';
             window.showModalAlert(d.error, errTxt);
@@ -1992,11 +2019,10 @@ async function addNodeDash() {
         const errTxt = (typeof window.I18N !== 'undefined' && window.I18N.web_error_short) ? window.I18N.web_error_short : 'Error';
         window.showModalAlert(e, errTxt);
     } finally {
-        if (btn) {
-            btn.replaceChildren(...originalNodes.map(node => node.cloneNode(true)));
-            btn.style.width = '';
-            validateNodeInput();
-        }
+        i.readOnly = false;
+        btn.replaceChildren(...originalNodes);
+        btn.style.width = '';
+        validateNodeInput();
     }
 }
 
@@ -2815,33 +2841,14 @@ function closeNotifications() {
 }
 
 let mobileSettingsCloseTimer = null;
-let moreSheetSettleTimer = null;
-
-function setMoreSheetBlur(card, progress) {
-    if (!card
-        || document.documentElement.classList.contains('perf-mode')
-        || (window.matchMedia && window.matchMedia('(prefers-reduced-transparency: reduce)').matches)) {
-        return;
-    }
-    const clamped = Math.min(1, Math.max(0, Number(progress) || 0));
-    const blurPx = (14 * (1 - clamped)).toFixed(2);
-    const satPct = Math.round(100 + 35 * (1 - clamped));
-    const filterVal = `blur(${blurPx}px) saturate(${satPct}%)`;
-    card.style.backdropFilter = filterVal;
-    card.style.webkitBackdropFilter = filterVal;
-}
 
 function resetMoreSheetCard(dropdown) {
-    clearTimeout(moreSheetSettleTimer);
-    moreSheetSettleTimer = null;
     const card = dropdown?.querySelector('.more-sheet-card');
     if (card) {
-        card.classList.remove('is-dragging', 'is-settling');
+        card.classList.remove('is-dragging', 'is-dismissing');
         card.style.transform = '';
         card.style.opacity = '';
-        card.style.transition = '';
-        card.style.backdropFilter = '';
-        card.style.webkitBackdropFilter = '';
+        card.style.removeProperty('--sheet-exit-y');
     }
 }
 
@@ -2884,19 +2891,7 @@ function closeMobileSettings(immediate = false) {
         || document.documentElement.classList.contains('perf-mode')
         || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
-    if (!noAnim) {
-        const card = dropdown.querySelector('.more-sheet-card');
-        if (card && !card.style.backdropFilter) {
-            card.classList.add('is-settling');
-            setMoreSheetBlur(card, 0);
-            void card.offsetWidth;
-        }
-        dropdown.classList.remove('is-open');
-        if (card) setMoreSheetBlur(card, 1);
-    } else {
-        dropdown.classList.remove('is-open');
-    }
-
+    dropdown.classList.remove('is-open');
     if (noAnim) {
         dropdown.classList.add('hidden');
         resetMoreSheetCard(dropdown);
@@ -2989,20 +2984,16 @@ function initMoreSheetSwipe() {
             return;
         }
 
-        clearTimeout(moreSheetSettleTimer);
-        moreSheetSettleTimer = null;
-        card.classList.remove('is-settling');
-
         dragState = {
             pointerId: e.pointerId,
             dropdown,
             card,
             startY: e.clientY,
             startTime: Date.now(),
+            fadeDistance: Math.max(160, card.offsetHeight * 0.65),
             startedOnHandle: Boolean(handleZone),
             dy: 0
         };
-        card.style.transition = '';
         if (handleZone && typeof handleZone.setPointerCapture === 'function') {
             try { handleZone.setPointerCapture(e.pointerId); } catch (_) {}
         }
@@ -3021,16 +3012,11 @@ function initMoreSheetSwipe() {
             e.preventDefault();
         }
 
-        if (dy >= 0) {
-            dragState.card.style.transform = `translate3d(0, ${dy}px, 0)`;
-            dragState.card.style.opacity = String(Math.max(0.35, 1 - dy / 320));
-            setMoreSheetBlur(dragState.card, dy / 260);
-        } else {
-            const rubberY = Math.max(-18, dy * 0.18);
-            dragState.card.style.transform = `translate3d(0, ${rubberY}px, 0)`;
-            dragState.card.style.opacity = '1';
-            setMoreSheetBlur(dragState.card, 0);
-        }
+        const offset = dy >= 0 ? dy : Math.max(-18, dy * 0.18);
+        const progress = Math.min(1, Math.max(0, dy / dragState.fadeDistance));
+        dragState.card.style.transform = `translate3d(0, ${offset}px, 0)`;
+        // Fade the complete glass surface, including its backdrop, as one layer.
+        dragState.card.style.opacity = String(1 - progress * progress * (3 - 2 * progress));
     }, { passive: false });
 
     function finishDrag(e) {
@@ -3039,45 +3025,25 @@ function initMoreSheetSwipe() {
         dragState = null;
 
         const { dropdown, card, dy, startTime, startedOnHandle } = state;
+        if (!dropdown.classList.contains('is-open')) return;
         const dt = Math.max(1, Date.now() - startTime);
         const velocity = dy / dt;
 
+        // Commit the last pointer position before transitioning to the end state.
+        if (card.classList.contains('is-dragging')) void card.offsetWidth;
         card.classList.remove('is-dragging');
+        card.style.transform = '';
+        card.style.opacity = '';
+        if (e.type === 'pointercancel') return;
 
         const isHandleTap = startedOnHandle && Math.abs(dy) < 8 && dt < 280;
         const shouldDismiss = dy >= 60 || (velocity >= 0.4 && dy >= 20);
 
-        if (isHandleTap) {
-            card.style.transform = '';
-            card.style.opacity = '';
-            card.style.backdropFilter = '';
-            card.style.webkitBackdropFilter = '';
-            closeMobileSettings(false);
-        } else if (shouldDismiss) {
-            card.classList.add('is-settling');
-            card.style.transition = 'transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease, backdrop-filter 200ms ease, -webkit-backdrop-filter 200ms ease';
-            card.style.transform = 'translate3d(0, 115%, 0)';
-            card.style.opacity = '0';
-            setMoreSheetBlur(card, 1);
-            clearTimeout(moreSheetSettleTimer);
-            moreSheetSettleTimer = setTimeout(() => {
-                moreSheetSettleTimer = null;
-                closeMobileSettings(true);
-            }, 200);
-        } else {
-            card.classList.add('is-settling');
-            card.style.transition = 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease, backdrop-filter 240ms ease, -webkit-backdrop-filter 240ms ease';
-            card.style.transform = 'translate3d(0, 0, 0)';
-            card.style.opacity = '1';
-            setMoreSheetBlur(card, 0);
-            clearTimeout(moreSheetSettleTimer);
-            moreSheetSettleTimer = setTimeout(() => {
-                moreSheetSettleTimer = null;
-                if (!dragState) {
-                    resetMoreSheetCard(dropdown);
-                }
-            }, 240);
+        if (shouldDismiss) {
+            card.classList.add('is-dismissing');
+            card.style.setProperty('--sheet-exit-y', `${dy + 96}px`);
         }
+        if (isHandleTap || shouldDismiss) closeMobileSettings(false);
     }
 
     document.addEventListener('pointerup', finishDrag);
@@ -4071,7 +4037,8 @@ window.toggleHaptics = toggleHaptics;
 
         const blur = document.createElementNS(NS, 'feGaussianBlur');
         blur.setAttribute('in', 'SourceGraphic');
-        blur.setAttribute('stdDeviation', id === 'liquid-glass-dock' ? '3' : '6');
+        const blurRadius = { 'liquid-glass-dock': 3, 'liquid-glass-sheet': 14 };
+        blur.setAttribute('stdDeviation', String(blurRadius[id] ?? 6));
         blur.setAttribute('result', 'blurred_source');
 
         const dispImg = document.createElementNS(NS, 'feImage');

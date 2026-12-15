@@ -503,13 +503,14 @@
                 isLive: span <= LIVE_MAX_SECONDS,
                 minIndex: 0,
                 maxIndex: -1,
-                labels: [], cpu: [], ram: [], disk: [], rx: [], tx: [], ping: []
+                timestamps: [], labels: [], cpu: [], ram: [], disk: [], rx: [], tx: [], ping: []
             };
             const cutoff = ctl.serverNow - span;
             if (opts.network && span >= 3 * 86400) {
                 const buckets = new Map(pts.map(point => [Math.floor(point.t / 300), point]));
                 for (let timestamp = cutoff; timestamp <= ctl.serverNow; timestamp += 300) {
                     const point = buckets.get(Math.floor(timestamp / 300));
+                    series.timestamps.push(timestamp);
                     series.labels.push(formatLabel(timestamp, span));
                     series.rx.push(point?.rx != null ? point.rx * 8 / 1024 : null);
                     series.tx.push(point?.tx != null ? point.tx * 8 / 1024 : null);
@@ -525,6 +526,7 @@
             for (let i = 0; i < pts.length; i++) {
                 const p = pts.at(i);
                 if (i > 0 && p.t - pts.at(i - 1).t > gap) {
+                    series.timestamps.push(null);
                     series.labels.push('');
                     series.cpu.push(null);
                     series.ram.push(null);
@@ -537,6 +539,7 @@
                     series.minIndex = series.labels.length;
                     viewportStarted = true;
                 }
+                series.timestamps.push(p.t);
                 series.labels.push(formatLabel(p.t, span));
                 series.cpu.push(p.c);
                 series.ram.push(p.r);
@@ -565,10 +568,17 @@
         }
 
         function mergePoints(payload, incoming, incremental) {
+            const previousStep = ctl.step;
             ctl.step = payload.step || 0;
             ctl.span = payload.span || ctl.range.seconds;
             ctl.serverNow = payload.now || Math.floor(Date.now() / 1000);
-            if (incremental && incoming.length) {
+            // A rolling snapshot replaces the visible window. Keep its outgoing
+            // samples offscreen so the line and fill can slide past the left edge.
+            const rolling = opts.key === 'agentChart' && ctl.span <= LIVE_MAX_SECONDS
+                && !incremental && previousStep === ctl.step && incoming.length
+                && incoming[0].t <= ctl.serverNow - ctl.span
+                && ctl.points.some(p => p.t === incoming[0].t);
+            if ((incremental || rolling) && incoming.length) {
                 const since = incoming[0].t;
                 ctl.points = ctl.points.filter(p => p.t < since).concat(incoming);
             } else if (!incremental) {

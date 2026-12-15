@@ -553,7 +553,7 @@ async def handle_node_add(request: web.Request) -> web.StreamResponse:
         if not name:
             return encrypted_json_response({"error": "Name required"}, status=400)
 
-        token = await nodes_db.create_node(name)
+        token, node_id = await nodes_db.create_node_with_id(name)
         lang = get_user_lang(int(user["id"]))
         script = "deploy_en.sh" if lang == "en" else "deploy.sh"
         command = (
@@ -564,6 +564,7 @@ async def handle_node_add(request: web.Request) -> web.StreamResponse:
         return encrypted_json_response(
             {
                 "status": "ok",
+                "id": node_id,
                 "token": encrypt_for_web(token),
                 "command": encrypt_for_web(command),
             }

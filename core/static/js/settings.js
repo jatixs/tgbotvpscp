@@ -88,16 +88,6 @@ window.initSettings = function () {
 
     // initInputScrollLogic(); 
 
-    const input = document.getElementById('newNodeNameDash');
-    if (input) {
-        input.addEventListener('input', window.validateNodeInput);
-        input.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' && !document.getElementById('btnAddNodeDash').disabled) {
-                window.addNodeDash();
-            }
-        });
-    }
-
     const btnCheckUpdate = document.getElementById('btn-check-update');
     let btnDoUpdate = document.getElementById('btn-do-update');
     const updateStatusArea = document.getElementById('update-status-area');
@@ -1276,7 +1266,7 @@ function createNodeRow(n) {
 function renderNodes() {
     const tbody = document.getElementById('nodesTableBody');
     const section = document.getElementById('nodesSection');
-    if (window.NODES_DATA === null) return;
+    if (!section || !tbody || !Array.isArray(window.NODES_DATA)) return;
     section.classList.remove('hidden');
 
     if (window.NODES_DATA.length > 0) {
