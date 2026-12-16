@@ -16,6 +16,7 @@
     const modalIdMap = {
         dashboard: 'dashboardPageModals',
         nodes: 'nodesPageModals',
+        operations: 'operationsPageModals',
         settings: 'settingsPageModals'
     };
     const allModalIds = Object.values(modalIdMap);

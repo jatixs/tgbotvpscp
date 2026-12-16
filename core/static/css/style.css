@@ -1364,6 +1364,13 @@ html.dark .telegram-only-overlay-badge {
 /* --- Performance and accessibility modes --- */
 
 /* Light version (Perf-mode) */
+html.switching-perf,
+html.switching-perf *,
+html.switching-perf *::before,
+html.switching-perf *::after {
+    transition: none !important;
+}
+
 html.perf-mode,
 html.perf-mode *,
 html.perf-mode *::before,
@@ -2357,7 +2364,8 @@ html.amoled #node-modal-loader {
 .chart-card {
     display: flex;
     flex-direction: column;
-    min-height: 0;
+    /* Leave room for the legend and the rotated time labels. */
+    min-height: 260px;
 }
 
 .chart-card-head {
@@ -2878,59 +2886,19 @@ html.amoled .chart-expand-close-btn:hover {
 
 /* ---------- Chart Reset Zoom Button ---------- */
 .chart-reset-zoom-btn {
-    position: absolute;
-    top: 2px;
-    left: 8px;
-    z-index: 20;
-    align-items: center;
+    --legend-color: var(--accent-indigo);
     justify-content: center;
-    gap: 0.25rem;
-    padding: 2px 7px;
-    font-size: 10px;
-    font-weight: 700;
-    line-height: 1.2;
-    border-radius: 0.375rem;
-    background: rgba(255, 255, 255, 0.92);
-    border: 1px solid rgba(59, 130, 246, 0.35);
-    color: #2563eb;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    cursor: pointer;
-    transition: all 0.15s ease;
+    flex-shrink: 0;
 }
-
-.chart-reset-zoom-btn:not(.hidden) {
-    display: inline-flex;
+.chart-reset-zoom-btn.hidden { display: none; }
+.reset-zoom-icon { width: 1.1em; height: 1.1em; }
+@media (prefers-reduced-motion: no-preference) {
+    .reset-zoom-icon { transition: transform 260ms ease; }
+    .chart-reset-zoom-btn:hover .reset-zoom-icon { transform: rotate(-45deg); }
 }
-
-.chart-reset-zoom-btn:hover {
-    background: rgba(239, 246, 255, 0.98);
-    border-color: rgba(59, 130, 246, 0.65);
-    color: #1d4ed8;
-    transform: scale(1.02);
-}
-
-.chart-reset-zoom-btn:active {
-    transform: scale(0.96);
-}
-
-.dark .chart-reset-zoom-btn {
-    background: rgba(17, 24, 39, 0.88);
-    border-color: rgba(96, 165, 250, 0.35);
-    color: #93c5fd;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
-}
-
-.dark .chart-reset-zoom-btn:hover {
-    background: rgba(30, 58, 138, 0.45);
-    border-color: rgba(96, 165, 250, 0.7);
-    color: #bfdbfe;
-}
-
-html.amoled .chart-reset-zoom-btn {
-    background: rgba(0, 0, 0, 0.9);
-    border-color: rgba(96, 165, 250, 0.35);
+@container chart-legend (max-width: 330px) {
+    .chart-legend .chart-reset-zoom-btn { padding-inline: 6px; }
+    .chart-reset-zoom-btn span { display: none; }
 }
 
 @media (max-width: 639px) {
@@ -4984,7 +4952,7 @@ nav[data-active-page="dashboard"] #headerBillingContainer {
     }
 
     /* Keep the refracted edge on the moving surface throughout the gesture. */
-    html.liquid-glass-ready:not(.perf-mode) .more-sheet-card {
+    html.liquid-glass-ready:not(.perf-mode) .more-sheet-card.is-settled {
         backdrop-filter: url(#liquid-glass-sheet);
     }
 
@@ -6225,6 +6193,21 @@ html.dark #stat_disk:not(.text-orange-500):not(.text-red-600) {
 }
 
 /* --- Network Activity & Total Traffic Blocks --- */
+@media (min-width: 640px) {
+    /* The title takes spare room on a shared row. On a new row the
+       controls have that space to themselves and center automatically. */
+    h3:has(+ #networkBadgesContainer) {
+        flex-grow: 1;
+    }
+
+    #networkBadgesContainer {
+        margin-inline: auto;
+        max-width: 100%;
+        flex-wrap: wrap;
+        justify-content: center;
+    }
+}
+
 #networkBadgesContainer .network-badge,
 #networkBadgesContainer .chart-range-btn {
     background: var(--surface-card-inner) !important;
@@ -6917,7 +6900,8 @@ body.auth-shell #appToastContainer {
     border-color: rgba(15, 23, 42, 0.12) !important;
 }
 
-html.perf-mode #appToastContainer .app-toast {
+html.perf-mode #appToastContainer .app-toast,
+#appToastContainer .app-toast[data-toast-key="perf-mode"] {
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
     background: var(--surface-card-solid) !important;
@@ -6968,6 +6952,7 @@ body.terminal-shell {
 
 /* --- Interactive Glass Pill Chart Legend --- */
 .chart-legend {
+    container: chart-legend / inline-size;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -7080,7 +7065,8 @@ body.terminal-shell {
 
 .chart-card .chart-legend {
     gap: 6px;
-    margin: -2px 0 6px;
+    min-height: 24px;
+    margin: 4px 0 6px;
 }
 
 .chart-card .chart-legend-item {

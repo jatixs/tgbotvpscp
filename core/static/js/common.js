@@ -93,6 +93,7 @@ if (window.Chart) {
                 btn.addEventListener('click', () => toggleChartDatasetWithFade(chart, entry.index));
                 return btn;
             });
+            if (chart.$resetZoomBtn) buttons.push(chart.$resetZoomBtn);
             legendEl.replaceChildren(...buttons);
         }
 
@@ -100,43 +101,55 @@ if (window.Chart) {
             const idx = Number(btn.dataset.datasetIndex);
             if (!Number.isInteger(idx)) continue;
             const fade = chart.$legendDatasetFades?.get(idx);
-            const isVisible = fade ? fade.targetVisible : chart.isDatasetVisible(idx);
+            const isVisible = fade ? fade.targetVisible : chart.isDatasetVisible(idx) && !datasets[idx].$legendHidden;
             btn.classList.toggle('is-hidden', !isVisible);
             btn.setAttribute('aria-pressed', String(isVisible));
         }
     }
 
     function toggleChartDatasetWithFade(chart, datasetIndex) {
-        if (!chart || !Number.isInteger(datasetIndex) || chart.$legendDatasetFades?.has(datasetIndex)) return;
-
-        const wasVisible = chart.isDatasetVisible(datasetIndex);
+        if (!chart || !Number.isInteger(datasetIndex)) return;
+        const keepScale = chart.options.plugins.htmlLegend?.keepScale;
+        const dataset = chart.data.datasets[datasetIndex];
+        const previous = chart.$legendDatasetFades?.get(datasetIndex);
+        if (previous && !keepScale) return;
+        const wasVisible = previous?.targetVisible ?? (chart.isDatasetVisible(datasetIndex) && !dataset.$legendHidden);
         const targetVisible = !wasVisible;
-        if (document.documentElement.classList.contains('perf-mode')) {
-            chart.setDatasetVisibility(datasetIndex, targetVisible);
-            chart.update('none');
+        // Keep live series in the axis limits and stream animation even when
+        // hidden. A full update here would snap the remaining lines into place.
+        if (keepScale) dataset.$legendHidden = !targetVisible;
+        if (document.documentElement.classList.contains('perf-mode') || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+            chart.$legendDatasetFades?.delete(datasetIndex);
+            if (keepScale) chart.draw();
+            else {
+                chart.setDatasetVisibility(datasetIndex, targetVisible);
+                chart.update('none');
+            }
             syncHtmlLegend(chart);
             return;
         }
 
-        if (!wasVisible) chart.setDatasetVisibility(datasetIndex, true);
+        if (!keepScale && !wasVisible) chart.setDatasetVisibility(datasetIndex, true);
         chart.$legendDatasetFades = chart.$legendDatasetFades || new Map();
-        chart.$legendDatasetFades.set(datasetIndex, { opacity: wasVisible ? 1 : 0, targetVisible });
+        const initial = previous?.opacity ?? (wasVisible ? 1 : 0);
+        chart.$legendDatasetFades.set(datasetIndex, { opacity: initial, targetVisible });
         const fade = chart.$legendDatasetFades.get(datasetIndex);
         syncHtmlLegend(chart);
-        if (!wasVisible) chart.update('none');
+        if (!keepScale && !wasVisible) chart.update('none');
 
         const startedAt = performance.now();
-        const duration = 700;
+        const duration = Math.max(1, 700 * Math.abs(Number(targetVisible) - initial));
         function animateFade(now) {
+            if (chart.$legendDatasetFades.get(datasetIndex) !== fade) return;
             if (!chart.canvas) {
                 chart.$legendDatasetFades.delete(datasetIndex);
                 return;
             }
-            const progress = Math.min(1, (now - startedAt) / duration);
+            const progress = Math.max(0, Math.min(1, (now - startedAt) / duration));
             const eased = progress < 0.5
                 ? 4 * progress * progress * progress
                 : 1 - Math.pow(-2 * progress + 2, 3) / 2;
-            fade.opacity = wasVisible ? 1 - eased : eased;
+            fade.opacity = initial + (Number(targetVisible) - initial) * eased;
             chart.draw();
 
             if (progress < 1) {
@@ -145,6 +158,7 @@ if (window.Chart) {
             }
 
             chart.$legendDatasetFades.delete(datasetIndex);
+            if (keepScale) return;
             if (wasVisible) chart.setDatasetVisibility(datasetIndex, false);
             chart.update('none');
             syncHtmlLegend(chart);
@@ -177,6 +191,7 @@ if (window.Chart) {
         id: 'legend-dataset-fade',
         beforeDatasetDraw(chart, args) {
             const fade = chart.$legendDatasetFades?.get(args.index);
+            if (!fade && chart.data.datasets[args.index].$legendHidden) return false;
             if (!fade) return;
             chart.ctx.save();
             chart.ctx.globalAlpha *= fade.opacity;
@@ -466,10 +481,9 @@ function getChartHintText() {
     return 'Колесо — масштаб, выделение мышью — увеличить область, Shift + перетаскивание — панорама, двойной клик — сброс';
 }
 
-function refreshChartZoomState(chart, canvasOrId) {
+function refreshChartZoomState(chart) {
     if (!chart) return { isZoomed: false, freezeUpdates: false, atLiveEdge: true };
 
-    const canvas = typeof canvasOrId === 'string' ? document.getElementById(canvasOrId) : (canvasOrId || chart.canvas);
     chart.__liveZoomState = chart.__liveZoomState || {};
     const state = chart.__liveZoomState;
     const total = Array.isArray(chart.data?.labels) ? chart.data.labels.length : 0;
@@ -506,11 +520,8 @@ function refreshChartZoomState(chart, canvasOrId) {
     state.atLiveEdge = atLiveEdge;
     state.freezeUpdates = userZoomed && !atLiveEdge;
 
-    const wrapper = canvas?.parentElement;
-    const resetBtn = wrapper?.querySelector('.chart-reset-zoom-btn');
+    const resetBtn = chart.$resetZoomBtn;
     if (resetBtn) {
-        resetBtn.textContent = getChartResetLabel();
-        resetBtn.title = getChartResetLabel();
         resetBtn.classList.toggle('hidden', !userZoomed);
     }
 
@@ -575,8 +586,66 @@ function chartDataMatchesSnapshot(chart, labels, datasets) {
     return true;
 }
 
-function updateChartWithLiveData(chart, applyData, canvasOrId, animate = true, animationMode) {
+// Chart.js normally interpolates by array index. After a rolling snapshot,
+// start each point at the previous coordinates of the same measurement.
+window.liveSeriesPlugin = {
+    id: 'liveSeries',
+    beforeUpdate(chart, { mode }) {
+        if (mode === 'zoom') {
+            chart.stop();
+            chart.__zooming = true;
+        }
+    },
+    afterRender(chart) {
+        if (!chart.__zooming) return;
+        chart.__zooming = false;
+        const resume = chart.__resumeStream;
+        delete chart.__resumeStream;
+        if (resume) queueMicrotask(() => { if (chart.canvas) resume(); });
+    },
+    resize(chart) {
+        // A running stream animation still targets pixels in the old plot.
+        // Cancel it before Chart.js lays out the new axes and points.
+        chart.stop();
+    },
+    beforeDatasetsUpdate(chart, { mode }) {
+        const previous = chart.__streamPositions;
+        if (!previous || (mode !== 'stream' && mode !== 'zoom')) return;
+        chart.data.datasets.forEach((dataset, index) => {
+            const meta = chart.getDatasetMeta(index);
+            const positions = previous[index];
+            meta.data.forEach((point, i) => {
+                const time = chart.__chartTimeWindow.timestamps[i];
+                if (time == null || dataset.data[i] == null) return;
+                // Grow a new segment out of the last visible sample. Never
+                // bridge a missing measurement or a break in the time axis.
+                const old = positions.get(time) ?? positions.get(chart.__chartTimeWindow.timestamps[i - 1]);
+                // Chart.js skips points outside the viewport. Never animate a
+                // discarded left-hand point across the plot from the right.
+                point.x = old?.x ?? meta.xScale.getPixelForValue(i);
+                point.y = old?.y ?? meta.yScale.getPixelForValue(dataset.data[i]);
+            });
+        });
+    }
+};
+
+function captureSeriesPositions(chart, times) {
+    return chart.data.datasets.map((_, index) => {
+        const positions = new Map();
+        chart.getDatasetMeta(index).data.forEach(({ x, y, skip }, i) => {
+            if (!skip && times[i] != null) positions.set(times[i], { x, y });
+        });
+        return positions;
+    });
+}
+
+function updateChartWithLiveData(chart, applyData, canvasOrId, animate = true) {
     if (!chart || typeof applyData !== 'function') return false;
+    // Let zoom finish before a stream animation can retarget its points.
+    if (chart.__zooming) {
+        chart.__resumeStream = () => updateChartWithLiveData(chart, applyData, canvasOrId, animate);
+        return false;
+    }
 
     chart.__liveZoomState = chart.__liveZoomState || {};
     const state = chart.__liveZoomState;
@@ -589,13 +658,29 @@ function updateChartWithLiveData(chart, applyData, canvasOrId, animate = true, a
 
     const previousLabels = (chart.data.labels || []).slice();
     const previousDatasets = chart.data.datasets.map(dataset => (dataset.data || []).slice());
+    const times = chart.__chartTimeWindow?.timestamps;
     applyData();
     alignChartToLiveWindow(chart);
-    const changed = !chartDataMatchesSnapshot(chart, previousLabels, previousDatasets);
-    const shouldAnimate = animate && !document.documentElement.classList.contains('perf-mode');
-    if (changed) chart.update(shouldAnimate ? animationMode : 'none');
+    const next = chart.__chartTimeWindow?.timestamps;
+    const last = times?.at(-1);
+    const advance = next?.at(-1) - last;
+    const changed = advance > 0 || !chartDataMatchesSnapshot(chart, previousLabels, previousDatasets);
+    const motion = !document.documentElement.classList.contains('perf-mode')
+        && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const slide = motion && advance > 0 && next.includes(last);
+    if (slide) {
+        chart.__streamPositions = captureSeriesPositions(chart, times);
+        chart.options.transitions.stream.animation.duration = Math.min(1900, advance * 950);
+        try {
+            chart.update('stream');
+        } finally {
+            delete chart.__streamPositions;
+        }
+    } else if (changed) {
+        chart.update(motion && animate ? undefined : 'none');
+    }
     refreshChartZoomState(chart, canvasOrId);
-    window.syncActiveExpandedChart?.(chart);
+    if (changed) window.syncActiveExpandedChart?.(chart, animate);
     return changed;
 }
 window.updateChartWithLiveData = updateChartWithLiveData;
@@ -612,10 +697,11 @@ function buildInteractiveChartOptions(baseOptions = {}) {
         } : baseOptions.animation,
         transitions: {
             ...(baseOptions.transitions || {}),
+            stream: { animation: { duration: 950, easing: 'linear' } },
             zoom: {
                 ...(baseOptions.transitions?.zoom || {}),
                 animation: {
-                    duration: perfMode ? 0 : 360,
+                    duration: perfMode || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : 360,
                     easing: 'easeOutCubic',
                     ...(baseOptions.transitions?.zoom?.animation || {})
                 }
@@ -674,26 +760,22 @@ function attachChartInteractions(chart, canvasOrId) {
         const activeChart = canvas.id ? window.__chartRegistry[canvas.id] : chart;
         if (!activeChart) return;
 
-        if (typeof activeChart.resetZoom === 'function') {
-            activeChart.resetZoom(document.documentElement.classList.contains('perf-mode') ? 'none' : 'default');
+        const state = activeChart.__liveZoomState || {};
+        const times = activeChart.__chartTimeWindow?.timestamps;
+        const motion = !document.documentElement.classList.contains('perf-mode')
+            && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        activeChart.stop();
+        try {
+            if (times && motion) activeChart.__streamPositions = captureSeriesPositions(activeChart, times);
+            if (state.freezeUpdates) state.pendingUpdate?.();
+            activeChart.__liveZoomState = {};
+            // The original zoom bounds refer to the first snapshot. Resolve
+            // the current window before Chart.js parses its scales instead.
+            alignChartToLiveWindow(activeChart);
+            activeChart.update(motion ? 'zoom' : 'none');
+        } finally {
+            delete activeChart.__streamPositions;
         }
-
-        activeChart.__liveZoomState = activeChart.__liveZoomState || {};
-        const state = activeChart.__liveZoomState;
-        state.freezeUpdates = false;
-        state.liveRangeSize = 0;
-        state.isZoomed = false;
-        if (activeChart.options?.scales?.x) {
-            delete activeChart.options.scales.x.min;
-            delete activeChart.options.scales.x.max;
-        }
-
-        if (typeof state.pendingUpdate === 'function') {
-            state.pendingUpdate();
-        }
-
-        window.alignChartToLiveWindow?.(activeChart);
-        activeChart.update(document.documentElement.classList.contains('perf-mode') ? 'none' : undefined);
         window.refreshChartZoomState?.(activeChart, canvas);
     };
 
@@ -714,26 +796,23 @@ function attachChartInteractions(chart, canvasOrId) {
         canvas.dataset.zoomResetBound = 'true';
     }
 
-    const wrapper = canvas.parentElement;
-    if (wrapper) {
-        if (!wrapper.classList.contains('relative')) {
-            wrapper.classList.add('relative');
-        }
-
-        let resetBtn = wrapper.querySelector('.chart-reset-zoom-btn');
-        if (!resetBtn) {
-            resetBtn = document.createElement('button');
-            resetBtn.type = 'button';
-            resetBtn.className = 'chart-reset-zoom-btn hidden';
-            resetBtn.textContent = getChartResetLabel();
-            resetBtn.title = getChartResetLabel();
-            resetBtn.addEventListener('click', (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                applyPendingAndReset();
-            });
-            wrapper.appendChild(resetBtn);
-        }
+    if (chart.$htmlLegendEl && !chart.$resetZoomBtn) {
+        const resetBtn = document.createElement('button');
+        resetBtn.type = 'button';
+        resetBtn.className = 'chart-legend-item chart-reset-zoom-btn hidden';
+        resetBtn.title = getChartResetLabel();
+        resetBtn.setAttribute('aria-label', resetBtn.title);
+        const icon = createStrokeIcon('M3 11a9 9 0 1 1 2.4 7M3 4v7h7', 'reset-zoom-icon');
+        icon.setAttribute('aria-hidden', 'true');
+        const label = document.createElement('span');
+        label.textContent = resetBtn.title;
+        resetBtn.append(icon, label);
+        resetBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            applyPendingAndReset();
+        });
+        chart.$resetZoomBtn = resetBtn;
+        chart.$htmlLegendEl.appendChild(resetBtn);
     }
 
     refreshChartZoomState(chart, canvas);
@@ -1687,7 +1766,7 @@ function appendNotificationNodes(parent, text, withFlags = false) {
     }
 }
 
-function createToastSvg(pathD, svgClass) {
+function createStrokeIcon(pathD, svgClass) {
     const svgNS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(svgNS, 'svg');
     svg.setAttribute('class', svgClass);
@@ -1703,14 +1782,20 @@ function createToastSvg(pathD, svgClass) {
     return svg;
 }
 
-function showToast(message, { screenshotSafe = false } = {}) {
+function showToast(message, { screenshotSafe = false, key } = {}) {
     const container = getToastContainer();
     const toast = document.createElement('div');
+    if (key) {
+        for (const previous of container.children) {
+            if (previous.dataset.toastKey === key) previous.remove();
+        }
+        toast.dataset.toastKey = key;
+    }
     toast.className = 'app-toast pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-2xl shadow-xl backdrop-blur-md border transition-all duration-500 ease-out transform translate-y-10 opacity-0 bg-white/90 dark:bg-gray-800/90 border-gray-200 dark:border-white/10 w-auto max-w-sm';
     if (screenshotSafe) toast.setAttribute('data-screenshot-safe', '');
     const iconWrap = document.createElement('div');
     iconWrap.className = 'p-1.5 rounded-full bg-blue-100 dark:bg-blue-500/20 text-blue-600 dark:text-blue-400 flex-shrink-0';
-    iconWrap.appendChild(createToastSvg('M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z', 'h-4 w-4'));
+    iconWrap.appendChild(createStrokeIcon('M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z', 'h-4 w-4'));
     const textWrap = document.createElement('div');
     textWrap.className = 'flex-1 min-w-0';
     const msgEl = document.createElement('p');
@@ -1720,7 +1805,7 @@ function showToast(message, { screenshotSafe = false } = {}) {
     const closeBtn = document.createElement('button');
     closeBtn.dataset.action = 'close-toast';
     closeBtn.className = 'text-gray-400 hover:text-gray-600 dark:hover:text-white transition p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 ml-1 flex-shrink-0';
-    closeBtn.appendChild(createToastSvg('M6 18L18 6M6 6l12 12', 'h-3.5 w-3.5'));
+    closeBtn.appendChild(createStrokeIcon('M6 18L18 6M6 6l12 12', 'h-3.5 w-3.5'));
     toast.replaceChildren(iconWrap, textWrap, closeBtn);
     container.appendChild(toast);
     requestAnimationFrame(() => {
@@ -2841,11 +2926,23 @@ function closeNotifications() {
 }
 
 let mobileSettingsCloseTimer = null;
+let sheetGlassTimer;
+
+// Keep native blur during motion. Build the refraction maps only at rest.
+function settleSheetGlass(card) {
+    clearTimeout(sheetGlassTimer);
+    if (!card || !window.refreshLiquidGlass || document.documentElement.classList.contains('perf-mode')) return;
+    sheetGlassTimer = setTimeout(() => {
+        if (!card.isConnected || !card.closest('.is-open') || card.classList.contains('is-dragging')) return;
+        card.classList.add('is-settled');
+        window.refreshLiquidGlass();
+    }, 260);
+}
 
 function resetMoreSheetCard(dropdown) {
     const card = dropdown?.querySelector('.more-sheet-card');
     if (card) {
-        card.classList.remove('is-dragging', 'is-dismissing');
+        card.classList.remove('is-dragging', 'is-dismissing', 'is-settled');
         card.style.transform = '';
         card.style.opacity = '';
         card.style.removeProperty('--sheet-exit-y');
@@ -2866,16 +2963,15 @@ function toggleMobileSettings(e) {
         if (typeof closeNotifications === 'function') closeNotifications();
         resetMoreSheetCard(dropdown);
         dropdown.classList.remove('hidden', 'is-open');
-        window.refreshLiquidGlass?.();
+        syncThemeGlider(true);
         void dropdown.offsetWidth;
         dropdown.classList.add('is-open');
-        requestAnimationFrame(() => {
-            syncThemeGlider(true);
-        });
+        settleSheetGlass(dropdown.querySelector('.more-sheet-card'));
     }
 }
 
 function closeMobileSettings(immediate = false) {
+    clearTimeout(sheetGlassTimer);
     const dropdown = document.getElementById('mobileSettingsDropdown');
     clearTimeout(mobileSettingsCloseTimer);
     mobileSettingsCloseTimer = null;
@@ -2891,6 +2987,7 @@ function closeMobileSettings(immediate = false) {
         || document.documentElement.classList.contains('perf-mode')
         || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
+    dropdown.querySelector('.more-sheet-card')?.classList.remove('is-settled');
     dropdown.classList.remove('is-open');
     if (noAnim) {
         dropdown.classList.add('hidden');
@@ -2902,7 +2999,7 @@ function closeMobileSettings(immediate = false) {
                 dropdown.classList.add('hidden');
                 resetMoreSheetCard(dropdown);
             }
-        }, 220);
+        }, 250);
     }
 }
 window.closeMobileSettings = closeMobileSettings;
@@ -3005,6 +3102,8 @@ function initMoreSheetSwipe() {
         dragState.dy = dy;
 
         if (!dragState.card.classList.contains('is-dragging') && Math.abs(dy) > 3) {
+            clearTimeout(sheetGlassTimer);
+            dragState.card.classList.remove('is-settled');
             dragState.card.classList.add('is-dragging');
         }
 
@@ -3034,6 +3133,7 @@ function initMoreSheetSwipe() {
         card.classList.remove('is-dragging');
         card.style.transform = '';
         card.style.opacity = '';
+        if (!card.classList.contains('is-settled')) settleSheetGlass(card);
         if (e.type === 'pointercancel') return;
 
         const isHandleTap = startedOnHandle && Math.abs(dy) < 8 && dt < 280;
@@ -3518,10 +3618,26 @@ document.addEventListener('keydown', (e) => {
 });
 
 // --- UI Modes Toggles (Perf Mode & A11y Mode) ---
+let perfRestoreFrame;
 function togglePerfMode() {
-    const isPerfMode = document.documentElement.classList.toggle('perf-mode');
+    const root = document.documentElement;
+    cancelAnimationFrame(perfRestoreFrame);
+    clearTimeout(sheetGlassTimer);
+    root.classList.add('switching-perf');
+    const isPerfMode = root.classList.toggle('perf-mode');
     localStorage.setItem('perf_mode', isPerfMode ? '1' : '0');
-    window.refreshLiquidGlass?.();
+    root.classList.remove('liquid-glass-ready');
+    document.querySelector('.more-sheet-card')?.classList.remove('is-settled');
+    // Let the browser discard old filter layers before restoring refraction.
+    perfRestoreFrame = requestAnimationFrame(() => {
+        perfRestoreFrame = requestAnimationFrame(() => {
+            root.classList.remove('switching-perf');
+            if (!isPerfMode) {
+                window.refreshLiquidGlass?.();
+                settleSheetGlass(document.querySelector('#mobileSettingsDropdown.is-open .more-sheet-card'));
+            }
+        });
+    });
     if (window.Chart?.defaults) {
         if (isPerfMode) {
             window.Chart.defaults.animation = false;
@@ -3530,7 +3646,9 @@ function togglePerfMode() {
         }
     }
     if (typeof showToast === 'function') {
-        showToast(isPerfMode ? (window.I18N?.web_perf_mode_on || 'Light mode enabled') : (window.I18N?.web_perf_mode_off || 'Light mode disabled'));
+        const message = isPerfMode ? (window.I18N?.web_perf_mode_on || 'Light mode enabled')
+            : (window.I18N?.web_perf_mode_off || 'Light mode disabled');
+        showToast(message, { key: 'perf-mode' });
     }
 }
 
@@ -4049,13 +4167,20 @@ window.toggleHaptics = toggleHaptics;
         dispImg.setAttribute('result', 'displacement_map');
 
         filter.append(blur, dispImg);
-        // Refract each color channel by a slightly different amount.
-        for (const [index, channel] of ['red', 'green', 'blue'].entries()) {
+        // A single displacement pass is enough for the strongly blurred sheet.
+        const sheet = id === 'liquid-glass-sheet';
+        const channels = sheet ? ['displaced'] : ['red', 'green', 'blue'];
+        for (const [index, channel] of channels.entries()) {
             const displacement = document.createElementNS(NS, 'feDisplacementMap');
             displacement.setAttribute('in', 'blurred_source');
             displacement.setAttribute('in2', 'displacement_map');
             displacement.setAttribute('xChannelSelector', 'R');
             displacement.setAttribute('yChannelSelector', 'G');
+            if (sheet) {
+                displacement.setAttribute('result', channel);
+                filter.appendChild(displacement);
+                continue;
+            }
 
             const isolate = document.createElementNS(NS, 'feColorMatrix');
             const matrix = Array(20).fill(0);
@@ -4066,7 +4191,7 @@ window.toggleHaptics = toggleHaptics;
             filter.append(displacement, isolate);
         }
 
-        for (const [input, channel, result] of [
+        for (const [input, channel, result] of sheet ? [] : [
             ['red', 'green', 'red_green'],
             ['red_green', 'blue', 'displaced']
         ]) {
@@ -4081,7 +4206,7 @@ window.toggleHaptics = toggleHaptics;
         const sat = document.createElementNS(NS, 'feColorMatrix');
         sat.setAttribute('in', 'displaced');
         sat.setAttribute('type', 'saturate');
-        sat.setAttribute('values', '1.5');
+        sat.setAttribute('values', sheet ? '1.25' : '1.5');
         sat.setAttribute('result', 'displaced_saturated');
 
         const specImg = document.createElementNS(NS, 'feImage');
@@ -4151,7 +4276,7 @@ window.toggleHaptics = toggleHaptics;
         const root = document.documentElement;
         const headerEl = document.querySelector('#appNav [data-liquid-glass="header"]');
         if (!headerEl
-            || root.classList.contains('perf-mode')
+            || root.classList.contains('perf-mode') || root.classList.contains('switching-perf')
             || (window.matchMedia && window.matchMedia('(prefers-reduced-transparency: reduce)').matches)) {
             root.classList.remove('liquid-glass-ready');
             return;
@@ -4161,6 +4286,7 @@ window.toggleHaptics = toggleHaptics;
 
         for (const element of document.querySelectorAll('#appNav [data-liquid-glass]')) {
             const surface = element.dataset.liquidGlass;
+            if (surface === 'sheet' && !element.classList.contains('is-settled')) continue;
             const width = element.offsetWidth;
             const height = element.offsetHeight;
             if (!width || !height) continue;

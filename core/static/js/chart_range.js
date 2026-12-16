@@ -560,7 +560,12 @@
             toggleEmptyState(!ctl.loading && !hasData);
             if (typeof opts.render === 'function') {
                 try {
-                    opts.render(buildSeries(), animate);
+                    const series = buildSeries();
+                    series.timeWindow = {
+                        min: series.minIndex, max: series.maxIndex,
+                        timestamps: series.isLive ? series.timestamps : null
+                    };
+                    opts.render(series, animate);
                 } catch (e) {
                     console.error('Chart range render error:', e);
                 }
@@ -574,12 +579,11 @@
             ctl.serverNow = payload.now || Math.floor(Date.now() / 1000);
             // A rolling snapshot replaces the visible window. Keep its outgoing
             // samples offscreen so the line and fill can slide past the left edge.
-            const rolling = opts.key === 'agentChart' && ctl.span <= LIVE_MAX_SECONDS
+            const rolling = ctl.span <= LIVE_MAX_SECONDS
                 && !incremental && previousStep === ctl.step && incoming.length
-                && incoming[0].t <= ctl.serverNow - ctl.span
                 && ctl.points.some(p => p.t === incoming[0].t);
             if ((incremental || rolling) && incoming.length) {
-                const since = incoming[0].t;
+                const since = rolling ? Math.min(incoming[0].t, ctl.serverNow - ctl.span) : incoming[0].t;
                 ctl.points = ctl.points.filter(p => p.t < since).concat(incoming);
             } else if (!incremental) {
                 ctl.points = incoming;
@@ -982,7 +986,7 @@
             ...baseOptions,
             responsive: true,
             maintainAspectRatio: false,
-            animation: false,
+            animation: baseOptions.animation === false ? false : { duration: 0 },
             scales: sanitizedScales,
             layout: {
                 ...(baseOptions.layout || {}),
@@ -1007,6 +1011,7 @@
 
         const expandedChart = new window.Chart(expandedCtx, {
             type: sourceChart.config.type || 'line',
+            plugins: [window.liveSeriesPlugin],
             data: {
                 labels: [...(sourceChart.data.labels || [])],
                 datasets
@@ -1074,25 +1079,17 @@
         window.__activeExpandedChart = null;
     }
 
-    function syncActiveExpandedChart(sourceChart) {
+    function syncActiveExpandedChart(sourceChart, animate) {
         if (!activeExpandedChart || !activeExpandedChart.expandedChart) return;
         if (activeExpandedChart.sourceChart !== sourceChart) return;
         const exp = activeExpandedChart.expandedChart;
-        exp.data.labels = [...(sourceChart.data.labels || [])];
-        sourceChart.data.datasets.forEach((ds, i) => {
-            const targetDs = exp.data.datasets.at(i);
-            if (targetDs) {
-                targetDs.data = [...(ds.data || [])];
-            }
-        });
-        if (sourceChart.__chartTimeWindow) {
-            exp.__chartTimeWindow = { ...sourceChart.__chartTimeWindow };
-        }
-        if (!exp.__liveZoomState?.isZoomed) {
-            window.alignChartToLiveWindow?.(exp);
-        }
-        exp.update('none');
-        window.refreshChartZoomState?.(exp);
+        window.updateChartWithLiveData(exp, () => {
+            exp.data.labels = sourceChart.data.labels.slice();
+            sourceChart.data.datasets.forEach((ds, i) => {
+                exp.data.datasets[i].data = ds.data.slice();
+            });
+            exp.__chartTimeWindow = sourceChart.__chartTimeWindow;
+        }, exp.canvas, animate);
     }
 
     window.syncActiveExpandedChart = syncActiveExpandedChart;
