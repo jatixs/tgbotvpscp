@@ -10,6 +10,19 @@
     <img src="https://img.shields.io/badge/status-stable-green?style=for-the-badge" alt="Status Stable"/>
 </p>
 
+## [1.29.0] - Unreleased
+
+### ✨ Changed
+* **WebUI Redesign** — the dashboard, node monitor, Operations, Settings, Terminal, and sign-in screen now share the Cyber Glow Glass design. Cards, buttons, and dialogs use consistent styling across light, dark, and AMOLED themes. Performance Mode uses simpler visual effects.
+* **Desktop Navigation** — keep the sidebar expanded, collapse it to icons with expansion on hover, or show icons only. The panel remembers the selected mode.
+* **Mobile Navigation and Liquid Glass** — the header, bottom bar, and More menu blur and refract the content behind them. On phones and tablets, keep the bottom bar fixed, hide it when scrolling down, or show icons only. Swipe down to dismiss the More menu. The Online badge in the header shows connection retry attempts.
+* **Panel Search** — the wider search field (`Ctrl+K`) supports RU/EN keyboard layout mistakes, transliteration, similar pronunciations, typos, and swapped adjacent letters.
+* **Dashboard and Node Management** — the layout editor supports resizing the rental period card and uses animated save and reset buttons. Nodes can be created directly from the dashboard’s node manager. On tablets, network filters and Ping and IP badges move to a centered row when they no longer fit beside the heading.
+* **Traffic and Resource Charts** — new samples enter from the right as older readings move smoothly to the left on the dashboard and in node details. The interactive legend lets you hide individual lines without rescaling the axes and reset the zoom. Expanded charts stay in sync with the original charts.
+* **WebUI Assets** — the panel serves libraries, Telegram widgets, and the flag font locally. During updates, `deploy.sh` and `deploy_en.sh` download and validate fresh files first, then fall back to verified local copies if needed.
+
+---
+
 ## [1.28.2] - 2026-12-07
 
 ### 🚀 Added

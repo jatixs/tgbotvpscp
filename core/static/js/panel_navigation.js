@@ -464,7 +464,7 @@
     }
 })();
 
-/* Global Command Palette ("Поиск по панели...") & Sidebar Edit Mode helper */
+/* Global Command Palette & Sidebar Edit Mode helper */
 (() => {
     let selectedIndex = 0;
     let filteredItems = [];
@@ -643,7 +643,7 @@
         return items;
     }
 
-    // Cyrillic а..я in Unicode order. searchTerms folds ё into е.
+    // Russian letters in Unicode order. searchTerms normalizes Cyrillic yo to ye.
     const latinLetters = [
         'a', 'b', 'v', 'g', 'd', 'e', 'zh', 'z', 'i', 'y', 'k', 'l', 'm', 'n', 'o', 'p',
         'r', 's', 't', 'u', 'f', 'kh', 'ts', 'ch', 'sh', 'shch', '', 'y', '', 'e', 'yu', 'ya',

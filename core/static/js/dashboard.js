@@ -1798,7 +1798,7 @@ function isRunningService(service) {
     return service.status === 'running' || service.status === 'active';
 }
 
-// Russian ЙЦУКЕН → US QWERTY, same physical keys. Lets "тпштч" match "nginx".
+// Map Russian keyboard input to the same physical keys on a US QWERTY keyboard.
 const RU_TO_EN_LAYOUT = {
     'й': 'q', 'ц': 'w', 'у': 'e', 'к': 'r', 'е': 't', 'н': 'y', 'г': 'u', 'ш': 'i', 'щ': 'o', 'з': 'p', 'х': '[', 'ъ': ']',
     'ф': 'a', 'ы': 's', 'в': 'd', 'а': 'f', 'п': 'g', 'р': 'h', 'о': 'j', 'л': 'k', 'д': 'l', 'ж': ';', 'э': '\'',

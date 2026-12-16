@@ -2,7 +2,7 @@
 {% set _page = active_page | default('dashboard') %}
 {% set _is_admin = user_is_admin | default(false) %}
 {% set _is_root = is_main_admin | default(false) %}
-{% set _brand_raw = web_brand_name | default('Jatix Cloud') | string %}
+{% set _brand_raw = web_brand_name | default('VPS Bot', true) | string %}
 {% set _brand = _brand_raw.replace('☁️', '').replace('☁', '').replace('⛅', '').strip() or _brand_raw %}
 {% set _ver_raw = web_version | default('') | string %}
 {% set _ver = ('v' ~ _ver_raw) if (_ver_raw and not _ver_raw.startswith('v')) else _ver_raw %}
@@ -30,16 +30,16 @@
     <aside class="app-sidebar" aria-label="Sidebar">
         <div class="sidebar-brand">
             <a href="/" rel="nofollow" class="sidebar-brand-row text-decoration-none">
-                <span class="brand-cloud-mark" aria-hidden="true">
+                <span class="brand-mark" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none">
                         <defs>
-                            <linearGradient id="brandCloudGradSidebar" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <linearGradient id="brandGradSidebar" x1="0%" y1="0%" x2="100%" y2="100%">
                                 <stop offset="0%" stop-color="#c084fc" />
                                 <stop offset="52%" stop-color="#818cf8" />
                                 <stop offset="100%" stop-color="#22d3ee" />
                             </linearGradient>
                         </defs>
-                        <path stroke="url(#brandCloudGradSidebar)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="rgba(56, 189, 248, 0.08)" d="M6.8 18.5h10.4a4.1 4.1 0 0 0 .95-8.08A5.7 5.7 0 0 0 7.1 8.85 4.4 4.4 0 0 0 6.8 18.5Z"/>
+                        <path stroke="url(#brandGradSidebar)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="rgba(56, 189, 248, 0.08)" d="M6.8 18.5h10.4a4.1 4.1 0 0 0 .95-8.08A5.7 5.7 0 0 0 7.1 8.85 4.4 4.4 0 0 0 6.8 18.5Z"/>
                     </svg>
                 </span>
                 <span class="brand-title-gradient sidebar-brand-name" data-i18n="web_brand_name">{{ _brand }}</span>
@@ -242,16 +242,16 @@
         <!-- Mobile Minimal Topbar (Matches Concept Image 1) -->
         <div class="app-topbar-mobile">
             <div class="flex items-center gap-2 min-w-0">
-                <span class="brand-cloud-mark is-mobile" aria-hidden="true">
+                <span class="brand-mark is-mobile" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none">
                         <defs>
-                            <linearGradient id="brandCloudGradMobile" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <linearGradient id="brandGradMobile" x1="0%" y1="0%" x2="100%" y2="100%">
                                 <stop offset="0%" stop-color="#c084fc" />
                                 <stop offset="52%" stop-color="#818cf8" />
                                 <stop offset="100%" stop-color="#22d3ee" />
                             </linearGradient>
                         </defs>
-                        <path stroke="url(#brandCloudGradMobile)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="rgba(56, 189, 248, 0.08)" d="M6.8 18.5h10.4a4.1 4.1 0 0 0 .95-8.08A5.7 5.7 0 0 0 7.1 8.85 4.4 4.4 0 0 0 6.8 18.5Z"/>
+                        <path stroke="url(#brandGradMobile)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" fill="rgba(56, 189, 248, 0.08)" d="M6.8 18.5h10.4a4.1 4.1 0 0 0 .95-8.08A5.7 5.7 0 0 0 7.1 8.85 4.4 4.4 0 0 0 6.8 18.5Z"/>
                     </svg>
                 </span>
                 <span class="brand-title-gradient mobile-brand-title font-extrabold truncate" data-i18n="web_brand_name">{{ _brand }}</span>

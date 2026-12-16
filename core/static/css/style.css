@@ -21,7 +21,7 @@ html { scrollbar-gutter: stable; }
 @keyframes panel-page-enter { from { opacity: 0; transform: translateY(var(--panel-transition-distance)); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { main[aria-busy="true"] { transition: none; } .panel-page-enter { animation: none; } }
 
-.gradient-cloud {
+.gradient-symbol {
     display: inline-block;
     width: 1.15em;
     height: 1em;
@@ -3662,7 +3662,7 @@ html.dark .update-nodes-badge--failed {
 }
 
 /* ==========================================================================
-   Jatix Cloud — Neon-Glass App Shell & Design System
+   Web Panel — Neon-Glass App Shell & Design System
    Supports: Light (:root), Dark (html.dark — Midnight Neon Glass),
              AMOLED (html.dark.amoled), Perf-Mode, A11y-Mode, Screenshot-Mode
    ========================================================================== */
@@ -3824,8 +3824,8 @@ body.panel-shell > nav.app-nav {
     view-transition-name: none !important;
 }
 
-/* --- Glowing Cloud Brand Icon (Frameless like both concepts) --- */
-.brand-cloud-mark {
+/* --- Frameless Brand Icon --- */
+.brand-mark {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -3837,18 +3837,18 @@ body.panel-shell > nav.app-nav {
     flex-shrink: 0;
 }
 
-.brand-cloud-mark svg {
+.brand-mark svg {
     width: 26px;
     height: 26px;
     filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.65)) drop-shadow(0 0 16px rgba(168, 85, 247, 0.55));
 }
 
-.brand-cloud-mark.is-mobile {
+.brand-mark.is-mobile {
     width: 24px;
     height: 22px;
 }
 
-.brand-cloud-mark.is-mobile svg {
+.brand-mark.is-mobile svg {
     width: 23px;
     height: 23px;
 }
@@ -4464,11 +4464,11 @@ nav[data-active-page="dashboard"] #headerBillingContainer {
 }
 
 @media (max-width: 375px) {
-    .brand-cloud-mark.is-mobile {
+    .brand-mark.is-mobile {
         width: 24px;
         height: 22px;
     }
-    .brand-cloud-mark.is-mobile svg {
+    .brand-mark.is-mobile svg {
         width: 24px;
         height: 24px;
     }
@@ -4538,12 +4538,12 @@ nav[data-active-page="dashboard"] #headerBillingContainer {
         height: calc(var(--mobile-topbar-h) + 24px);
     }
 
-    .brand-cloud-mark.is-mobile {
+    .brand-mark.is-mobile {
         width: 28px;
         height: 26px;
     }
 
-    .brand-cloud-mark.is-mobile svg {
+    .brand-mark.is-mobile svg {
         width: 28px;
         height: 28px;
     }
@@ -6624,7 +6624,7 @@ html.a11y-mode #log-loader svg path {
     backdrop-filter: blur(24px) !important;
 }
 
-/* --- Command Palette ("Поиск по панели...") --- */
+/* --- Command Palette --- */
 .command-palette-backdrop {
     position: fixed;
     inset: 0;

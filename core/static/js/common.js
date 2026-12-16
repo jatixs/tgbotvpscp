@@ -1252,37 +1252,37 @@ function updateHapticsUI() {
     }
 }
 
-function styleGradientClouds(root) {
+function styleTitleSymbols(root) {
     if (!root || typeof root === 'string') return;
     const titles = Array.from(root.querySelectorAll?.('.bg-clip-text') || []);
     if (root.matches?.('.bg-clip-text')) titles.unshift(root);
-    function wrapCloud(node) {
+    function wrapTitleSymbol(node) {
         if (node.nodeType === 3) {
             if (!node.textContent.includes('☁')) return;
             const fragment = document.createDocumentFragment();
             node.textContent.split(/(\u2601[\uFE0E\uFE0F]?)/u).forEach(part => {
                 if (!part) return;
                 if (part.startsWith('☁')) {
-                    const cloud = document.createElement('span');
-                    cloud.className = 'gradient-cloud';
-                    cloud.textContent = '\u2601\uFE0E';
-                    fragment.appendChild(cloud);
+                    const symbol = document.createElement('span');
+                    symbol.className = 'gradient-symbol';
+                    symbol.textContent = '\u2601\uFE0E';
+                    fragment.appendChild(symbol);
                 } else {
                     fragment.appendChild(document.createTextNode(part));
                 }
             });
             node.replaceWith(fragment);
-        } else if (node.nodeType === 1 && !node.classList.contains('gradient-cloud')) {
-            Array.from(node.childNodes).forEach(wrapCloud);
+        } else if (node.nodeType === 1 && !node.classList.contains('gradient-symbol')) {
+            Array.from(node.childNodes).forEach(wrapTitleSymbol);
         }
     }
     titles.forEach(title => {
-        Array.from(title.childNodes).forEach(wrapCloud);
+        Array.from(title.childNodes).forEach(wrapTitleSymbol);
     });
 }
 
 function parsePageEmojis(element) {
-    styleGradientClouds(element || document.body);
+    styleTitleSymbols(element || document.body);
 }
 
 function replaceEmojisWithFlagsHTML(text) {
