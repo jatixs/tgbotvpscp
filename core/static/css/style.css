@@ -21,7 +21,7 @@ html { scrollbar-gutter: stable; }
 @keyframes panel-page-enter { from { opacity: 0; transform: translateY(var(--panel-transition-distance)); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { main[aria-busy="true"] { transition: none; } .panel-page-enter { animation: none; } }
 
-.gradient-cloud {
+.gradient-symbol {
     display: inline-block;
     width: 1.15em;
     height: 1em;
@@ -805,8 +805,7 @@ button.force-expanded .btn-text {
 		/* Slightly less rounding */
 	}
 
-	nav button svg,
-	nav form button svg {
+	nav button:not(.dock-item) svg {
 		width: 1rem !important;
 		/* 16px */
 		height: 1rem !important;
@@ -1365,6 +1364,13 @@ html.dark .telegram-only-overlay-badge {
 /* --- Performance and accessibility modes --- */
 
 /* Light version (Perf-mode) */
+html.switching-perf,
+html.switching-perf *,
+html.switching-perf *::before,
+html.switching-perf *::after {
+    transition: none !important;
+}
+
 html.perf-mode,
 html.perf-mode *,
 html.perf-mode *::before,
@@ -2191,6 +2197,23 @@ html.amoled #node-modal-loader {
 }
 
 /* Node Manager card columns (base widths, overridden below on narrow block sizes) */
+/* Let short lists grow with wrapped cards. Only longer lists scroll. */
+#nodesList {
+    padding-bottom: 0.75rem;
+}
+
+#nodesList:has(> :nth-child(4)) {
+    max-height: 500px;
+    overflow-y: auto;
+    padding-right: 0.5rem;
+}
+@media (min-width: 640px) {
+    #nodesList:has(> :nth-child(4)) { max-height: 420px; }
+}
+@media (min-width: 1024px) {
+    #nodesList:has(> :nth-child(4)) { max-height: 320px; }
+}
+
 .node-stat-col {
     width: 42px;
     min-width: 42px;
@@ -2341,7 +2364,8 @@ html.amoled #node-modal-loader {
 .chart-card {
     display: flex;
     flex-direction: column;
-    min-height: 0;
+    /* Leave room for the legend and the rotated time labels. */
+    min-height: 260px;
 }
 
 .chart-card-head {
@@ -2862,59 +2886,19 @@ html.amoled .chart-expand-close-btn:hover {
 
 /* ---------- Chart Reset Zoom Button ---------- */
 .chart-reset-zoom-btn {
-    position: absolute;
-    top: 2px;
-    left: 8px;
-    z-index: 20;
-    align-items: center;
+    --legend-color: var(--accent-indigo);
     justify-content: center;
-    gap: 0.25rem;
-    padding: 2px 7px;
-    font-size: 10px;
-    font-weight: 700;
-    line-height: 1.2;
-    border-radius: 0.375rem;
-    background: rgba(255, 255, 255, 0.92);
-    border: 1px solid rgba(59, 130, 246, 0.35);
-    color: #2563eb;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    cursor: pointer;
-    transition: all 0.15s ease;
+    flex-shrink: 0;
 }
-
-.chart-reset-zoom-btn:not(.hidden) {
-    display: inline-flex;
+.chart-reset-zoom-btn.hidden { display: none; }
+.reset-zoom-icon { width: 1.1em; height: 1.1em; }
+@media (prefers-reduced-motion: no-preference) {
+    .reset-zoom-icon { transition: transform 260ms ease; }
+    .chart-reset-zoom-btn:hover .reset-zoom-icon { transform: rotate(-45deg); }
 }
-
-.chart-reset-zoom-btn:hover {
-    background: rgba(239, 246, 255, 0.98);
-    border-color: rgba(59, 130, 246, 0.65);
-    color: #1d4ed8;
-    transform: scale(1.02);
-}
-
-.chart-reset-zoom-btn:active {
-    transform: scale(0.96);
-}
-
-.dark .chart-reset-zoom-btn {
-    background: rgba(17, 24, 39, 0.88);
-    border-color: rgba(96, 165, 250, 0.35);
-    color: #93c5fd;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
-}
-
-.dark .chart-reset-zoom-btn:hover {
-    background: rgba(30, 58, 138, 0.45);
-    border-color: rgba(96, 165, 250, 0.7);
-    color: #bfdbfe;
-}
-
-html.amoled .chart-reset-zoom-btn {
-    background: rgba(0, 0, 0, 0.9);
-    border-color: rgba(96, 165, 250, 0.35);
+@container chart-legend (max-width: 330px) {
+    .chart-legend .chart-reset-zoom-btn { padding-inline: 6px; }
+    .chart-reset-zoom-btn span { display: none; }
 }
 
 @media (max-width: 639px) {
@@ -3327,7 +3311,7 @@ body > nav {
     view-transition-name: main-header;
 }
 
-#mobileSettingsDropdown.is-open:not(:has(.is-dragging, .is-settling)) {
+#mobileSettingsDropdown.is-open .more-sheet-card:not(.is-dragging) {
     view-transition-name: mobile-settings-dropdown;
 }
 
@@ -3481,8 +3465,11 @@ html[data-panel-navigating]::view-transition-new(panel-main) {
     }
     .is-haptic-pressed {
         scale: 0.96;
-        filter: brightness(0.94);
         transition-duration: 65ms;
+    }
+    /* Keep the dock's press feedback independent of foreground contrast. */
+    .is-haptic-pressed:not(:where(.dock-item)) {
+        filter: brightness(0.94);
     }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -3675,13 +3662,14 @@ html.dark .update-nodes-badge--failed {
 }
 
 /* ==========================================================================
-   Jatix Cloud — Neon-Glass App Shell & Design System
+   Web Panel — Neon-Glass App Shell & Design System
    Supports: Light (:root), Dark (html.dark — Midnight Neon Glass),
              AMOLED (html.dark.amoled), Perf-Mode, A11y-Mode, Screenshot-Mode
    ========================================================================== */
 
 :root {
-    --sidebar-w: 214px;
+    --sidebar-full: 214px;
+    --sidebar-w: var(--sidebar-full);
     --topbar-h: 58px;
     --mobile-topbar-h: 62px;
 
@@ -3836,8 +3824,8 @@ body.panel-shell > nav.app-nav {
     view-transition-name: none !important;
 }
 
-/* --- Glowing Cloud Brand Icon (Frameless like both concepts) --- */
-.brand-cloud-mark {
+/* --- Frameless Brand Icon --- */
+.brand-mark {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -3849,18 +3837,18 @@ body.panel-shell > nav.app-nav {
     flex-shrink: 0;
 }
 
-.brand-cloud-mark svg {
+.brand-mark svg {
     width: 26px;
     height: 26px;
     filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.65)) drop-shadow(0 0 16px rgba(168, 85, 247, 0.55));
 }
 
-.brand-cloud-mark.is-mobile {
+.brand-mark.is-mobile {
     width: 24px;
     height: 22px;
 }
 
-.brand-cloud-mark.is-mobile svg {
+.brand-mark.is-mobile svg {
     width: 23px;
     height: 23px;
 }
@@ -3898,6 +3886,8 @@ html.dark body.panel-shell .role-badge-owner {
 
 /* --- Desktop Left Sidebar (>= 1024px) --- */
 .app-sidebar {
+    --sidebar-padding: 14px;
+    --brand-padding: 8px;
     position: fixed;
     top: 0;
     left: 0;
@@ -3906,7 +3896,7 @@ html.dark body.panel-shell .role-badge-owner {
     z-index: 42;
     display: flex;
     flex-direction: column;
-    padding: 18px 14px 16px;
+    padding: 18px var(--sidebar-padding) 16px;
     background: var(--bg-sidebar);
     backdrop-filter: blur(22px);
     -webkit-backdrop-filter: blur(22px);
@@ -3916,10 +3906,17 @@ html.dark body.panel-shell .role-badge-owner {
 .sidebar-brand {
     display: flex;
     flex-direction: column;
+    flex: none;
     gap: 8px;
-    padding: 6px 8px 16px;
+    padding: 6px var(--brand-padding) 16px;
     border-bottom: 1px solid var(--border-subtle);
     margin-bottom: 14px;
+}
+
+/* Keep the logo and badges in their expanded layout as the sidebar clips them. */
+.sidebar-brand-row,
+.sidebar-brand-meta {
+    width: calc(var(--sidebar-full) - 2 * (var(--sidebar-padding) + var(--brand-padding)) - 1px);
 }
 
 .sidebar-brand-row {
@@ -3964,12 +3961,14 @@ html.dark body.panel-shell .role-badge-owner {
     flex-direction: column;
     gap: 6px;
     flex: 1 1 auto;
+    overflow-x: hidden;
     overflow-y: auto;
     padding-right: 2px;
 }
 
 .sidebar-link {
     display: flex;
+    overflow: hidden;
     align-items: center;
     gap: 10px;
     width: 100%;
@@ -4042,8 +4041,10 @@ html.dark body.panel-shell .role-badge-owner {
     border: 1px solid var(--border-subtle);
     color: var(--text-secondary);
     cursor: pointer;
-    transition: all 0.16s ease;
+    transition: color 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
 }
+
+.sidebar-util-label { display: none; }
 
 .sidebar-util-btn:hover {
     color: var(--text-primary);
@@ -4053,6 +4054,88 @@ html.dark body.panel-shell .role-badge-owner {
 
 .sidebar-util-btn.hidden {
     display: none !important;
+}
+
+.sidebar-mode {
+    display: flex;
+    overflow: hidden;
+    align-items: center;
+    gap: 10px;
+    flex: none;
+    margin-top: 8px;
+    padding: 9px 12px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    white-space: nowrap;
+    color: var(--text-secondary);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.sidebar-mode:hover, .sidebar-mode:focus-visible {
+    background: var(--surface-hover);
+    color: var(--accent-cyan);
+}
+
+.sidebar-mode svg { width: 18px; height: 18px; flex: none; }
+.sidebar-mode [data-mode] { display: none; }
+html[data-sidebar="expanded"] .sidebar-mode [data-mode="expanded"],
+html[data-sidebar="hover"] .sidebar-mode [data-mode="hover"],
+html[data-sidebar="icons"] .sidebar-mode [data-mode="icons"] { display: block; }
+
+@media (min-width: 1024px) {
+    html:is([data-sidebar="hover"], [data-sidebar="icons"]) { --sidebar-w: 74px; }
+    .app-sidebar { overflow: hidden auto; }
+    .sidebar-nav-list { min-height: 84px; }
+    .sidebar-footer { flex: none; }
+    /* Keep utility buttons under the pointer throughout the width transition. */
+    html:is([data-sidebar="hover"], [data-sidebar="icons"]) .sidebar-footer {
+        flex-direction: column;
+    }
+    html:is([data-sidebar="hover"], [data-sidebar="icons"]) .sidebar-util-btn {
+        flex: none;
+        width: 100%;
+        display: grid;
+        grid-template-columns: 20px minmax(0, 1fr);
+        justify-content: start;
+        justify-items: center;
+        gap: 9px;
+        padding: 0 11px;
+        overflow: hidden;
+    }
+    html[data-sidebar="hover"] .app-sidebar:is(:hover, :has(:focus-visible)):not(.wait-for-leave) {
+        width: var(--sidebar-full);
+        box-shadow: var(--shadow-elevated);
+        .sidebar-util-label {
+            display: block;
+            width: 100%;
+            font-size: 12px;
+            font-weight: 600;
+            text-align: left;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+    }
+
+    html[data-sidebar="icons"] .app-sidebar,
+    html[data-sidebar="hover"] .app-sidebar:is(.wait-for-leave, :not(:hover):not(:has(:focus-visible))) {
+        .sidebar-brand-name, .sidebar-link > span, .sidebar-mode span {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip-path: inset(50%);
+        }
+        .sidebar-brand-meta { visibility: hidden; opacity: 0; }
+        .sidebar-brand-row { width: fit-content; }
+        .sidebar-link { height: 40px; flex-shrink: 0; }
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        .app-sidebar { transition: width 200ms ease, box-shadow 200ms ease; }
+        .sidebar-brand-meta { transition: opacity 100ms ease 130ms; }
+    }
 }
 
 /* Holiday Mood Garland & Snow Integration */
@@ -4381,11 +4464,11 @@ nav[data-active-page="dashboard"] #headerBillingContainer {
 }
 
 @media (max-width: 375px) {
-    .brand-cloud-mark.is-mobile {
+    .brand-mark.is-mobile {
         width: 24px;
         height: 22px;
     }
-    .brand-cloud-mark.is-mobile svg {
+    .brand-mark.is-mobile svg {
         width: 24px;
         height: 24px;
     }
@@ -4455,12 +4538,12 @@ nav[data-active-page="dashboard"] #headerBillingContainer {
         height: calc(var(--mobile-topbar-h) + 24px);
     }
 
-    .brand-cloud-mark.is-mobile {
+    .brand-mark.is-mobile {
         width: 28px;
         height: 26px;
     }
 
-    .brand-cloud-mark.is-mobile svg {
+    .brand-mark.is-mobile svg {
         width: 28px;
         height: 28px;
     }
@@ -4490,9 +4573,6 @@ nav[data-active-page="dashboard"] #headerBillingContainer {
         padding: 6px 14px !important;
         z-index: 48;
         border-radius: 28px;
-        background: var(--bg-mobile-dock);
-        backdrop-filter: blur(10px) saturate(180%) brightness(1.06);
-        -webkit-backdrop-filter: blur(10px) saturate(180%) brightness(1.06);
         border: 1px solid rgba(255, 255, 255, 0.22);
         box-shadow:
             var(--shadow-dock),
@@ -4503,7 +4583,20 @@ nav[data-active-page="dashboard"] #headerBillingContainer {
         transform: translateX(-50%) scale(var(--dock-scale, 1));
     }
 
-    html.liquid-glass-ready:not(.perf-mode) .app-mobile-dock[data-liquid-glass="dock"] {
+    /* Keep refraction on a separate layer behind the controls. */
+    .app-mobile-dock::after {
+        content: "";
+        position: absolute;
+        inset: -1px;
+        z-index: 0;
+        pointer-events: none;
+        border-radius: inherit;
+        background: var(--bg-mobile-dock);
+        -webkit-backdrop-filter: blur(10px) saturate(180%) brightness(1.06);
+        backdrop-filter: blur(10px) saturate(180%) brightness(1.06);
+    }
+
+    html.liquid-glass-ready:not(.perf-mode) .app-mobile-dock[data-liquid-glass="dock"]::after {
         backdrop-filter: url(#liquid-glass-dock);
     }
 
@@ -4593,7 +4686,9 @@ nav[data-active-page="dashboard"] #headerBillingContainer {
         cursor: pointer;
         position: relative;
         z-index: 2;
-        transition: transform 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+        -webkit-tap-highlight-color: transparent;
+        touch-action: manipulation;
+        transition: background-color 220ms ease-out, box-shadow 220ms ease-out;
     }
 
     html.dark .dock-item {
@@ -4640,15 +4735,49 @@ nav[data-active-page="dashboard"] #headerBillingContainer {
         background: color-mix(in srgb, currentColor 12%, transparent);
     }
 
+    /* Keep the touch target fixed while the icon and caption spring back. */
+    .app-mobile-dock .dock-item.is-haptic-pressed {
+        scale: none;
+        background-color: color-mix(in srgb, currentColor 21%, transparent);
+        box-shadow: inset 0 1px 3px rgb(0 0 0 / 14%);
+        transition-duration: 65ms;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        html:not(.perf-mode) .dock-item > :is(svg, .dock-label) {
+            transition: transform 340ms cubic-bezier(.2, 1.65, .35, 1);
+        }
+
+        html:not(.perf-mode) .dock-item.is-haptic-pressed > svg {
+            transform: translateY(2px) scale(.84);
+            transition: transform 80ms ease-out;
+        }
+
+        html:not(.perf-mode) .dock-item.is-haptic-pressed > .dock-label {
+            transform: translateY(1px) scale(.94);
+            transition: transform 80ms ease-out;
+        }
+    }
+
+    .app-mobile-dock .dock-item[data-ink="light"] {
+        color: #fff;
+        text-shadow: 0 1px 3px rgb(0 0 0 / 65%);
+    }
+
+    .app-mobile-dock .dock-item[data-ink="dark"] {
+        color: #090c15;
+        text-shadow: 0 1px 3px rgb(255 255 255 / 65%);
+    }
+
     .dock-item-center {
         position: relative;
         flex: 0 0 auto;
         height: 44px;
         border-radius: var(--radius-pill);
-        flex-direction: row;
-        gap: 6px;
+        flex-direction: column;
+        gap: 3px;
         padding: 0 15px;
-        font-size: 12px;
+        font-size: 9px;
         font-weight: 700;
     }
 
@@ -4667,8 +4796,50 @@ nav[data-active-page="dashboard"] #headerBillingContainer {
     }
 
     .dock-item-center svg {
-        width: 17px;
-        height: 17px;
+        width: 19px;
+        height: 19px;
+    }
+
+    html[data-dock="icons"] .dock-label {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+    html[data-dock="icons"] .dock-item { flex: 1 1 0; padding: 0; }
+    html[data-dock="icons"] .dock-item svg { width: 27px; height: 27px; }
+    html[data-dock="icons"] .mobile-notif-badge { top: 2px; right: calc(50% - 19px); }
+    html[data-dock="auto"] .app-mobile-dock.is-scrolled-away:not(:has(:focus-visible)) {
+        translate: 0 calc(100% + 50px + env(safe-area-inset-bottom, 0px));
+        pointer-events: none;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+        html[data-dock="auto"] .app-mobile-dock { transition: translate 260ms cubic-bezier(.22,.75,.22,1); }
+    }
+
+    .dock-modes button {
+        width: 34px;
+        height: 32px;
+        display: grid;
+        place-items: center;
+        color: var(--text-secondary);
+        border-radius: 9px;
+        border: 1px solid transparent;
+    }
+    .dock-modes svg {
+        width: 19px;
+        height: 19px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.7;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+    }
+    .dock-modes button[aria-pressed="true"] {
+        color: var(--text-primary);
+        border-color: var(--border-strong);
+        background: linear-gradient(135deg, color-mix(in srgb, var(--accent-indigo) 40%, transparent), color-mix(in srgb, var(--accent-cyan) 24%, transparent));
     }
 
     .mobile-notif-badge {
@@ -4760,41 +4931,39 @@ nav[data-active-page="dashboard"] #headerBillingContainer {
         max-height: calc(100dvh - 106px - env(safe-area-inset-bottom, 0px));
         padding: 12px 14px 14px !important;
         border-radius: 24px;
-        background: rgba(19, 21, 26, 0.70);
-        backdrop-filter: blur(0px) saturate(100%);
-        -webkit-backdrop-filter: blur(0px) saturate(100%);
+        background: var(--surface-card-solid);
+        background: color-mix(in srgb, var(--surface-card-solid) 76%, transparent);
+        -webkit-backdrop-filter: blur(14px) saturate(125%);
+        backdrop-filter: blur(14px) saturate(125%);
         border: 1px solid rgba(255, 255, 255, 0.14);
         box-shadow:
             0 24px 60px rgba(2, 4, 14, 0.78),
             inset 0 1px 0 rgba(255, 255, 255, 0.22);
         user-select: none;
         -webkit-user-select: none;
-        will-change: transform, opacity, backdrop-filter;
         opacity: 0;
-        transform: translate3d(0, 26px, 0) scale(0.97);
-        transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease, backdrop-filter 220ms ease, -webkit-backdrop-filter 220ms ease;
+        transform: translate3d(0, 26px, 0);
+        transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
     }
 
     #mobileSettingsDropdown.is-open .more-sheet-card {
         opacity: 1;
-        transform: translate3d(0, 0, 0) scale(1);
-        backdrop-filter: blur(14px) saturate(135%);
-        -webkit-backdrop-filter: blur(14px) saturate(135%);
+        transform: translate3d(0, 0, 0);
     }
 
-    html.liquid-glass-ready:not(.perf-mode) #mobileSettingsDropdown.is-open:not(:has(.is-dragging, .is-settling)) {
-        border-radius: 24px;
+    /* Keep the refracted edge on the moving surface throughout the gesture. */
+    html.liquid-glass-ready:not(.perf-mode) .more-sheet-card.is-settled {
         backdrop-filter: url(#liquid-glass-sheet);
-    }
-
-    html.liquid-glass-ready:not(.perf-mode) #mobileSettingsDropdown.is-open:not(:has(.is-dragging, .is-settling)) .more-sheet-card {
-        backdrop-filter: none;
-        -webkit-backdrop-filter: none;
     }
 
     .more-sheet-card.is-dragging {
         cursor: grabbing;
         transition: none !important;
+    }
+
+    .more-sheet-card.is-dismissing {
+        transform: translate3d(0, var(--sheet-exit-y), 0);
+        transition: transform 210ms cubic-bezier(.2,.6,.35,1), opacity 210ms ease-out;
     }
 
     .more-sheet-card::before {
@@ -4804,17 +4973,17 @@ nav[data-active-page="dashboard"] #headerBillingContainer {
         right: 18%;
         top: 0;
         height: 1px;
-        background: linear-gradient(90deg, transparent, rgba(235, 206, 164, 0.45), transparent);
+        background: linear-gradient(90deg, transparent, var(--border-strong), transparent);
         pointer-events: none;
     }
 
     html.dark.amoled .more-sheet-card {
-        background: rgba(8, 10, 14, 0.77);
+        background: color-mix(in srgb, var(--surface-card-solid) 86%, transparent);
         border-color: rgba(255, 255, 255, 0.13);
     }
 
     :root:not(.dark) .more-sheet-card {
-        background: rgba(253, 250, 245, 0.73);
+        background: color-mix(in srgb, var(--surface-card-solid) 82%, transparent);
         border-color: rgba(15, 23, 42, 0.11);
         box-shadow:
             0 20px 48px rgba(15, 23, 42, 0.16),
@@ -6024,6 +6193,21 @@ html.dark #stat_disk:not(.text-orange-500):not(.text-red-600) {
 }
 
 /* --- Network Activity & Total Traffic Blocks --- */
+@media (min-width: 640px) {
+    /* The title takes spare room on a shared row. On a new row the
+       controls have that space to themselves and center automatically. */
+    h3:has(+ #networkBadgesContainer) {
+        flex-grow: 1;
+    }
+
+    #networkBadgesContainer {
+        margin-inline: auto;
+        max-width: 100%;
+        flex-wrap: wrap;
+        justify-content: center;
+    }
+}
+
 #networkBadgesContainer .network-badge,
 #networkBadgesContainer .chart-range-btn {
     background: var(--surface-card-inner) !important;
@@ -6440,7 +6624,7 @@ html.a11y-mode #log-loader svg path {
     backdrop-filter: blur(24px) !important;
 }
 
-/* --- Command Palette ("Поиск по панели...") --- */
+/* --- Command Palette --- */
 .command-palette-backdrop {
     position: fixed;
     inset: 0;
@@ -6460,7 +6644,8 @@ html.a11y-mode #log-loader svg path {
 
 .command-palette-dialog {
     width: 100%;
-    max-width: 580px;
+    max-width: 760px;
+    min-width: 0;
     border-radius: 20px;
     background: var(--surface-elevated);
     border: 1px solid var(--border-strong);
@@ -6475,19 +6660,27 @@ html.a11y-mode #log-loader svg path {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 14px 16px;
+    padding: 10px 12px;
     border-bottom: 1px solid var(--border-subtle);
 }
 
 .command-palette-input {
-    flex: 1 1 auto;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 42px;
+    padding: 0 12px;
     background: transparent !important;
     border: none !important;
     box-shadow: none !important;
     outline: none !important;
-    font-size: 14.5px;
+    font-size: 16px;
     font-weight: 500;
     color: var(--text-primary) !important;
+}
+
+@media (max-width: 639px) {
+    .command-palette-backdrop { padding-inline: 8px; }
+    .command-palette-head { gap: 6px; padding-inline: 8px; }
 }
 
 .command-palette-list {
@@ -6707,7 +6900,8 @@ body.auth-shell #appToastContainer {
     border-color: rgba(15, 23, 42, 0.12) !important;
 }
 
-html.perf-mode #appToastContainer .app-toast {
+html.perf-mode #appToastContainer .app-toast,
+#appToastContainer .app-toast[data-toast-key="perf-mode"] {
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
     background: var(--surface-card-solid) !important;
@@ -6758,6 +6952,7 @@ body.terminal-shell {
 
 /* --- Interactive Glass Pill Chart Legend --- */
 .chart-legend {
+    container: chart-legend / inline-size;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -6870,7 +7065,8 @@ body.terminal-shell {
 
 .chart-card .chart-legend {
     gap: 6px;
-    margin: -2px 0 6px;
+    min-height: 24px;
+    margin: 4px 0 6px;
 }
 
 .chart-card .chart-legend-item {
@@ -6960,7 +7156,6 @@ html.perf-mode .app-topbar::after {
 }
 
 @media (prefers-reduced-transparency: reduce) {
-    #mobileSettingsDropdown,
     .app-mobile-dock,
     .more-sheet-card,
     .app-topbar {

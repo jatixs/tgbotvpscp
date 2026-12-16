@@ -229,15 +229,20 @@ async def get_node_by_id(node_id: int):
 
 
 async def create_node(name: str) -> str:
+    token, _ = await create_node_with_id(name)
+    return token
+
+
+async def create_node_with_id(name: str) -> tuple[str, int]:
     raw_token = secrets.token_hex(16)
-    await Node.create(
+    node = await Node.create(
         token_hash=_get_token_hash(raw_token),
         token_safe=raw_token,
         name=name,
         ip="Unknown",
     )
     logging.info(f"Created new encrypted node: {name}")
-    return raw_token
+    return raw_token, node.id
 
 
 async def update_node_name(token: str, new_name: str):

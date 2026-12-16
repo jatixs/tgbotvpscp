@@ -93,6 +93,7 @@ if (window.Chart) {
                 btn.addEventListener('click', () => toggleChartDatasetWithFade(chart, entry.index));
                 return btn;
             });
+            if (chart.$resetZoomBtn) buttons.push(chart.$resetZoomBtn);
             legendEl.replaceChildren(...buttons);
         }
 
@@ -100,43 +101,55 @@ if (window.Chart) {
             const idx = Number(btn.dataset.datasetIndex);
             if (!Number.isInteger(idx)) continue;
             const fade = chart.$legendDatasetFades?.get(idx);
-            const isVisible = fade ? fade.targetVisible : chart.isDatasetVisible(idx);
+            const isVisible = fade ? fade.targetVisible : chart.isDatasetVisible(idx) && !datasets[idx].$legendHidden;
             btn.classList.toggle('is-hidden', !isVisible);
             btn.setAttribute('aria-pressed', String(isVisible));
         }
     }
 
     function toggleChartDatasetWithFade(chart, datasetIndex) {
-        if (!chart || !Number.isInteger(datasetIndex) || chart.$legendDatasetFades?.has(datasetIndex)) return;
-
-        const wasVisible = chart.isDatasetVisible(datasetIndex);
+        if (!chart || !Number.isInteger(datasetIndex)) return;
+        const keepScale = chart.options.plugins.htmlLegend?.keepScale;
+        const dataset = chart.data.datasets[datasetIndex];
+        const previous = chart.$legendDatasetFades?.get(datasetIndex);
+        if (previous && !keepScale) return;
+        const wasVisible = previous?.targetVisible ?? (chart.isDatasetVisible(datasetIndex) && !dataset.$legendHidden);
         const targetVisible = !wasVisible;
-        if (document.documentElement.classList.contains('perf-mode')) {
-            chart.setDatasetVisibility(datasetIndex, targetVisible);
-            chart.update('none');
+        // Keep live series in the axis limits and stream animation even when
+        // hidden. A full update here would snap the remaining lines into place.
+        if (keepScale) dataset.$legendHidden = !targetVisible;
+        if (document.documentElement.classList.contains('perf-mode') || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+            chart.$legendDatasetFades?.delete(datasetIndex);
+            if (keepScale) chart.draw();
+            else {
+                chart.setDatasetVisibility(datasetIndex, targetVisible);
+                chart.update('none');
+            }
             syncHtmlLegend(chart);
             return;
         }
 
-        if (!wasVisible) chart.setDatasetVisibility(datasetIndex, true);
+        if (!keepScale && !wasVisible) chart.setDatasetVisibility(datasetIndex, true);
         chart.$legendDatasetFades = chart.$legendDatasetFades || new Map();
-        chart.$legendDatasetFades.set(datasetIndex, { opacity: wasVisible ? 1 : 0, targetVisible });
+        const initial = previous?.opacity ?? (wasVisible ? 1 : 0);
+        chart.$legendDatasetFades.set(datasetIndex, { opacity: initial, targetVisible });
         const fade = chart.$legendDatasetFades.get(datasetIndex);
         syncHtmlLegend(chart);
-        if (!wasVisible) chart.update('none');
+        if (!keepScale && !wasVisible) chart.update('none');
 
         const startedAt = performance.now();
-        const duration = 700;
+        const duration = Math.max(1, 700 * Math.abs(Number(targetVisible) - initial));
         function animateFade(now) {
+            if (chart.$legendDatasetFades.get(datasetIndex) !== fade) return;
             if (!chart.canvas) {
                 chart.$legendDatasetFades.delete(datasetIndex);
                 return;
             }
-            const progress = Math.min(1, (now - startedAt) / duration);
+            const progress = Math.max(0, Math.min(1, (now - startedAt) / duration));
             const eased = progress < 0.5
                 ? 4 * progress * progress * progress
                 : 1 - Math.pow(-2 * progress + 2, 3) / 2;
-            fade.opacity = wasVisible ? 1 - eased : eased;
+            fade.opacity = initial + (Number(targetVisible) - initial) * eased;
             chart.draw();
 
             if (progress < 1) {
@@ -145,6 +158,7 @@ if (window.Chart) {
             }
 
             chart.$legendDatasetFades.delete(datasetIndex);
+            if (keepScale) return;
             if (wasVisible) chart.setDatasetVisibility(datasetIndex, false);
             chart.update('none');
             syncHtmlLegend(chart);
@@ -177,6 +191,7 @@ if (window.Chart) {
         id: 'legend-dataset-fade',
         beforeDatasetDraw(chart, args) {
             const fade = chart.$legendDatasetFades?.get(args.index);
+            if (!fade && chart.data.datasets[args.index].$legendHidden) return false;
             if (!fade) return;
             chart.ctx.save();
             chart.ctx.globalAlpha *= fade.opacity;
@@ -466,10 +481,9 @@ function getChartHintText() {
     return 'Колесо — масштаб, выделение мышью — увеличить область, Shift + перетаскивание — панорама, двойной клик — сброс';
 }
 
-function refreshChartZoomState(chart, canvasOrId) {
+function refreshChartZoomState(chart) {
     if (!chart) return { isZoomed: false, freezeUpdates: false, atLiveEdge: true };
 
-    const canvas = typeof canvasOrId === 'string' ? document.getElementById(canvasOrId) : (canvasOrId || chart.canvas);
     chart.__liveZoomState = chart.__liveZoomState || {};
     const state = chart.__liveZoomState;
     const total = Array.isArray(chart.data?.labels) ? chart.data.labels.length : 0;
@@ -506,11 +520,8 @@ function refreshChartZoomState(chart, canvasOrId) {
     state.atLiveEdge = atLiveEdge;
     state.freezeUpdates = userZoomed && !atLiveEdge;
 
-    const wrapper = canvas?.parentElement;
-    const resetBtn = wrapper?.querySelector('.chart-reset-zoom-btn');
+    const resetBtn = chart.$resetZoomBtn;
     if (resetBtn) {
-        resetBtn.textContent = getChartResetLabel();
-        resetBtn.title = getChartResetLabel();
         resetBtn.classList.toggle('hidden', !userZoomed);
     }
 
@@ -575,8 +586,66 @@ function chartDataMatchesSnapshot(chart, labels, datasets) {
     return true;
 }
 
+// Chart.js normally interpolates by array index. After a rolling snapshot,
+// start each point at the previous coordinates of the same measurement.
+window.liveSeriesPlugin = {
+    id: 'liveSeries',
+    beforeUpdate(chart, { mode }) {
+        if (mode === 'zoom') {
+            chart.stop();
+            chart.__zooming = true;
+        }
+    },
+    afterRender(chart) {
+        if (!chart.__zooming) return;
+        chart.__zooming = false;
+        const resume = chart.__resumeStream;
+        delete chart.__resumeStream;
+        if (resume) queueMicrotask(() => { if (chart.canvas) resume(); });
+    },
+    resize(chart) {
+        // A running stream animation still targets pixels in the old plot.
+        // Cancel it before Chart.js lays out the new axes and points.
+        chart.stop();
+    },
+    beforeDatasetsUpdate(chart, { mode }) {
+        const previous = chart.__streamPositions;
+        if (!previous || (mode !== 'stream' && mode !== 'zoom')) return;
+        chart.data.datasets.forEach((dataset, index) => {
+            const meta = chart.getDatasetMeta(index);
+            const positions = previous[index];
+            meta.data.forEach((point, i) => {
+                const time = chart.__chartTimeWindow.timestamps[i];
+                if (time == null || dataset.data[i] == null) return;
+                // Grow a new segment out of the last visible sample. Never
+                // bridge a missing measurement or a break in the time axis.
+                const old = positions.get(time) ?? positions.get(chart.__chartTimeWindow.timestamps[i - 1]);
+                // Chart.js skips points outside the viewport. Never animate a
+                // discarded left-hand point across the plot from the right.
+                point.x = old?.x ?? meta.xScale.getPixelForValue(i);
+                point.y = old?.y ?? meta.yScale.getPixelForValue(dataset.data[i]);
+            });
+        });
+    }
+};
+
+function captureSeriesPositions(chart, times) {
+    return chart.data.datasets.map((_, index) => {
+        const positions = new Map();
+        chart.getDatasetMeta(index).data.forEach(({ x, y, skip }, i) => {
+            if (!skip && times[i] != null) positions.set(times[i], { x, y });
+        });
+        return positions;
+    });
+}
+
 function updateChartWithLiveData(chart, applyData, canvasOrId, animate = true) {
     if (!chart || typeof applyData !== 'function') return false;
+    // Let zoom finish before a stream animation can retarget its points.
+    if (chart.__zooming) {
+        chart.__resumeStream = () => updateChartWithLiveData(chart, applyData, canvasOrId, animate);
+        return false;
+    }
 
     chart.__liveZoomState = chart.__liveZoomState || {};
     const state = chart.__liveZoomState;
@@ -589,13 +658,29 @@ function updateChartWithLiveData(chart, applyData, canvasOrId, animate = true) {
 
     const previousLabels = (chart.data.labels || []).slice();
     const previousDatasets = chart.data.datasets.map(dataset => (dataset.data || []).slice());
+    const times = chart.__chartTimeWindow?.timestamps;
     applyData();
     alignChartToLiveWindow(chart);
-    const changed = !chartDataMatchesSnapshot(chart, previousLabels, previousDatasets);
-    const shouldAnimate = animate && !document.documentElement.classList.contains('perf-mode');
-    if (changed) chart.update(shouldAnimate ? undefined : 'none');
+    const next = chart.__chartTimeWindow?.timestamps;
+    const last = times?.at(-1);
+    const advance = next?.at(-1) - last;
+    const changed = advance > 0 || !chartDataMatchesSnapshot(chart, previousLabels, previousDatasets);
+    const motion = !document.documentElement.classList.contains('perf-mode')
+        && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const slide = motion && advance > 0 && next.includes(last);
+    if (slide) {
+        chart.__streamPositions = captureSeriesPositions(chart, times);
+        chart.options.transitions.stream.animation.duration = Math.min(1900, advance * 950);
+        try {
+            chart.update('stream');
+        } finally {
+            delete chart.__streamPositions;
+        }
+    } else if (changed) {
+        chart.update(motion && animate ? undefined : 'none');
+    }
     refreshChartZoomState(chart, canvasOrId);
-    window.syncActiveExpandedChart?.(chart);
+    if (changed) window.syncActiveExpandedChart?.(chart, animate);
     return changed;
 }
 window.updateChartWithLiveData = updateChartWithLiveData;
@@ -612,10 +697,11 @@ function buildInteractiveChartOptions(baseOptions = {}) {
         } : baseOptions.animation,
         transitions: {
             ...(baseOptions.transitions || {}),
+            stream: { animation: { duration: 950, easing: 'linear' } },
             zoom: {
                 ...(baseOptions.transitions?.zoom || {}),
                 animation: {
-                    duration: perfMode ? 0 : 360,
+                    duration: perfMode || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 0 : 360,
                     easing: 'easeOutCubic',
                     ...(baseOptions.transitions?.zoom?.animation || {})
                 }
@@ -674,26 +760,22 @@ function attachChartInteractions(chart, canvasOrId) {
         const activeChart = canvas.id ? window.__chartRegistry[canvas.id] : chart;
         if (!activeChart) return;
 
-        if (typeof activeChart.resetZoom === 'function') {
-            activeChart.resetZoom(document.documentElement.classList.contains('perf-mode') ? 'none' : 'default');
+        const state = activeChart.__liveZoomState || {};
+        const times = activeChart.__chartTimeWindow?.timestamps;
+        const motion = !document.documentElement.classList.contains('perf-mode')
+            && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        activeChart.stop();
+        try {
+            if (times && motion) activeChart.__streamPositions = captureSeriesPositions(activeChart, times);
+            if (state.freezeUpdates) state.pendingUpdate?.();
+            activeChart.__liveZoomState = {};
+            // The original zoom bounds refer to the first snapshot. Resolve
+            // the current window before Chart.js parses its scales instead.
+            alignChartToLiveWindow(activeChart);
+            activeChart.update(motion ? 'zoom' : 'none');
+        } finally {
+            delete activeChart.__streamPositions;
         }
-
-        activeChart.__liveZoomState = activeChart.__liveZoomState || {};
-        const state = activeChart.__liveZoomState;
-        state.freezeUpdates = false;
-        state.liveRangeSize = 0;
-        state.isZoomed = false;
-        if (activeChart.options?.scales?.x) {
-            delete activeChart.options.scales.x.min;
-            delete activeChart.options.scales.x.max;
-        }
-
-        if (typeof state.pendingUpdate === 'function') {
-            state.pendingUpdate();
-        }
-
-        window.alignChartToLiveWindow?.(activeChart);
-        activeChart.update(document.documentElement.classList.contains('perf-mode') ? 'none' : undefined);
         window.refreshChartZoomState?.(activeChart, canvas);
     };
 
@@ -714,26 +796,23 @@ function attachChartInteractions(chart, canvasOrId) {
         canvas.dataset.zoomResetBound = 'true';
     }
 
-    const wrapper = canvas.parentElement;
-    if (wrapper) {
-        if (!wrapper.classList.contains('relative')) {
-            wrapper.classList.add('relative');
-        }
-
-        let resetBtn = wrapper.querySelector('.chart-reset-zoom-btn');
-        if (!resetBtn) {
-            resetBtn = document.createElement('button');
-            resetBtn.type = 'button';
-            resetBtn.className = 'chart-reset-zoom-btn hidden';
-            resetBtn.textContent = getChartResetLabel();
-            resetBtn.title = getChartResetLabel();
-            resetBtn.addEventListener('click', (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                applyPendingAndReset();
-            });
-            wrapper.appendChild(resetBtn);
-        }
+    if (chart.$htmlLegendEl && !chart.$resetZoomBtn) {
+        const resetBtn = document.createElement('button');
+        resetBtn.type = 'button';
+        resetBtn.className = 'chart-legend-item chart-reset-zoom-btn hidden';
+        resetBtn.title = getChartResetLabel();
+        resetBtn.setAttribute('aria-label', resetBtn.title);
+        const icon = createStrokeIcon('M3 11a9 9 0 1 1 2.4 7M3 4v7h7', 'reset-zoom-icon');
+        icon.setAttribute('aria-hidden', 'true');
+        const label = document.createElement('span');
+        label.textContent = resetBtn.title;
+        resetBtn.append(icon, label);
+        resetBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            applyPendingAndReset();
+        });
+        chart.$resetZoomBtn = resetBtn;
+        chart.$htmlLegendEl.appendChild(resetBtn);
     }
 
     refreshChartZoomState(chart, canvas);
@@ -904,6 +983,7 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 const HAPTIC_PRESS_MS = 18;
+const HAPTIC_DOCK_MS = 12;
 const HAPTIC_RANGE_MS = 10;
 const HAPTIC_RANGE_EDGE_MS = 16;
 const HAPTIC_RANGE_INTERVAL_MS = 45;
@@ -916,6 +996,7 @@ function initHapticsFeedback() {
     let lastPointerWasTouch = false;
     let lastRangeControl = null;
     const rangeState = new WeakMap();
+    const dockReleases = new WeakMap();
     const options = { capture: true, passive: true };
 
     function resolve(target) {
@@ -935,10 +1016,20 @@ function initHapticsFeedback() {
         return control.matches('input') ? control.checked : control.getAttribute('aria-checked');
     }
 
-    function clear() {
+    function clear(completed = false) {
         if (!active) return;
+        const { visual, dockPressStart } = active;
         active.control.classList.remove('is-control-pressed');
-        active.visual.classList.remove('is-haptic-pressed');
+        // Let even a quick tap register visually without delaying the action.
+        const remaining = completed && dockPressStart != null ? 80 - (performance.now() - dockPressStart) : 0;
+        if (remaining > 0) {
+            dockReleases.set(visual, setTimeout(() => {
+                visual.classList.remove('is-haptic-pressed');
+                dockReleases.delete(visual);
+            }, remaining));
+        } else {
+            visual.classList.remove('is-haptic-pressed');
+        }
         active.visual.removeEventListener('pointerleave', active.leave);
         active = null;
     }
@@ -957,11 +1048,17 @@ function initHapticsFeedback() {
         if (!e.isPrimary) return;
         lastPointerWasTouch = e.pointerType === 'touch';
         clear();
-        if (e.pointerType !== 'touch' || e.button !== 0) return;
+        if (e.button !== 0) return;
+        const dock = e.target.closest('.app-mobile-dock .dock-item');
+        if (!dock && e.pointerType !== 'touch') return;
         const item = resolve(e.target);
         if (!item) return;
         active = { ...item, id: e.pointerId, bounds: item.visual.getBoundingClientRect(),
             before: state(item.control), value: item.control.valueAsNumber, time: -Infinity, leave: handlePointerLeave };
+        if (dock) {
+            clearTimeout(dockReleases.get(dock));
+            active.dockPressStart = performance.now();
+        }
         if (item.kind === 'range') {
             lastRangeControl = item.control;
             rangeState.set(item.control, { value: item.control.valueAsNumber, time: -Infinity, pendingHaptic: false });
@@ -992,6 +1089,12 @@ function initHapticsFeedback() {
         }
         if (active?.id !== e.pointerId) return;
         if (active.kind !== 'range' && inside(e)) {
+            if (active.dockPressStart != null) {
+                // SPA links consume the click before the generic haptic handler.
+                clear(true);
+                if (e.isTrusted && e.pointerType === 'touch') playHaptic(HAPTIC_DOCK_MS);
+                return;
+            }
             pending = active;
             const pressEntry = active;
             setTimeout(() => { if (Object.is(pending, pressEntry)) pending = null; }, 700);
@@ -1149,37 +1252,37 @@ function updateHapticsUI() {
     }
 }
 
-function styleGradientClouds(root) {
+function styleTitleSymbols(root) {
     if (!root || typeof root === 'string') return;
     const titles = Array.from(root.querySelectorAll?.('.bg-clip-text') || []);
     if (root.matches?.('.bg-clip-text')) titles.unshift(root);
-    function wrapCloud(node) {
+    function wrapTitleSymbol(node) {
         if (node.nodeType === 3) {
             if (!node.textContent.includes('☁')) return;
             const fragment = document.createDocumentFragment();
             node.textContent.split(/(\u2601[\uFE0E\uFE0F]?)/u).forEach(part => {
                 if (!part) return;
                 if (part.startsWith('☁')) {
-                    const cloud = document.createElement('span');
-                    cloud.className = 'gradient-cloud';
-                    cloud.textContent = '\u2601\uFE0E';
-                    fragment.appendChild(cloud);
+                    const symbol = document.createElement('span');
+                    symbol.className = 'gradient-symbol';
+                    symbol.textContent = '\u2601\uFE0E';
+                    fragment.appendChild(symbol);
                 } else {
                     fragment.appendChild(document.createTextNode(part));
                 }
             });
             node.replaceWith(fragment);
-        } else if (node.nodeType === 1 && !node.classList.contains('gradient-cloud')) {
-            Array.from(node.childNodes).forEach(wrapCloud);
+        } else if (node.nodeType === 1 && !node.classList.contains('gradient-symbol')) {
+            Array.from(node.childNodes).forEach(wrapTitleSymbol);
         }
     }
     titles.forEach(title => {
-        Array.from(title.childNodes).forEach(wrapCloud);
+        Array.from(title.childNodes).forEach(wrapTitleSymbol);
     });
 }
 
 function parsePageEmojis(element) {
-    styleGradientClouds(element || document.body);
+    styleTitleSymbols(element || document.body);
 }
 
 function replaceEmojisWithFlagsHTML(text) {
@@ -1663,7 +1766,7 @@ function appendNotificationNodes(parent, text, withFlags = false) {
     }
 }
 
-function createToastSvg(pathD, svgClass) {
+function createStrokeIcon(pathD, svgClass) {
     const svgNS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(svgNS, 'svg');
     svg.setAttribute('class', svgClass);
@@ -1679,14 +1782,20 @@ function createToastSvg(pathD, svgClass) {
     return svg;
 }
 
-function showToast(message, { screenshotSafe = false } = {}) {
+function showToast(message, { screenshotSafe = false, key } = {}) {
     const container = getToastContainer();
     const toast = document.createElement('div');
+    if (key) {
+        for (const previous of container.children) {
+            if (previous.dataset.toastKey === key) previous.remove();
+        }
+        toast.dataset.toastKey = key;
+    }
     toast.className = 'app-toast pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-2xl shadow-xl backdrop-blur-md border transition-all duration-500 ease-out transform translate-y-10 opacity-0 bg-white/90 dark:bg-gray-800/90 border-gray-200 dark:border-white/10 w-auto max-w-sm';
     if (screenshotSafe) toast.setAttribute('data-screenshot-safe', '');
     const iconWrap = document.createElement('div');
     iconWrap.className = 'p-1.5 rounded-full bg-blue-100 dark:bg-blue-500/20 text-blue-600 dark:text-blue-400 flex-shrink-0';
-    iconWrap.appendChild(createToastSvg('M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z', 'h-4 w-4'));
+    iconWrap.appendChild(createStrokeIcon('M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z', 'h-4 w-4'));
     const textWrap = document.createElement('div');
     textWrap.className = 'flex-1 min-w-0';
     const msgEl = document.createElement('p');
@@ -1696,7 +1805,7 @@ function showToast(message, { screenshotSafe = false } = {}) {
     const closeBtn = document.createElement('button');
     closeBtn.dataset.action = 'close-toast';
     closeBtn.className = 'text-gray-400 hover:text-gray-600 dark:hover:text-white transition p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 ml-1 flex-shrink-0';
-    closeBtn.appendChild(createToastSvg('M6 18L18 6M6 6l12 12', 'h-3.5 w-3.5'));
+    closeBtn.appendChild(createStrokeIcon('M6 18L18 6M6 6l12 12', 'h-3.5 w-3.5'));
     toast.replaceChildren(iconWrap, textWrap, closeBtn);
     container.appendChild(toast);
     requestAnimationFrame(() => {
@@ -1895,13 +2004,15 @@ window.toggleHint = toggleHint;
 window.closeHintModal = closeHintModal;
 
 function initAddNodeLogic() {
-    const i = document.getElementById('newNodeNameDash');
-    if (i) {
-        i.addEventListener('input', validateNodeInput);
-        i.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' && !document.getElementById('btnAddNodeDash').disabled) addNodeDash();
-        });
-    }
+    // Both pages replace the dialog during SPA navigation.
+    document.addEventListener('input', e => {
+        if (e.target.id === 'newNodeNameDash') validateNodeInput();
+    });
+    document.addEventListener('keydown', e => {
+        if (e.target.id !== 'newNodeNameDash' || e.key !== 'Enter' || e.isComposing) return;
+        e.preventDefault();
+        if (!e.repeat) document.getElementById('btnAddNodeDash')?.click();
+    });
 }
 
 function openAddNodeModal() {
@@ -1930,7 +2041,7 @@ function validateNodeInput() {
     const b = document.getElementById('btnAddNodeDash');
     if (!i || !b) return;
 
-    if (i.value.trim().length >= 2) {
+    if (i.value.trim().length >= 2 && !i.readOnly) {
         b.disabled = false;
         b.classList.remove('bg-gray-200', 'dark:bg-gray-700', 'text-gray-400', 'dark:text-gray-500', 'cursor-not-allowed');
         b.classList.add('bg-purple-600', 'text-white', 'hover:bg-purple-700', 'shadow-lg');
@@ -1946,10 +2057,13 @@ window.closeAddNodeModal = closeAddNodeModal;
 window.validateNodeInput = validateNodeInput;
 async function addNodeDash() {
     const i = document.getElementById('newNodeNameDash');
-    const n = i.value.trim();
-    if (!n) return;
-
     const btn = document.getElementById('btnAddNodeDash');
+    const result = document.getElementById('nodeResultDash');
+    const token = document.getElementById('newNodeTokenDash');
+    const command = document.getElementById('newNodeCmdDash');
+    const n = i?.value.trim();
+    if (!n || n.length < 2 || !btn || btn.disabled || !result || !token || !command) return;
+    i.readOnly = true;
     const originalNodes = btn ? Array.from(btn.cloneNode(true).childNodes) : [];
 
     if (btn) {
@@ -1969,21 +2083,19 @@ async function addNodeDash() {
             })
         });
         const d = await r.json();
+        if (!result.isConnected) return;
         if (r.ok) {
-            document.getElementById('nodeResultDash').classList.remove('hidden');
             const tokenVal = (typeof window.decryptData === 'function') ? window.decryptData(d.token) : d.token;
             const cmdVal = (typeof window.decryptData === 'function') ? window.decryptData(d.command) : d.command;
-            document.getElementById('newNodeTokenDash').innerText = tokenVal;
-            document.getElementById('newNodeCmdDash').innerText = cmdVal;
-            if (typeof window.NODES_DATA !== 'undefined') window.NODES_DATA.push({
-                token: d.token,
-                name: n,
-                ip: 'Unknown'
-            });
-            if (typeof window.renderNodes === 'function') window.renderNodes();
-            if (typeof window.fetchNodesList === 'function') window.fetchNodesList();
+            token.textContent = tokenVal;
+            command.textContent = cmdVal;
+            result.classList.remove('hidden');
             i.value = '';
-            validateNodeInput();
+            // The dashboard receives its list via SSE. Only settings owns the table.
+            if (document.getElementById('nodesTableBody') && Array.isArray(window.NODES_DATA) && d.id != null) {
+                window.NODES_DATA.push({ id: d.id, name: n, ip: 'Unknown' });
+                window.renderNodes?.();
+            }
         } else {
             const errTxt = (typeof window.I18N !== 'undefined' && window.I18N.web_error_short) ? window.I18N.web_error_short : 'Error';
             window.showModalAlert(d.error, errTxt);
@@ -1992,11 +2104,10 @@ async function addNodeDash() {
         const errTxt = (typeof window.I18N !== 'undefined' && window.I18N.web_error_short) ? window.I18N.web_error_short : 'Error';
         window.showModalAlert(e, errTxt);
     } finally {
-        if (btn) {
-            btn.replaceChildren(...originalNodes.map(node => node.cloneNode(true)));
-            btn.style.width = '';
-            validateNodeInput();
-        }
+        i.readOnly = false;
+        btn.replaceChildren(...originalNodes);
+        btn.style.width = '';
+        validateNodeInput();
     }
 }
 
@@ -2815,33 +2926,26 @@ function closeNotifications() {
 }
 
 let mobileSettingsCloseTimer = null;
-let moreSheetSettleTimer = null;
+let sheetGlassTimer;
 
-function setMoreSheetBlur(card, progress) {
-    if (!card
-        || document.documentElement.classList.contains('perf-mode')
-        || (window.matchMedia && window.matchMedia('(prefers-reduced-transparency: reduce)').matches)) {
-        return;
-    }
-    const clamped = Math.min(1, Math.max(0, Number(progress) || 0));
-    const blurPx = (14 * (1 - clamped)).toFixed(2);
-    const satPct = Math.round(100 + 35 * (1 - clamped));
-    const filterVal = `blur(${blurPx}px) saturate(${satPct}%)`;
-    card.style.backdropFilter = filterVal;
-    card.style.webkitBackdropFilter = filterVal;
+// Keep native blur during motion. Build the refraction maps only at rest.
+function settleSheetGlass(card) {
+    clearTimeout(sheetGlassTimer);
+    if (!card || !window.refreshLiquidGlass || document.documentElement.classList.contains('perf-mode')) return;
+    sheetGlassTimer = setTimeout(() => {
+        if (!card.isConnected || !card.closest('.is-open') || card.classList.contains('is-dragging')) return;
+        card.classList.add('is-settled');
+        window.refreshLiquidGlass();
+    }, 260);
 }
 
 function resetMoreSheetCard(dropdown) {
-    clearTimeout(moreSheetSettleTimer);
-    moreSheetSettleTimer = null;
     const card = dropdown?.querySelector('.more-sheet-card');
     if (card) {
-        card.classList.remove('is-dragging', 'is-settling');
+        card.classList.remove('is-dragging', 'is-dismissing', 'is-settled');
         card.style.transform = '';
         card.style.opacity = '';
-        card.style.transition = '';
-        card.style.backdropFilter = '';
-        card.style.webkitBackdropFilter = '';
+        card.style.removeProperty('--sheet-exit-y');
     }
 }
 
@@ -2859,16 +2963,15 @@ function toggleMobileSettings(e) {
         if (typeof closeNotifications === 'function') closeNotifications();
         resetMoreSheetCard(dropdown);
         dropdown.classList.remove('hidden', 'is-open');
-        window.refreshLiquidGlass?.();
+        syncThemeGlider(true);
         void dropdown.offsetWidth;
         dropdown.classList.add('is-open');
-        requestAnimationFrame(() => {
-            syncThemeGlider(true);
-        });
+        settleSheetGlass(dropdown.querySelector('.more-sheet-card'));
     }
 }
 
 function closeMobileSettings(immediate = false) {
+    clearTimeout(sheetGlassTimer);
     const dropdown = document.getElementById('mobileSettingsDropdown');
     clearTimeout(mobileSettingsCloseTimer);
     mobileSettingsCloseTimer = null;
@@ -2884,19 +2987,8 @@ function closeMobileSettings(immediate = false) {
         || document.documentElement.classList.contains('perf-mode')
         || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
-    if (!noAnim) {
-        const card = dropdown.querySelector('.more-sheet-card');
-        if (card && !card.style.backdropFilter) {
-            card.classList.add('is-settling');
-            setMoreSheetBlur(card, 0);
-            void card.offsetWidth;
-        }
-        dropdown.classList.remove('is-open');
-        if (card) setMoreSheetBlur(card, 1);
-    } else {
-        dropdown.classList.remove('is-open');
-    }
-
+    dropdown.querySelector('.more-sheet-card')?.classList.remove('is-settled');
+    dropdown.classList.remove('is-open');
     if (noAnim) {
         dropdown.classList.add('hidden');
         resetMoreSheetCard(dropdown);
@@ -2907,7 +2999,7 @@ function closeMobileSettings(immediate = false) {
                 dropdown.classList.add('hidden');
                 resetMoreSheetCard(dropdown);
             }
-        }, 220);
+        }, 250);
     }
 }
 window.closeMobileSettings = closeMobileSettings;
@@ -2989,20 +3081,16 @@ function initMoreSheetSwipe() {
             return;
         }
 
-        clearTimeout(moreSheetSettleTimer);
-        moreSheetSettleTimer = null;
-        card.classList.remove('is-settling');
-
         dragState = {
             pointerId: e.pointerId,
             dropdown,
             card,
             startY: e.clientY,
             startTime: Date.now(),
+            fadeDistance: Math.max(160, card.offsetHeight * 0.65),
             startedOnHandle: Boolean(handleZone),
             dy: 0
         };
-        card.style.transition = '';
         if (handleZone && typeof handleZone.setPointerCapture === 'function') {
             try { handleZone.setPointerCapture(e.pointerId); } catch (_) {}
         }
@@ -3014,6 +3102,8 @@ function initMoreSheetSwipe() {
         dragState.dy = dy;
 
         if (!dragState.card.classList.contains('is-dragging') && Math.abs(dy) > 3) {
+            clearTimeout(sheetGlassTimer);
+            dragState.card.classList.remove('is-settled');
             dragState.card.classList.add('is-dragging');
         }
 
@@ -3021,16 +3111,11 @@ function initMoreSheetSwipe() {
             e.preventDefault();
         }
 
-        if (dy >= 0) {
-            dragState.card.style.transform = `translate3d(0, ${dy}px, 0)`;
-            dragState.card.style.opacity = String(Math.max(0.35, 1 - dy / 320));
-            setMoreSheetBlur(dragState.card, dy / 260);
-        } else {
-            const rubberY = Math.max(-18, dy * 0.18);
-            dragState.card.style.transform = `translate3d(0, ${rubberY}px, 0)`;
-            dragState.card.style.opacity = '1';
-            setMoreSheetBlur(dragState.card, 0);
-        }
+        const offset = dy >= 0 ? dy : Math.max(-18, dy * 0.18);
+        const progress = Math.min(1, Math.max(0, dy / dragState.fadeDistance));
+        dragState.card.style.transform = `translate3d(0, ${offset}px, 0)`;
+        // Fade the complete glass surface, including its backdrop, as one layer.
+        dragState.card.style.opacity = String(1 - progress * progress * (3 - 2 * progress));
     }, { passive: false });
 
     function finishDrag(e) {
@@ -3039,45 +3124,26 @@ function initMoreSheetSwipe() {
         dragState = null;
 
         const { dropdown, card, dy, startTime, startedOnHandle } = state;
+        if (!dropdown.classList.contains('is-open')) return;
         const dt = Math.max(1, Date.now() - startTime);
         const velocity = dy / dt;
 
+        // Commit the last pointer position before transitioning to the end state.
+        if (card.classList.contains('is-dragging')) void card.offsetWidth;
         card.classList.remove('is-dragging');
+        card.style.transform = '';
+        card.style.opacity = '';
+        if (!card.classList.contains('is-settled')) settleSheetGlass(card);
+        if (e.type === 'pointercancel') return;
 
         const isHandleTap = startedOnHandle && Math.abs(dy) < 8 && dt < 280;
         const shouldDismiss = dy >= 60 || (velocity >= 0.4 && dy >= 20);
 
-        if (isHandleTap) {
-            card.style.transform = '';
-            card.style.opacity = '';
-            card.style.backdropFilter = '';
-            card.style.webkitBackdropFilter = '';
-            closeMobileSettings(false);
-        } else if (shouldDismiss) {
-            card.classList.add('is-settling');
-            card.style.transition = 'transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease, backdrop-filter 200ms ease, -webkit-backdrop-filter 200ms ease';
-            card.style.transform = 'translate3d(0, 115%, 0)';
-            card.style.opacity = '0';
-            setMoreSheetBlur(card, 1);
-            clearTimeout(moreSheetSettleTimer);
-            moreSheetSettleTimer = setTimeout(() => {
-                moreSheetSettleTimer = null;
-                closeMobileSettings(true);
-            }, 200);
-        } else {
-            card.classList.add('is-settling');
-            card.style.transition = 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease, backdrop-filter 240ms ease, -webkit-backdrop-filter 240ms ease';
-            card.style.transform = 'translate3d(0, 0, 0)';
-            card.style.opacity = '1';
-            setMoreSheetBlur(card, 0);
-            clearTimeout(moreSheetSettleTimer);
-            moreSheetSettleTimer = setTimeout(() => {
-                moreSheetSettleTimer = null;
-                if (!dragState) {
-                    resetMoreSheetCard(dropdown);
-                }
-            }, 240);
+        if (shouldDismiss) {
+            card.classList.add('is-dismissing');
+            card.style.setProperty('--sheet-exit-y', `${dy + 96}px`);
         }
+        if (isHandleTap || shouldDismiss) closeMobileSettings(false);
     }
 
     document.addEventListener('pointerup', finishDrag);
@@ -3552,10 +3618,26 @@ document.addEventListener('keydown', (e) => {
 });
 
 // --- UI Modes Toggles (Perf Mode & A11y Mode) ---
+let perfRestoreFrame;
 function togglePerfMode() {
-    const isPerfMode = document.documentElement.classList.toggle('perf-mode');
+    const root = document.documentElement;
+    cancelAnimationFrame(perfRestoreFrame);
+    clearTimeout(sheetGlassTimer);
+    root.classList.add('switching-perf');
+    const isPerfMode = root.classList.toggle('perf-mode');
     localStorage.setItem('perf_mode', isPerfMode ? '1' : '0');
-    window.refreshLiquidGlass?.();
+    root.classList.remove('liquid-glass-ready');
+    document.querySelector('.more-sheet-card')?.classList.remove('is-settled');
+    // Let the browser discard old filter layers before restoring refraction.
+    perfRestoreFrame = requestAnimationFrame(() => {
+        perfRestoreFrame = requestAnimationFrame(() => {
+            root.classList.remove('switching-perf');
+            if (!isPerfMode) {
+                window.refreshLiquidGlass?.();
+                settleSheetGlass(document.querySelector('#mobileSettingsDropdown.is-open .more-sheet-card'));
+            }
+        });
+    });
     if (window.Chart?.defaults) {
         if (isPerfMode) {
             window.Chart.defaults.animation = false;
@@ -3564,7 +3646,9 @@ function togglePerfMode() {
         }
     }
     if (typeof showToast === 'function') {
-        showToast(isPerfMode ? (window.I18N?.web_perf_mode_on || 'Light mode enabled') : (window.I18N?.web_perf_mode_off || 'Light mode disabled'));
+        const message = isPerfMode ? (window.I18N?.web_perf_mode_on || 'Light mode enabled')
+            : (window.I18N?.web_perf_mode_off || 'Light mode disabled');
+        showToast(message, { key: 'perf-mode' });
     }
 }
 
@@ -4071,7 +4155,8 @@ window.toggleHaptics = toggleHaptics;
 
         const blur = document.createElementNS(NS, 'feGaussianBlur');
         blur.setAttribute('in', 'SourceGraphic');
-        blur.setAttribute('stdDeviation', id === 'liquid-glass-dock' ? '3' : '6');
+        const blurRadius = { 'liquid-glass-dock': 3, 'liquid-glass-sheet': 14 };
+        blur.setAttribute('stdDeviation', String(blurRadius[id] ?? 6));
         blur.setAttribute('result', 'blurred_source');
 
         const dispImg = document.createElementNS(NS, 'feImage');
@@ -4082,13 +4167,20 @@ window.toggleHaptics = toggleHaptics;
         dispImg.setAttribute('result', 'displacement_map');
 
         filter.append(blur, dispImg);
-        // Refract each color channel by a slightly different amount.
-        for (const [index, channel] of ['red', 'green', 'blue'].entries()) {
+        // A single displacement pass is enough for the strongly blurred sheet.
+        const sheet = id === 'liquid-glass-sheet';
+        const channels = sheet ? ['displaced'] : ['red', 'green', 'blue'];
+        for (const [index, channel] of channels.entries()) {
             const displacement = document.createElementNS(NS, 'feDisplacementMap');
             displacement.setAttribute('in', 'blurred_source');
             displacement.setAttribute('in2', 'displacement_map');
             displacement.setAttribute('xChannelSelector', 'R');
             displacement.setAttribute('yChannelSelector', 'G');
+            if (sheet) {
+                displacement.setAttribute('result', channel);
+                filter.appendChild(displacement);
+                continue;
+            }
 
             const isolate = document.createElementNS(NS, 'feColorMatrix');
             const matrix = Array(20).fill(0);
@@ -4099,7 +4191,7 @@ window.toggleHaptics = toggleHaptics;
             filter.append(displacement, isolate);
         }
 
-        for (const [input, channel, result] of [
+        for (const [input, channel, result] of sheet ? [] : [
             ['red', 'green', 'red_green'],
             ['red_green', 'blue', 'displaced']
         ]) {
@@ -4114,7 +4206,7 @@ window.toggleHaptics = toggleHaptics;
         const sat = document.createElementNS(NS, 'feColorMatrix');
         sat.setAttribute('in', 'displaced');
         sat.setAttribute('type', 'saturate');
-        sat.setAttribute('values', '1.5');
+        sat.setAttribute('values', sheet ? '1.25' : '1.5');
         sat.setAttribute('result', 'displaced_saturated');
 
         const specImg = document.createElementNS(NS, 'feImage');
@@ -4184,7 +4276,7 @@ window.toggleHaptics = toggleHaptics;
         const root = document.documentElement;
         const headerEl = document.querySelector('#appNav [data-liquid-glass="header"]');
         if (!headerEl
-            || root.classList.contains('perf-mode')
+            || root.classList.contains('perf-mode') || root.classList.contains('switching-perf')
             || (window.matchMedia && window.matchMedia('(prefers-reduced-transparency: reduce)').matches)) {
             root.classList.remove('liquid-glass-ready');
             return;
@@ -4194,6 +4286,7 @@ window.toggleHaptics = toggleHaptics;
 
         for (const element of document.querySelectorAll('#appNav [data-liquid-glass]')) {
             const surface = element.dataset.liquidGlass;
+            if (surface === 'sheet' && !element.classList.contains('is-settled')) continue;
             const width = element.offsetWidth;
             const height = element.offsetHeight;
             if (!width || !height) continue;

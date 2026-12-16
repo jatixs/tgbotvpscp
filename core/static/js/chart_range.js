@@ -503,13 +503,14 @@
                 isLive: span <= LIVE_MAX_SECONDS,
                 minIndex: 0,
                 maxIndex: -1,
-                labels: [], cpu: [], ram: [], disk: [], rx: [], tx: [], ping: []
+                timestamps: [], labels: [], cpu: [], ram: [], disk: [], rx: [], tx: [], ping: []
             };
             const cutoff = ctl.serverNow - span;
             if (opts.network && span >= 3 * 86400) {
                 const buckets = new Map(pts.map(point => [Math.floor(point.t / 300), point]));
                 for (let timestamp = cutoff; timestamp <= ctl.serverNow; timestamp += 300) {
                     const point = buckets.get(Math.floor(timestamp / 300));
+                    series.timestamps.push(timestamp);
                     series.labels.push(formatLabel(timestamp, span));
                     series.rx.push(point?.rx != null ? point.rx * 8 / 1024 : null);
                     series.tx.push(point?.tx != null ? point.tx * 8 / 1024 : null);
@@ -525,6 +526,7 @@
             for (let i = 0; i < pts.length; i++) {
                 const p = pts.at(i);
                 if (i > 0 && p.t - pts.at(i - 1).t > gap) {
+                    series.timestamps.push(null);
                     series.labels.push('');
                     series.cpu.push(null);
                     series.ram.push(null);
@@ -537,6 +539,7 @@
                     series.minIndex = series.labels.length;
                     viewportStarted = true;
                 }
+                series.timestamps.push(p.t);
                 series.labels.push(formatLabel(p.t, span));
                 series.cpu.push(p.c);
                 series.ram.push(p.r);
@@ -557,7 +560,12 @@
             toggleEmptyState(!ctl.loading && !hasData);
             if (typeof opts.render === 'function') {
                 try {
-                    opts.render(buildSeries(), animate);
+                    const series = buildSeries();
+                    series.timeWindow = {
+                        min: series.minIndex, max: series.maxIndex,
+                        timestamps: series.isLive ? series.timestamps : null
+                    };
+                    opts.render(series, animate);
                 } catch (e) {
                     console.error('Chart range render error:', e);
                 }
@@ -565,11 +573,17 @@
         }
 
         function mergePoints(payload, incoming, incremental) {
+            const previousStep = ctl.step;
             ctl.step = payload.step || 0;
             ctl.span = payload.span || ctl.range.seconds;
             ctl.serverNow = payload.now || Math.floor(Date.now() / 1000);
-            if (incremental && incoming.length) {
-                const since = incoming[0].t;
+            // A rolling snapshot replaces the visible window. Keep its outgoing
+            // samples offscreen so the line and fill can slide past the left edge.
+            const rolling = ctl.span <= LIVE_MAX_SECONDS
+                && !incremental && previousStep === ctl.step && incoming.length
+                && ctl.points.some(p => p.t === incoming[0].t);
+            if ((incremental || rolling) && incoming.length) {
+                const since = rolling ? Math.min(incoming[0].t, ctl.serverNow - ctl.span) : incoming[0].t;
                 ctl.points = ctl.points.filter(p => p.t < since).concat(incoming);
             } else if (!incremental) {
                 ctl.points = incoming;
@@ -972,7 +986,7 @@
             ...baseOptions,
             responsive: true,
             maintainAspectRatio: false,
-            animation: false,
+            animation: baseOptions.animation === false ? false : { duration: 0 },
             scales: sanitizedScales,
             layout: {
                 ...(baseOptions.layout || {}),
@@ -997,6 +1011,7 @@
 
         const expandedChart = new window.Chart(expandedCtx, {
             type: sourceChart.config.type || 'line',
+            plugins: [window.liveSeriesPlugin],
             data: {
                 labels: [...(sourceChart.data.labels || [])],
                 datasets
@@ -1064,25 +1079,17 @@
         window.__activeExpandedChart = null;
     }
 
-    function syncActiveExpandedChart(sourceChart) {
+    function syncActiveExpandedChart(sourceChart, animate) {
         if (!activeExpandedChart || !activeExpandedChart.expandedChart) return;
         if (activeExpandedChart.sourceChart !== sourceChart) return;
         const exp = activeExpandedChart.expandedChart;
-        exp.data.labels = [...(sourceChart.data.labels || [])];
-        sourceChart.data.datasets.forEach((ds, i) => {
-            const targetDs = exp.data.datasets.at(i);
-            if (targetDs) {
-                targetDs.data = [...(ds.data || [])];
-            }
-        });
-        if (sourceChart.__chartTimeWindow) {
-            exp.__chartTimeWindow = { ...sourceChart.__chartTimeWindow };
-        }
-        if (!exp.__liveZoomState?.isZoomed) {
-            window.alignChartToLiveWindow?.(exp);
-        }
-        exp.update('none');
-        window.refreshChartZoomState?.(exp);
+        window.updateChartWithLiveData(exp, () => {
+            exp.data.labels = sourceChart.data.labels.slice();
+            sourceChart.data.datasets.forEach((ds, i) => {
+                exp.data.datasets[i].data = ds.data.slice();
+            });
+            exp.__chartTimeWindow = sourceChart.__chartTimeWindow;
+        }, exp.canvas, animate);
     }
 
     window.syncActiveExpandedChart = syncActiveExpandedChart;

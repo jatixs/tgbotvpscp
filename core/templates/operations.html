@@ -165,7 +165,9 @@
         </nav>
         {% endif %}
     </main>
-    {% include '_vnc_modal.html' %}
+    <div id="operationsPageModals">
+        {% include '_vnc_modal.html' %}
+    </div>
     <script src="/static/js/panel_bootstrap.js?v={{ asset_ver | default('1') }}"></script>
     <script src="/static/js/browser_utils.js?v={{ asset_ver | default('1') }}"></script>
     <script src="/static/js/common.js?v={{ asset_ver | default('1') }}"></script>

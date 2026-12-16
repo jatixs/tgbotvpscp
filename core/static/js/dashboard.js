@@ -663,18 +663,6 @@ document.addEventListener('DOMContentLoaded', () => {
     initNodeSortDropdown();
 });
 
-function updateNodesScrollMode(container, count) {
-    if (count > 3) {
-        const w = window.innerWidth;
-        const maxH = w < 640 ? '500px' : w < 1024 ? '420px' : '320px';
-        container.style.maxHeight = maxH;
-        container.classList.add('overflow-y-auto', 'custom-scrollbar');
-    } else {
-        container.style.maxHeight = '';
-        container.classList.remove('overflow-y-auto', 'custom-scrollbar');
-    }
-}
-
 function renderNodesList() {
     const container = document.getElementById('nodesList');
     if (!container) return;
@@ -686,13 +674,11 @@ function renderNodesList() {
             emptyText = (typeof window.I18N !== 'undefined' && window.I18N.web_search_nothing_found) ? window.I18N.web_search_nothing_found : "Nothing found";
         }
         container.innerHTML = window.DOMPurify.sanitize(`<div class="text-center py-8 text-gray-400 dark:text-gray-500 text-sm">${emptyText}</div>`);
-        updateNodesScrollMode(container, 0);
         return;
     }
 
     container.innerHTML = window.DOMPurify.sanitize('');
     renderedCount = 0;
-    updateNodesScrollMode(container, currentRenderList.length);
     renderNextNodeBatch();
     
     if (typeof window.Sortable !== 'undefined') {
@@ -1389,26 +1375,30 @@ function updateQuickStatCharts() {
 }
 
 function renderAgentChart(series, animate = true) {
-    const canvas = document.getElementById('agentChart');
-    if (!canvas) return;
-    const labels = series.labels;
-    const netRx = series.rx;
-    const netTx = series.tx;
-    if (!series.labels.length) {
-        if (agentChart) {
-            agentChart.data.labels = [];
-            agentChart.data.datasets.forEach(ds => { ds.data = []; });
-            agentChart.update(animate && !document.documentElement.classList.contains('perf-mode') ? undefined : 'none');
+    agentChart = renderHistoryChart('agentChart', agentChart, series, animate);
+}
+
+function renderHistoryChart(canvasId, chart, series, animate, resources = false) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) return chart;
+    if (!series?.labels.length || (resources && series.points.length < 2)) {
+        if (chart) {
+            chart.__chartTimeWindow = null;
+            chart.data.labels = [];
+            chart.data.datasets.forEach(ds => { ds.data = []; });
+            chart.update('none');
         }
-        return;
+        return chart;
     }
+    const { labels } = series;
+    const values = resources ? [series.cpu, series.ram] : [series.rx, series.tx, series.ping];
     const ctx = canvas.getContext('2d');
 
     const isDark = document.documentElement.classList.contains('dark');
     const gridColor = isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.06)';
     const tickColor = isDark ? '#94a3b8' : '#64748b';
     const isMobile = window.innerWidth < 640;
-    const maxTicks = isMobile ? 3 : 8;
+    const compact = canvasId !== 'agentChart';
 
     const optsBase = {
         responsive: true,
@@ -1428,6 +1418,7 @@ function renderAgentChart(series, animate = true) {
                 // Evenly spaced ticks that always include the last point, so the rotated
                 // labels reach the right edge instead of leaving an empty corner.
                 afterBuildTicks: (scale) => {
+                    const maxTicks = Math.max(3, Math.min(8, Math.floor(scale.chart.width / 96)));
                     const ticks = scale.ticks;
                     if (!ticks || ticks.length <= maxTicks) return;
                     const last = ticks.length - 1;
@@ -1444,7 +1435,7 @@ function renderAgentChart(series, animate = true) {
                     maxRotation: 45,
                     padding: 4,
                     font: {
-                        size: isMobile ? 10 : 11
+                        size: compact || isMobile ? 10 : 11
                     }
                 }
             },
@@ -1486,70 +1477,67 @@ function renderAgentChart(series, animate = true) {
             }
         }
     };
-    if (agentChart) {
-        const applyAgentChartData = () => {
-            agentChart.data.labels = labels;
-            agentChart.data.datasets[0].data = netRx;
-            agentChart.data.datasets[1].data = netTx;
-            agentChart.data.datasets[2].data = series.ping;
-            agentChart.__chartTimeWindow = { min: series.minIndex, max: series.maxIndex };
-            Object.assign(agentChart.options.scales.x.ticks, optsBase.scales.x.ticks);
-            agentChart.options.scales.y.grid.color = gridColor;
-            agentChart.options.scales.y.ticks.color = tickColor;
-            agentChart.options.scales.ping.ticks.color = tickColor;
-            agentChart.options.scales.ping.title.color = tickColor;
-            agentChart.options.plugins.legend.labels.color = tickColor;
+    optsBase.plugins.htmlLegend = { keepScale: true };
+    optsBase.plugins.tooltip.filter = item => !item.dataset.$legendHidden;
+    if (compact) {
+        optsBase.scales.y.ticks.font = { size: 10 };
+        optsBase.scales.y.ticks.maxTicksLimit = 5;
+    }
+    if (resources) {
+        delete optsBase.scales.ping;
+        Object.assign(optsBase.scales.y, { position: 'left', max: 100 });
+        delete optsBase.scales.y.ticks.callback;
+        optsBase.plugins.tooltip.callbacks.label = c => c.dataset.label + ': ' + c.raw + '%';
+    }
+    if (chart) {
+        const applyData = () => {
+            chart.data.labels = labels;
+            chart.data.datasets.forEach((ds, i) => { ds.data = values[i]; });
+            chart.__chartTimeWindow = series.timeWindow;
+            Object.assign(chart.options.scales.x.ticks, optsBase.scales.x.ticks);
+            chart.options.scales.y.grid.color = gridColor;
+            chart.options.scales.y.ticks.color = tickColor;
+            if (!resources) {
+                chart.options.scales.ping.ticks.color = tickColor;
+                chart.options.scales.ping.title.color = tickColor;
+            }
+            chart.options.plugins.legend.labels.color = tickColor;
         };
 
         if (window.updateChartWithLiveData) {
-            window.updateChartWithLiveData(agentChart, applyAgentChartData, 'agentChart', animate);
+            window.updateChartWithLiveData(chart, applyData, canvasId, animate);
         } else {
-            applyAgentChartData();
-            agentChart.update(animate && !document.documentElement.classList.contains('perf-mode') ? undefined : 'none');
-            if (window.attachChartInteractions) window.attachChartInteractions(agentChart, 'agentChart');
+            applyData();
+            chart.update(animate && !document.documentElement.classList.contains('perf-mode') ? undefined : 'none');
+            if (window.attachChartInteractions) window.attachChartInteractions(chart, canvasId);
         }
     } else {
         const opts = window.buildInteractiveChartOptions ? window.buildInteractiveChartOptions(optsBase) : optsBase;
-        const rxGrad = getGradient(ctx, 'rgb(34, 211, 238)');
-        const txGrad = getGradient(ctx, 'rgb(168, 85, 247)');
-        const pingGrad = ctx.createLinearGradient(0, 0, 0, 260);
-        pingGrad.addColorStop(0, 'rgba(244, 63, 94, 0.24)');
-        pingGrad.addColorStop(1, 'rgba(244, 63, 94, 0.0)');
-        const pingDataset = Object.assign(window.createPingDataset(series.ping), {
-            borderColor: '#f43f5e',
-            backgroundColor: pingGrad,
-            pointBackgroundColor: '#ef4444',
-            fill: true,
-            tension: 0.35
+        const names = resources
+            ? [(window.I18N?.web_label_cpu || 'CPU') + ' (%)', (window.I18N?.web_label_ram || 'RAM') + ' (%)']
+            : [window.I18N?.web_label_rx || 'ВХ', window.I18N?.web_label_tx || 'ИСХ'];
+        const colors = [resources ? 'rgb(59, 130, 246)' : 'rgb(34, 211, 238)', 'rgb(168, 85, 247)'];
+        const datasets = names.map((label, i) => ({
+            label, data: values[i], yAxisID: 'y', borderColor: colors[i],
+            backgroundColor: getGradient(ctx, colors[i]), borderWidth: 2, tension: 0.38, fill: true
+        }));
+        if (!resources) {
+            const pingGrad = ctx.createLinearGradient(0, 0, 0, 260);
+            pingGrad.addColorStop(0, 'rgba(244, 63, 94, 0.24)');
+            pingGrad.addColorStop(1, 'rgba(244, 63, 94, 0)');
+            datasets.push({
+                ...window.createPingDataset(series.ping),
+                borderColor: '#f43f5e', backgroundColor: pingGrad,
+                pointBackgroundColor: '#ef4444', fill: true, tension: 0.35
+            });
+        }
+        chart = new window.Chart(ctx, {
+            type: 'line', plugins: [window.liveSeriesPlugin], data: { labels, datasets }, options: opts
         });
-
-        agentChart = new window.Chart(ctx, {
-            type: 'line',
-            data: {
-                labels,
-                datasets: [{
-                    label: (typeof window.I18N !== 'undefined' && window.I18N.web_label_rx) ? window.I18N.web_label_rx : 'ВХ',
-                    data: netRx, yAxisID: 'y',
-                    borderColor: '#22d3ee',
-                    borderWidth: 2,
-                    backgroundColor: rxGrad,
-                    tension: 0.38,
-                    fill: true
-                }, {
-                    label: (typeof window.I18N !== 'undefined' && window.I18N.web_label_tx) ? window.I18N.web_label_tx : 'ИСХ',
-                    data: netTx, yAxisID: 'y',
-                    borderColor: '#a855f7',
-                    borderWidth: 2,
-                    backgroundColor: txGrad,
-                    tension: 0.38,
-                    fill: true
-                }, pingDataset]
-            },
-            options: opts
-        });
-        agentChart.__chartTimeWindow = { min: series.minIndex, max: series.maxIndex };
-        if (window.attachChartInteractions) window.attachChartInteractions(agentChart, 'agentChart');
+        chart.__chartTimeWindow = series.timeWindow;
+        if (window.attachChartInteractions) window.attachChartInteractions(chart, canvasId);
     }
+    return chart;
 }
 
 function formatSpeed(v) {
@@ -1810,7 +1798,7 @@ function isRunningService(service) {
     return service.status === 'running' || service.status === 'active';
 }
 
-// Russian ЙЦУКЕН → US QWERTY, same physical keys. Lets "тпштч" match "nginx".
+// Map Russian keyboard input to the same physical keys on a US QWERTY keyboard.
 const RU_TO_EN_LAYOUT = {
     'й': 'q', 'ц': 'w', 'у': 'e', 'к': 'r', 'е': 't', 'н': 'y', 'г': 'u', 'ш': 'i', 'щ': 'o', 'з': 'p', 'х': '[', 'ъ': ']',
     'ф': 'a', 'ы': 's', 'в': 'd', 'а': 'f', 'п': 'g', 'р': 'h', 'о': 'j', 'л': 'k', 'д': 'l', 'ж': ';', 'э': '\'',
@@ -2759,232 +2747,12 @@ window.handleRenameKeydown = function (event) {
     }
 };
 
-function clearChartData(chart, animate = true) {
-    if (!chart) return;
-    chart.data.labels = [];
-    chart.data.datasets.forEach(ds => { ds.data = []; });
-    chart.update(animate && !document.documentElement.classList.contains('perf-mode') ? undefined : 'none');
-}
-
-function buildNodeChartOptions(series) {
-    const isDark = document.documentElement.classList.contains('dark');
-    const gridColor = isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.05)';
-    const tickColor = isDark ? '#9ca3af' : '#6b7280';
-    const isMobile = window.innerWidth < 640;
-
-    const commonOptionsBase = {
-        responsive: true,
-        maintainAspectRatio: false,
-        interaction: {
-            mode: 'index',
-            intersect: false
-        },
-        scales: {
-            y: {
-                beginAtZero: true,
-                grid: {
-                    color: gridColor
-                },
-                ticks: {
-                    color: tickColor,
-                    font: {
-                        size: 10
-                    }
-                }
-            },
-            x: {
-                min: series.minIndex,
-                max: series.maxIndex,
-                grid: {
-                    display: false
-                },
-                ticks: {
-                    display: !isMobile,
-                    maxTicksLimit: isMobile ? 3 : 6
-                }
-            }
-        },
-        plugins: {
-            legend: {
-                labels: {
-                    color: tickColor,
-                    boxWidth: 10,
-                    usePointStyle: true
-                }
-            }
-        },
-        elements: {
-            line: {
-                tension: 0.4
-            },
-            point: {
-                radius: 0,
-                hitRadius: 10
-            }
-        }
-    };
-    return window.buildInteractiveChartOptions ? window.buildInteractiveChartOptions(commonOptionsBase) : commonOptionsBase;
-}
-
 function renderNodeResChart(series, animate = true) {
-    const canvas = document.getElementById('nodeResChart');
-    if (!canvas) return;
-    if (series.points.length < 2) {
-        clearChartData(chartRes, animate);
-        return;
-    }
-    const ctxRes = canvas.getContext('2d');
-    const labels = series.labels;
-    const cpuData = series.cpu;
-    const ramData = series.ram;
-    const commonOptions = buildNodeChartOptions(series);
-    const lblCpu = (typeof window.I18N !== 'undefined' && window.I18N.web_label_cpu) ? window.I18N.web_label_cpu : "CPU";
-    const lblRam = (typeof window.I18N !== 'undefined' && window.I18N.web_label_ram) ? window.I18N.web_label_ram : "RAM";
-
-    if (chartRes) {
-        const applyResChartData = () => {
-            chartRes.data.labels = labels;
-            chartRes.data.datasets[0].data = cpuData;
-            chartRes.data.datasets[1].data = ramData;
-            chartRes.__chartTimeWindow = { min: series.minIndex, max: series.maxIndex };
-        };
-
-        if (window.updateChartWithLiveData) {
-            window.updateChartWithLiveData(chartRes, applyResChartData, 'nodeResChart', animate);
-        } else {
-            applyResChartData();
-            chartRes.update(document.documentElement.classList.contains('perf-mode') ? 'none' : undefined);
-            if (window.attachChartInteractions) window.attachChartInteractions(chartRes, 'nodeResChart');
-        }
-    } else {
-        const cpuGrad = getGradient(ctxRes, 'rgb(59, 130, 246)');
-        const ramGrad = getGradient(ctxRes, 'rgb(168, 85, 247)');
-        chartRes = new window.Chart(ctxRes, {
-            type: 'line',
-            data: {
-                labels,
-                datasets: [{
-                    label: `${lblCpu} (%)`,
-                    data: cpuData,
-                    borderColor: '#3b82f6',
-                    borderWidth: 2,
-                    backgroundColor: cpuGrad,
-                    fill: true
-                }, {
-                    label: `${lblRam} (%)`,
-                    data: ramData,
-                    borderColor: '#a855f7',
-                    borderWidth: 2,
-                    backgroundColor: ramGrad,
-                    fill: true
-                }]
-            },
-            options: {
-                ...commonOptions,
-                scales: {
-                    ...commonOptions.scales,
-                    y: {
-                        ...commonOptions.scales.y,
-                        max: 100
-                    }
-                }
-            }
-        });
-        chartRes.__chartTimeWindow = { min: series.minIndex, max: series.maxIndex };
-        window.__chartRegistry = window.__chartRegistry || {};
-        window.__chartRegistry['nodeResChart'] = chartRes;
-        if (window.attachChartInteractions) window.attachChartInteractions(chartRes, 'nodeResChart');
-    }
+    chartRes = renderHistoryChart('nodeResChart', chartRes, series, animate, true);
 }
 
 function renderNodeNetChart(series, animate = true) {
-    const canvas = document.getElementById('nodeNetChart');
-    if (!canvas) return;
-    if (!series.labels.length) {
-        clearChartData(chartNet, animate);
-        return;
-    }
-    const ctxNet = canvas.getContext('2d');
-    const labels = series.labels;
-    const netRx = series.rx;
-    const netTx = series.tx;
-    const commonOptions = buildNodeChartOptions(series);
-
-    if (chartNet) {
-        const applyNetChartData = () => {
-            chartNet.data.labels = labels;
-            chartNet.data.datasets[0].data = netRx;
-            chartNet.data.datasets[1].data = netTx;
-            chartNet.data.datasets[2].data = series.ping;
-            chartNet.__chartTimeWindow = { min: series.minIndex, max: series.maxIndex };
-        };
-
-        if (window.updateChartWithLiveData) {
-            window.updateChartWithLiveData(chartNet, applyNetChartData, 'nodeNetChart', animate);
-        } else {
-            applyNetChartData();
-            chartNet.update(animate && !document.documentElement.classList.contains('perf-mode') ? undefined : 'none');
-            if (window.attachChartInteractions) window.attachChartInteractions(chartNet, 'nodeNetChart');
-        }
-    } else {
-        const netOpts = {
-            ...commonOptions,
-            elements: {
-                line: { tension: 0.35 },
-                point: { ...commonOptions.elements.point, radius: window.networkHistoryPointRadius }
-            },
-            scales: {
-                ...commonOptions.scales,
-                ping: window.createPingScale(commonOptions.scales.y.ticks?.color),
-                y: {
-                    ...commonOptions.scales.y,
-                    position: 'right',
-                    ticks: {
-                        ...commonOptions.scales.y.ticks,
-                        callback: (v) => formatSpeed(v)
-                    }
-                }
-            },
-            plugins: {
-                ...commonOptions.plugins,
-                tooltip: {
-                    mode: 'index',
-                    intersect: false,
-                    callbacks: {
-                        label: (c) => c.dataset.label + ': ' + (c.dataset.yAxisID === 'ping' ? c.raw + ' ms' : formatSpeed(c.raw))
-                    }
-                }
-            }
-        };
-        const rxGrad = getGradient(ctxNet, 'rgb(34, 197, 94)');
-        const txGrad = getGradient(ctxNet, 'rgb(59, 130, 246)');
-        chartNet = new window.Chart(ctxNet, {
-            type: 'line',
-            data: {
-                labels,
-                datasets: [{
-                    label: (typeof window.I18N !== 'undefined' && window.I18N.web_label_rx) ? window.I18N.web_label_rx : 'ВХ',
-                    data: netRx, yAxisID: 'y',
-                    borderColor: '#22c55e',
-                    borderWidth: 2,
-                    backgroundColor: rxGrad,
-                    fill: true
-                }, {
-                    label: (typeof window.I18N !== 'undefined' && window.I18N.web_label_tx) ? window.I18N.web_label_tx : 'ИСХ',
-                    data: netTx, yAxisID: 'y',
-                    borderColor: '#3b82f6',
-                    borderWidth: 2,
-                    backgroundColor: txGrad,
-                    fill: true
-                }, window.createPingDataset(series.ping)]
-            },
-            options: netOpts
-        });
-        chartNet.__chartTimeWindow = { min: series.minIndex, max: series.maxIndex };
-        window.__chartRegistry = window.__chartRegistry || {};
-        window.__chartRegistry['nodeNetChart'] = chartNet;
-        if (window.attachChartInteractions) window.attachChartInteractions(chartNet, 'nodeNetChart');
-    }
+    chartNet = renderHistoryChart('nodeNetChart', chartNet, series, animate);
 }
 
 window.resetTrafficDashboard = async function () {
@@ -3007,24 +2775,6 @@ window.resetTrafficDashboard = async function () {
     } catch (e) {
         const errorShort = (typeof window.I18N !== 'undefined' && window.I18N.web_conn_error_short) ? window.I18N.web_conn_error_short : "Conn Error";
         await window.showModalAlert(String(e), errorShort);
-    }
-};
-
-window.openAddNodeModal = function () {
-    const m = document.getElementById('addNodeModal');
-    if (m) {
-        document.getElementById('nodeResultDash')?.classList.add('hidden');
-        const i = document.getElementById('newNodeNameDash');
-        if (i) {
-            i.value = '';
-            if (typeof window.validateNodeInput === 'function') window.validateNodeInput();
-        }
-        window.animateModalOpen(m, true);
-        if (i) {
-            setTimeout(() => {
-                i.focus({ preventScroll: true });
-            }, 150);
-        }
     }
 };
 

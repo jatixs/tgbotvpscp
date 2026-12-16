@@ -16,6 +16,7 @@
     const modalIdMap = {
         dashboard: 'dashboardPageModals',
         nodes: 'nodesPageModals',
+        operations: 'operationsPageModals',
         settings: 'settingsPageModals'
     };
     const allModalIds = Object.values(modalIdMap);
@@ -23,6 +24,169 @@
     let pendingTarget = null;
     let navigationTimer = null;
     let activeTransition = null;
+
+    let scrollAnchor = 0;
+    let contrastFrame = 0;
+    let dockObserver;
+
+    // Choose one color per control, so the SVG and its caption
+    // always share one foreground, even where the glass crosses a card edge.
+    function updateDockContrast() {
+        contrastFrame = 0;
+        const dock = document.querySelector('.app-mobile-dock');
+        if (!dock || !dock.offsetWidth || dock.classList.contains('is-scrolled-away')) return;
+        const layers = new Map();
+        function parseColor(color) {
+            if (!color.startsWith('rgb')) return { brightness: 0, alpha: 0 };
+            const [r, g, b, alpha = 1] = color.match(/[\d.]+/g).map(Number);
+            return { brightness: 0.2126 * r + 0.7152 * g + 0.0722 * b, alpha };
+        }
+        function surfaceAt(x, y) {
+            let brightness = 0;
+            let remaining = 1;
+            for (const el of document.elementsFromPoint(x, y)) {
+                if (el.closest('#appNav')) continue;
+                if (!layers.has(el)) {
+                    const style = getComputedStyle(el);
+                    const color = parseColor(style.backgroundColor);
+                    color.alpha *= Number(style.opacity);
+                    layers.set(el, color);
+                }
+                const color = layers.get(el);
+                brightness += remaining * color.alpha * color.brightness;
+                remaining *= 1 - color.alpha;
+                if (remaining < 0.01) break;
+            }
+            return brightness + remaining * (document.documentElement.classList.contains('dark') ? 0 : 255);
+        }
+        const items = dock.querySelectorAll('.dock-item');
+        const overlay = getComputedStyle(dock, '::after');
+        if (overlay.display === 'none') {
+            // Opaque modes already have matching theme foregrounds.
+            items.forEach(item => item.removeAttribute('data-ink'));
+            return;
+        }
+        const glass = parseColor(overlay.backgroundColor);
+        const inks = Array.from(items, item => {
+            const rect = item.getBoundingClientRect();
+            const x = rect.left + rect.width / 2;
+            const y = rect.top + rect.height / 2;
+            const offset = rect.height / 4;
+            const background = (surfaceAt(x, y - offset) + surfaceAt(x, y) + surfaceAt(x, y + offset)) / 3;
+            const brightness = background * (1 - glass.alpha) + glass.brightness * glass.alpha;
+            // A small dead band prevents flicker while scrolling over similar shades.
+            if (brightness < 120) return 'light';
+            if (brightness > 140) return 'dark';
+            return item.dataset.ink || (brightness < 130 ? 'light' : 'dark');
+        });
+        items.forEach((item, i) => {
+            if (item.dataset.ink !== inks[i]) item.dataset.ink = inks[i];
+        });
+    }
+
+    function scheduleDockContrast() {
+        if (!contrastFrame && window.innerWidth < 1024) {
+            contrastFrame = requestAnimationFrame(updateDockContrast);
+        }
+    }
+
+    window.addEventListener('scroll', scheduleDockContrast, { passive: true });
+    window.addEventListener('resize', scheduleDockContrast);
+    window.addEventListener('themeChanged', scheduleDockContrast);
+
+    function initNavigationModes() {
+        const toggle = document.getElementById('sidebarMode');
+        if (!toggle) return;
+        const root = document.documentElement;
+        const sidebar = toggle.closest('.app-sidebar');
+        const dock = document.querySelector('.app-mobile-dock');
+        const ru = root.lang.startsWith('ru');
+        const modes = ['expanded', 'hover', 'icons'];
+        const labels = ru ? ['Меню раскрыто', 'При наведении', 'Только значки']
+            : ['Expanded menu', 'Expand on hover', 'Icons only'];
+        root.dataset.sidebar ||= 'expanded';
+        root.dataset.dock ||= 'fixed';
+
+        function setMode(key, value) {
+            root.dataset[key] = value;
+            try { localStorage.setItem('panel_' + key, value); } catch { /* Session only. */ }
+        }
+
+        function updateSidebar() {
+            const index = modes.indexOf(root.dataset.sidebar);
+            toggle.querySelector('span').textContent = labels[index];
+            toggle.title = labels[index] + (ru ? '. Переключить на «' : '. Switch to “')
+                + labels[(index + 1) % modes.length] + (ru ? '»' : '”');
+            toggle.setAttribute('aria-label', toggle.title);
+        }
+        for (const link of sidebar.querySelectorAll('.sidebar-link, .sidebar-brand-row')) {
+            if (!link.title) link.title = link.textContent.trim();
+        }
+        toggle.addEventListener('click', () => {
+            const next = modes[(modes.indexOf(root.dataset.sidebar) + 1) % modes.length];
+            sidebar.classList.toggle('wait-for-leave', next === 'hover' && sidebar.matches(':hover'));
+            setMode('sidebar', next);
+            updateSidebar();
+            window.refreshLiquidGlass?.();
+        });
+        sidebar.addEventListener('pointerleave', () => sidebar.classList.remove('wait-for-leave'));
+        updateSidebar();
+
+        for (const link of dock.querySelectorAll('.dock-item')) {
+            if (!link.title) link.title = link.querySelector('.dock-label').textContent.trim();
+        }
+        dock.addEventListener('transitionend', event => {
+            if (event.propertyName === 'translate') scheduleDockContrast();
+        });
+        if (!dockObserver) {
+            window.matchMedia('(prefers-reduced-transparency: reduce)').addEventListener('change', scheduleDockContrast);
+            new MutationObserver(scheduleDockContrast).observe(root, {
+                attributes: true, attributeFilter: ['class']
+            });
+            document.addEventListener('transitionend', event => {
+                if (event.propertyName === 'background-color' && !event.target.closest('#appNav')) {
+                    scheduleDockContrast();
+                }
+            });
+            dockObserver = new ResizeObserver(scheduleDockContrast);
+        }
+        dockObserver.disconnect();
+        dockObserver.observe(dock);
+        dockObserver.observe(document.body);
+        const choices = document.querySelectorAll('[data-dock-choice]');
+        function updateDock() {
+            scrollAnchor = window.scrollY;
+            dock.classList.remove('is-scrolled-away');
+            scheduleDockContrast();
+            for (const button of choices) {
+                const active = button.dataset.dockChoice === root.dataset.dock;
+                button.setAttribute('aria-pressed', String(active));
+                if (active) document.getElementById('dockModeHint').textContent = button.title;
+            }
+        }
+        for (const button of choices) {
+            button.setAttribute('aria-label', button.title);
+            button.addEventListener('click', () => {
+                setMode('dock', button.dataset.dockChoice);
+                updateDock();
+            });
+        }
+        updateDock();
+    }
+
+    window.addEventListener('scroll', () => {
+        if (document.documentElement.dataset.dock !== 'auto' || window.innerWidth >= 1024) return;
+        const y = Math.max(0, window.scrollY);
+        const delta = y - scrollAnchor;
+        if (y > 12 && Math.abs(delta) < 8) return;
+        scrollAnchor = y;
+        const dock = document.querySelector('.app-mobile-dock');
+        if (!dock) return;
+        const pinned = document.querySelector('#mobileSettingsDropdown.is-open, #notifDropdown.show, #panelCommandPalette:not(.hidden)');
+        dock.classList.toggle('is-scrolled-away', !pinned && y > 12 && delta > 0);
+    }, { passive: true });
+
+    initNavigationModes();
 
     function scheduleNavigation(href) {
         clearTimeout(navigationTimer);
@@ -173,6 +337,7 @@
                 document.title = doc.title;
                 if (doc.documentElement?.lang) document.documentElement.lang = doc.documentElement.lang;
                 if (doc.body) document.body.className = doc.body.className;
+                initNavigationModes();
                 window.refreshLiquidGlass?.();
                 document.body.style.overflow = '';
                 if (history) window.history.pushState({ panelRoute: true }, '', targetUrl);
@@ -299,7 +464,7 @@
     }
 })();
 
-/* Global Command Palette ("Поиск по панели...") & Sidebar Edit Mode helper */
+/* Global Command Palette & Sidebar Edit Mode helper */
 (() => {
     let selectedIndex = 0;
     let filteredItems = [];
@@ -460,17 +625,17 @@
             }
         });
 
-        const monitorNodes = document.querySelectorAll('#nodesGrid [data-node-id]');
+        const monitorNodes = document.querySelectorAll('#nodesGrid .node-card[data-token]');
         monitorNodes.forEach((el) => {
             const nameEl = el.querySelector('h3, [data-ref="name"]');
             const name = (nameEl?.textContent || '').trim();
-            const nodeId = el.getAttribute('data-node-id');
+            const nodeId = el.getAttribute('data-token');
             if (name && nodeId) {
                 items.push({
                     group: ru ? 'Ноды' : 'Nodes',
                     title: name,
                     meta: `#${nodeId}`,
-                    run: () => el.click(),
+                    run: () => window.openNodeDetail?.(nodeId),
                 });
             }
         });
@@ -478,19 +643,107 @@
         return items;
     }
 
+    // Russian letters in Unicode order. searchTerms normalizes Cyrillic yo to ye.
+    const latinLetters = [
+        'a', 'b', 'v', 'g', 'd', 'e', 'zh', 'z', 'i', 'y', 'k', 'l', 'm', 'n', 'o', 'p',
+        'r', 's', 't', 'u', 'f', 'kh', 'ts', 'ch', 'sh', 'shch', '', 'y', '', 'e', 'yu', 'ya',
+    ];
+
+    function transliterate(text) {
+        return text.replace(/[а-я]/g, ch => latinLetters[ch.charCodeAt(0) - 0x430]);
+    }
+
+    function phoneticKey(text) {
+        return text.replace(/shch|sch/g, 'sh').replace(/kh/g, 'h')
+            .replace(/^endzhin/, 'ngin').replace(/c(?=[aou])/g, 'k')
+            .replace(/ph/g, 'f').replace(/ks/g, 'x').replace(/ck/g, 'k')
+            .replace(/[jy]/g, 'i').replace(/o/g, 'a').replace(/z/g, 's')
+            .replace(/([a-z])\1+/g, '$1');
+    }
+
+    function searchTerms(text) {
+        return text.toLowerCase().replace(/ё/g, 'е').match(/[\p{L}\p{N}]+/gu) || [];
+    }
+
+    function wordScore(term, word, secondary = false) {
+        if (word === term.raw) return 0;
+        if (word.startsWith(term.raw)) return 1;
+        if (secondary && term.raw.length < 4) {
+            return term.latin.length >= 2 && transliterate(word).startsWith(term.latin) ? 3 : Infinity;
+        }
+        if (word.includes(term.raw)) return 2;
+        if (term.raw.length < 2) return Infinity;
+        if (word.includes(term.switched)) return 3;
+        if (term.latin.length < 2) return Infinity;
+        const latin = transliterate(word);
+        if (latin.includes(term.latin)) return 3;
+        if (secondary || /\d/.test(term.raw) || /\d/.test(word)) return Infinity;
+        if (term.raw.length < 3 || word.length < 3) return Infinity;
+        if (term.sound.length >= 3 && phoneticKey(latin).startsWith(term.sound)) return 4;
+
+        // Bound the edit matrix even for pasted text and long service identifiers.
+        const limit = term.raw.length >= 7 ? 2 : 1;
+        if (term.latin.length > 48 || latin.length < term.latin.length - limit) return Infinity;
+        const prefix = latin.slice(0, term.latin.length);
+        if (term.raw.length === 3 && latin.length > 3 && prefix[0] !== term.latin[0]) return Infinity;
+        const distance = damerauLevenshtein(term.latin, prefix);
+        if (distance <= limit) return 4 + distance;
+        // A missing letter shifts the end of a partially typed word by one.
+        if (latin.length > prefix.length) {
+            const longer = damerauLevenshtein(term.latin, latin.slice(0, prefix.length + 1));
+            if (longer <= limit) return 4 + longer;
+        }
+        return Infinity;
+    }
+
+    function searchPalette(items, query) {
+        const raw = query.trim().toLowerCase();
+        if (raw.length < 2 && raw !== '/') return items;
+        const terms = searchTerms(raw).map(word => {
+            const latin = transliterate(word);
+            return { raw: word, latin, sound: phoneticKey(latin), switched: switchKeyboardLayout(word) };
+        });
+        const groups = new Map();
+        for (const item of items) {
+            const title = item.title.toLowerCase();
+            const meta = String(item.meta || '').toLowerCase();
+            let score = Infinity;
+            if (title === raw || meta === raw) score = -2;
+            else if (title.startsWith(raw)) score = -1;
+            else if (terms.length) {
+                const words = searchTerms(title);
+                const extra = searchTerms(item.group + ' ' + meta);
+                if (meta.startsWith('/') && raw.length >= 4) words.push(...searchTerms(meta));
+                score = 0;
+                for (const term of terms) {
+                    let best = Infinity;
+                    for (const word of words) {
+                        best = Math.min(best, wordScore(term, word));
+                        if (best === 0) break;
+                    }
+                    if (best > 2) {
+                        for (const word of extra) best = Math.min(best, 2 + wordScore(term, word, true));
+                    }
+                    score += best;
+                    if (!Number.isFinite(score)) break;
+                }
+            }
+            if (!Number.isFinite(score)) continue;
+            if (!groups.has(item.group)) groups.set(item.group, []);
+            groups.get(item.group).push({ item, score });
+        }
+        // Keep each heading together and put the strongest match under the cursor.
+        const byScore = (a, b) => a.score - b.score;
+        return Array.from(groups.values(), group => group.sort(byScore))
+            .sort((a, b) => byScore(a[0], b[0])).flat().map(entry => entry.item);
+    }
+
     function renderPaletteList(query) {
         const listEl = document.getElementById('commandPaletteList');
         if (!listEl) return;
 
-        const q = (query || '').trim().toLowerCase();
-        const all = collectItems();
-        filteredItems = q
-            ? all.filter((item) => (
-                item.title.toLowerCase().includes(q)
-                || item.group.toLowerCase().includes(q)
-                || String(item.meta || '').toLowerCase().includes(q)
-            ))
-            : all;
+        filteredItems = searchPalette(collectItems(), query);
+        listEl.scrollTop = 0;
 
         if (selectedIndex >= filteredItems.length) selectedIndex = 0;
         if (selectedIndex < 0) selectedIndex = 0;
