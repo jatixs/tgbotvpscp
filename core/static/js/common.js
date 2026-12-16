@@ -2116,7 +2116,7 @@ function isHolidayPeriod() {
         if (new URLSearchParams(window.location.search).has('holiday')) return true;
     } catch (_) {}
     const now = new Date();
-    return (now.getMonth() === 11 && now.getDate() >= 15) || (now.getMonth() === 0 && now.getDate() === 1);
+    return (now.getMonth() === 11 && now.getDate() >= 15) || (now.getMonth() === 0 && now.getDate() <= 15);
 }
 
 function initHolidayMood() {
