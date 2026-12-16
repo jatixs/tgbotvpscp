@@ -475,160 +475,160 @@ button {
 	animation: bell-shake 0.5s cubic-bezier(.36, .07, .19, .97) both;
 }
 
-/* --- Garland --- */
+/* --- Holiday lighting and snow --- */
 .lights-garland {
-	position: absolute;
-	z-index: 40;
-	bottom: -15px;
-	left: 0;
-	width: 100%;
-	padding: 0;
-	margin: 0;
-	pointer-events: none;
-	display: flex;
-	justify-content: space-around;
-	overflow: visible;
+    position: absolute;
+    inset: auto 0 -6px;
+    display: flex;
+    margin: 0;
+    padding: 0;
+    height: 14px;
+    list-style: none;
+    pointer-events: none;
+    color: #22d3ee;
 }
 
 .lights-garland li {
-	list-style: none;
-	width: 8px;
-	height: 12px;
-	border-radius: 50% 50% 50% 50% / 70% 70% 30% 30%;
-	background: #4b5563;
-	position: relative;
-	transition: background 1s ease;
-	top: 5px;
+    position: relative;
+    flex: 1;
+    border-bottom: 1px solid rgba(108, 146, 200, .48);
+    border-radius: 0 0 50% 50%;
 }
 
+.lights-garland li:nth-child(4n+2) { color: #c084fc; }
+.lights-garland li:nth-child(4n+3) { color: #34d399; }
+.lights-garland li:nth-child(4n) { color: #fbbf60; }
+
+.lights-garland li::before,
 .lights-garland li::after {
-	content: '';
-	position: absolute;
-	top: -10px;
-	left: 4px;
-	width: 60px;
-	height: 15px;
-	border-bottom: 2px solid rgba(107, 114, 128, 0.4);
-	border-radius: 50%;
-	z-index: -1;
+    content: "";
+    position: absolute;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 25%, white, currentColor 50%, transparent 125%);
+    box-shadow: inset 0 0 0 1px #ffffff66, 0 0 7px currentColor, 0 0 15px currentColor;
 }
 
 .lights-garland li::before {
-	content: '';
-	position: absolute;
-	top: -3px;
-	left: 1.5px;
-	width: 5px;
-	height: 4px;
-	background: #374151;
-	border-radius: 1px;
+    left: calc(50% - 4px);
+    bottom: -5px;
+    width: 8px;
+    height: 9px;
 }
 
-.garland-on li:nth-child(4n+1) {
-	animation: glow-red 3s ease-in-out infinite;
+.lights-garland li + li::after {
+    top: 3px;
+    left: -2px;
+    width: 4px;
+    height: 4px;
+    color: #bae6fd;
 }
 
-.garland-on li:nth-child(4n+2) {
-	animation: glow-blue 3.5s ease-in-out infinite;
-	animation-delay: 0.5s;
+@media (prefers-reduced-motion: no-preference) {
+    .lights-garland li::before,
+    .lights-garland li + li::after {
+        animation: holiday-glow var(--bulb-cycle) ease-in-out var(--bulb-delay) infinite;
+    }
+
+    .lights-garland li + li::after {
+        animation-duration: var(--spark-cycle);
+        animation-delay: var(--spark-delay);
+    }
 }
 
-.garland-on li:nth-child(4n+3) {
-	animation: glow-yellow 4s ease-in-out infinite;
-	animation-delay: 1s;
+@keyframes holiday-glow {
+    0%, 12%, 100% { opacity: 1; }
+    50%, 62% { opacity: .22; }
 }
 
-.garland-on li:nth-child(4n+4) {
-	animation: glow-green 3s ease-in-out infinite;
-	animation-delay: 1.5s;
+@media (max-width: 1023px) {
+    .lights-garland { bottom: 4px; height: 9px; }
+    .lights-garland li:nth-child(n+13) { display: none; }
 }
 
-@keyframes glow-red {
-
-	0%,
-	100% {
-		background: #ff2d55;
-		box-shadow: 0 0 10px #ff2d55;
-	}
-
-	50% {
-		background: #7c1a2d;
-		box-shadow: none;
-	}
+@media (max-width: 639px) {
+    .lights-garland li:nth-child(n+8) { display: none; }
+    #snow-container .snowflake:nth-child(n+19) { display: none; }
 }
 
-@keyframes glow-blue {
-
-	0%,
-	100% {
-		background: #007aff;
-		box-shadow: 0 0 10px #007aff;
-	}
-
-	50% {
-		background: #0a3a6b;
-		box-shadow: none;
-	}
-}
-
-@keyframes glow-yellow {
-
-	0%,
-	100% {
-		background: #ffcc00;
-		box-shadow: 0 0 10px #ffcc00;
-	}
-
-	50% {
-		background: #7a6200;
-		box-shadow: none;
-	}
-}
-
-@keyframes glow-green {
-
-	0%,
-	100% {
-		background: #34c759;
-		box-shadow: 0 0 10px #34c759;
-	}
-
-	50% {
-		background: #1a5e2b;
-		box-shadow: none;
-	}
-}
-
-/* --- Snow --- */
 #snow-container {
-	position: fixed;
-	top: 0;
-	left: 0;
-	width: 100%;
-	height: 100%;
-	pointer-events: none;
-	z-index: 1;
-	overflow: hidden;
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 35;
+    overflow: hidden;
+    color: #2871bf;
 }
 
-.snowflake {
-	position: absolute;
-	top: -10px;
-	color: white;
-	user-select: none;
-	opacity: 0.8;
-	animation: fall linear infinite;
+.dark #snow-container { color: #d7f4ff; }
+
+#snow-container .snowflake {
+    position: absolute;
+    top: -20px;
+    width: var(--size);
+    height: var(--size);
+    opacity: .38;
+    animation: holiday-fall linear infinite;
 }
 
-@keyframes fall {
-	0% {
-		transform: translateY(-10vh) rotate(0deg);
-	}
-
-	100% {
-		transform: translateY(110vh) rotate(360deg);
-	}
+.snowflake:not(.icon) {
+    background: currentColor;
+    border-radius: 50%;
+    box-shadow: 0 0 4px currentColor;
 }
+
+@keyframes holiday-fall {
+    to { transform: translate3d(var(--drift), calc(100vh + 40px), 0) rotate(180deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #snow-container { display: none; }
+}
+
+html.a11y-mode :is(#snow-container, .lights-garland) { display: none; }
+
+/* Leave the top rim visible without expanding the dashboard grid. */
+#dashboardBlocksContainer:not(.edit-mode) .overflow-hidden:has(> .snow-rim) {
+    overflow: clip;
+    overflow-clip-margin: 12px;
+}
+
+#dashboardBlocksContainer .dashboard-block > .snow-rim {
+    position: absolute;
+    inset: -11px 16px auto;
+    height: 13px;
+    z-index: 3;
+    display: flex;
+    pointer-events: none;
+    transform-origin: 50% 80%;
+    transition: transform 1.4s ease-in, opacity 1.5s ease-in;
+}
+
+@supports not (overflow-clip-margin: 12px) {
+    #dashboardBlocksContainer .overflow-hidden > .snow-rim { top: -4px; }
+}
+
+html:not(.holiday-mode) .snow-rim {
+    opacity: 0;
+    transform: scaleY(0);
+}
+
+#dashboardBlocksContainer .snow-rim {
+    clip-path: polygon(0 100%, 100% 100%, 0 100%);
+    background: linear-gradient(#fff 25%, #e1f4ff 65%, #a4cdf5 90%, #779ddc);
+}
+
+.snow-grain {
+    position: absolute;
+    background: currentColor;
+    border-radius: 65% 45% 60% 40%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #dashboardBlocksContainer .dashboard-block > .snow-rim { display: none; }
+}
+
+html:is(.a11y-mode, .perf-mode) #dashboardBlocksContainer .snow-rim,
+#dashboardBlocksContainer.edit-mode .dashboard-block > .snow-rim { display: none; }
 
 .holiday-btn-active {
 	color: #60a5fa !important;
@@ -4136,21 +4136,6 @@ html[data-sidebar="icons"] .sidebar-mode [data-mode="icons"] { display: block; }
         .app-sidebar { transition: width 200ms ease, box-shadow 200ms ease; }
         .sidebar-brand-meta { transition: opacity 100ms ease 130ms; }
     }
-}
-
-/* Holiday Mood Garland & Snow Integration */
-body.panel-shell .app-topbar .lights-garland {
-    position: absolute;
-    bottom: -14px;
-    left: 0;
-    width: 100%;
-    z-index: 45;
-    pointer-events: none;
-}
-
-body.panel-shell #snow-container {
-    z-index: 35 !important;
-    pointer-events: none !important;
 }
 
 /* --- Topbar --- */
