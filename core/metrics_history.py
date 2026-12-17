@@ -89,7 +89,7 @@ def _rate_from_counters(source: str, now: float, rx_bytes: float, tx_bytes: floa
     return (rx_bytes - prev_rx) / dt, (tx_bytes - prev_tx) / dt
 
 
-def _record_interfaces(source: str, now: float, counters: Any) -> None:
+def interface_pairs(counters: Any) -> dict[str, tuple[int, int]]:
     current = {}
     if isinstance(counters, dict):
         for name, pair in counters.items():
@@ -100,6 +100,11 @@ def _record_interfaces(source: str, now: float, counters: Any) -> None:
             ):
                 current[name] = tuple(pair)
 
+    return current
+
+
+def _record_interfaces(source: str, now: float, counters: Any) -> None:
+    current = interface_pairs(counters)
     previous = _last_interfaces.pop(source, None)
     if current:
         _last_interfaces[source] = (now, current)
@@ -130,6 +135,7 @@ def record_sample(
     rx_rate: float | None = None,
     tx_rate: float | None = None,
     interfaces: Any = None,
+    reset_interfaces: bool = False,
     ping: Any = None,
     t: float | None = None,
 ) -> None:
@@ -142,6 +148,8 @@ def record_sample(
     if latency is not None and (not math.isfinite(latency) or latency < 0):
         latency = None
     _pending_ping.append(PingSample(source=source, t=int(now), ping=latency))
+    if reset_interfaces:
+        _last_interfaces.pop(source, None)
     _record_interfaces(source, now, interfaces)
     if rx_rate is None or tx_rate is None:
         if rx_bytes is None or tx_bytes is None:

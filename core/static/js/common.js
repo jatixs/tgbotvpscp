@@ -2116,10 +2116,8 @@ function isHolidayPeriod() {
         if (new URLSearchParams(window.location.search).has('holiday')) return true;
     } catch (_) {}
     const now = new Date();
-    return (now.getMonth() === 11 && now.getDate() === 31) || (now.getMonth() === 0 && now.getDate() <= 14);
+    return (now.getMonth() === 11 && now.getDate() >= 15) || (now.getMonth() === 0 && now.getDate() <= 15);
 }
-let snowInterval = null;
-let holidayResizeBound = false;
 
 function initHolidayMood() {
     const isHoliday = isHolidayPeriod();
@@ -2129,48 +2127,12 @@ function initHolidayMood() {
         btns.forEach(b => {
             b.classList.add('hidden');
         });
+        updateHolidayUI(false);
         stopHolidayEffects();
         return;
     }
 
-    // Reveal existing holiday buttons in submenus and headers
-    btns.forEach(b => {
-        b.classList.remove('hidden');
-    });
-
-    // Dynamic fallback: if no button exists yet, insert into the container with toggle-a11y-mode
-    if (btns.length === 0) {
-        const a11yBtns = document.querySelectorAll('[data-action="toggle-a11y-mode"]');
-        a11yBtns.forEach(a11y => {
-            if (a11y.parentNode && !a11y.parentNode.querySelector('[data-action="toggle-holiday-mode"]')) {
-                const isDropdown = a11y.classList.contains('p-2') || a11y.closest('#mobileSettingsDropdown');
-                const btn = document.createElement('button');
-                btn.setAttribute('data-action', 'toggle-holiday-mode');
-                btn.setAttribute('title', (typeof window.I18N !== 'undefined' && window.I18N.web_toggle_holiday_mode) || 'Новогоднее настроение');
-                btn.className = isDropdown
-                    ? 'p-2 rounded-xl bg-gray-200/50 dark:bg-black/30 transition text-sky-400 hover:bg-black/5 dark:hover:bg-white/10 w-full flex justify-center active:scale-95'
-                    : 'p-1.5 sm:p-2 rounded-full hover:bg-black/5 dark:hover:bg-white/10 transition active:scale-95 text-sky-400 hover:text-sky-500 dark:hover:text-sky-300 hover:scale-110 focus:ring-2 focus:ring-sky-400 focus:outline-none';
-                const icon = document.createElement('i');
-                icon.className = `icon icon-snowflake ${isDropdown ? 'h-5 w-5' : 'h-4 w-4 sm:h-5 sm:w-5'}`;
-                btn.appendChild(icon);
-                btn.onclick = toggleHolidayMood;
-                a11y.parentNode.appendChild(btn);
-            }
-        });
-    }
-
-    createHolidayStructure();
-    if (!holidayResizeBound) {
-        holidayResizeBound = true;
-        window.addEventListener('resize', () => {
-            clearTimeout(window.resizeTimer);
-            window.resizeTimer = setTimeout(() => {
-                document.getElementById('holiday-lights')?.remove();
-                createHolidayStructure();
-            }, 250);
-        });
-    }
-
+    btns.forEach(btn => btn.classList.remove('hidden'));
     const isEnabled = localStorage.getItem('holiday_mood') !== 'false';
     updateHolidayUI(isEnabled);
     if (isEnabled) {
@@ -2179,40 +2141,11 @@ function initHolidayMood() {
 }
 window.initHolidayMood = initHolidayMood;
 
-function createHolidayStructure() {
-    const host = document.querySelector('.app-topbar') || document.querySelector('nav');
-    if (!host) return;
-    const existing = document.getElementById('holiday-lights');
-    if (existing) {
-        if (existing.parentElement === host) return;
-        existing.remove();
-    }
-    let lights = document.createElement('ul');
-    lights.id = 'holiday-lights';
-    lights.className = 'lights-garland';
-    const hostWidth = host.clientWidth || window.innerWidth;
-    const spacing = window.innerWidth < 640 ? 50 : 60;
-    const count = Math.max(1, Math.floor(hostWidth / spacing));
-    for (let i = 0; i < count; i++) {
-        lights.appendChild(document.createElement('li'));
-    }
-    host.appendChild(lights);
-    if (localStorage.getItem('holiday_mood') !== 'false') lights.classList.add('garland-on');
-    if (!document.getElementById('snow-container')) {
-        const snow = document.createElement('div');
-        snow.id = 'snow-container';
-        document.body.appendChild(snow);
-    }
-}
-
 function updateHolidayUI(isActive) {
-    const btns = document.querySelectorAll('[data-action="toggle-holiday-mode"], #holidayBtn, #holidayBtnDesktop');
-    btns.forEach(btn => {
-        if (isActive) {
-            btn.classList.add('holiday-btn-active');
-        } else {
-            btn.classList.remove('holiday-btn-active');
-        }
+    document.documentElement.classList.toggle('holiday-mode', isActive);
+    document.querySelectorAll('[data-action="toggle-holiday-mode"]').forEach(btn => {
+        btn.classList.toggle('holiday-btn-active', isActive);
+        btn.setAttribute('aria-pressed', String(isActive));
     });
 }
 
@@ -2222,6 +2155,7 @@ function toggleHolidayMood() {
     localStorage.setItem('holiday_mood', newState ? 'true' : 'false');
     updateHolidayUI(newState);
     if (newState) {
+        requestSnowMotion();
         startHolidayEffects();
         if (typeof showToast === 'function') {
             showToast((typeof window.I18N !== 'undefined' && window.I18N.web_holiday_mode_on) || 'Новогоднее настроение включено');
@@ -2238,40 +2172,306 @@ window.toggleHolidayMood = toggleHolidayMood;
 document.addEventListener('app:action:toggle-holiday-mode', () => toggleHolidayMood());
 
 function startHolidayEffects() {
-    if (!document.getElementById('holiday-lights') || !document.getElementById('snow-container')) {
-        createHolidayStructure();
+    const host = document.querySelector('.app-topbar') || document.querySelector('nav');
+    if (!host) return;
+    if (!host.querySelector('#holiday-lights')) {
+        const lights = document.createElement('ul');
+        lights.id = 'holiday-lights';
+        lights.className = 'lights-garland';
+        lights.setAttribute('aria-hidden', 'true');
+        for (let i = 0; i < 20; i++) {
+            const lamp = document.createElement('li');
+            // Independent periods keep the two sizes of lights from blinking in lockstep.
+            for (const type of ['bulb', 'spark']) {
+                const cycle = 1800 + randomInteger(2400);
+                lamp.style.setProperty(`--${type}-cycle`, cycle + 'ms');
+                lamp.style.setProperty(`--${type}-delay`, -randomInteger(cycle) + 'ms');
+            }
+            lights.appendChild(lamp);
+        }
+        host.appendChild(lights);
     }
-    startSnow();
-    document.getElementById('holiday-lights')?.classList.add('garland-on');
+
+    startWidgetSnow();
+    if (document.getElementById('snow-container')) return;
+    const snow = document.createElement('div');
+    snow.id = 'snow-container';
+    snow.setAttribute('aria-hidden', 'true');
+    // Reuse a fixed set of flakes. Negative delays distribute them from the first frame.
+    for (let i = 0; i < 36; i++) {
+        const flake = document.createElement('span');
+        const crystal = i % 4 === 0;
+        flake.className = crystal ? 'snowflake icon icon-snowflake' : 'snowflake';
+        flake.style.left = randomAnimationFraction() * 98 + '%';
+        flake.style.setProperty('--size', (crystal ? 10 + randomInteger(5) : 2 + randomInteger(3)) + 'px');
+        flake.style.setProperty('--drift', (randomInteger(90) - 45) + 'px');
+        flake.style.animationDuration = (11 + randomInteger(11)) + 's';
+        flake.style.animationDelay = -randomAnimationFraction() * 22 + 's';
+        snow.appendChild(flake);
+    }
+    document.body.appendChild(snow);
+}
+
+// Sample the surface every few pixels so a brush only disturbs the snow it touches.
+function buildSnowSurface(rim, width) {
+    const count = Math.ceil(width / 3);
+    const old = rim.surface;
+    const phase = rim.phase ??= randomAnimationFraction() * Math.PI * 2;
+    rim.surface = Array.from({ length: count + 1 }, (_, i) => {
+        const x = width * i / count;
+        const edge = Math.min(1, x / 14, (width - x) / 14);
+        const depth = edge * (5.6 + 2.2 * Math.sin(x / 18 + phase) +
+            1.4 * Math.cos(x / 9 - phase) + 0.6 * Math.sin(x / 4) + randomAnimationFraction() * 0.55);
+        const prev = old?.[Math.round(i / count * (old.length - 1))];
+        return { depth, height: prev?.height ?? 0, target: prev?.target ?? 0,
+            drift: 0, delay: prev?.delay ?? performance.now() + randomInteger(2400) };
+    });
+    rim.lastPaint = performance.now();
+    paintSnow(rim);
+}
+
+function paintSnow(rim) {
+    clearTimeout(rim.rest);
+    rim.rest = null;
+    cancelAnimationFrame(rim.frame);
+    rim.frame = null;
+    if (!rim.isConnected || !rim.closest('.holiday-mode')) return;
+    const now = performance.now();
+    const dt = (now - rim.lastPaint) / 1000;
+    rim.lastPaint = now;
+    let moving = false;
+    let growing = false;
+    const points = rim.surface.map((cell, i, cells) => {
+        if (now >= cell.delay) {
+            // New powder collects slowly. Excess snow left by a swipe settles faster.
+            cell.target += Math.min(cell.depth - cell.target, dt * (0.23 + cell.depth / 48));
+        }
+        cell.drift *= Math.exp(-dt * 5);
+        const goal = Math.min(11.5, cell.target + cell.drift);
+        cell.height += (goal - cell.height) * (1 - Math.exp(-dt * 21));
+        if (Math.abs(cell.height - goal) > 0.12 || cell.drift > 0.08) moving = true;
+        if (cell.target < cell.depth) growing = true;
+        return (100 * i / (cells.length - 1)).toFixed(2) + '% ' + (12 - cell.height).toFixed(2) + 'px';
+    });
+    rim.style.clipPath = 'polygon(0 12px,' + points.join(',') + ',100% 12px)';
+    if (moving) rim.frame = requestAnimationFrame(() => paintSnow(rim));
+    else if (growing) rim.rest = setTimeout(() => paintSnow(rim), 240);
+}
+
+function scatterSnow(x, y, vx, vy, amount) {
+    const snow = document.getElementById('snow-container');
+    if (!snow || amount < 0.6) return;
+    const speed = Math.min(1.6, Math.hypot(vx, vy));
+    const count = Math.min(Math.ceil(amount / 4), 12, 108 - snow.childElementCount);
+    for (let i = 0; i < count; i++) {
+        const particle = document.createElement('span');
+        particle.className = 'snow-grain';
+        const fine = randomAnimationFraction() < 0.72;
+        const size = fine ? 1 + randomAnimationFraction() * 1.6 : 3 + randomAnimationFraction() * 2;
+        const drag = fine ? 4 : 1.8;
+        const gravity = fine ? 420 : 930;
+        const launch = (40 + 90 * speed) * (0.45 + randomAnimationFraction());
+        const lateral = Math.max(-1.6, Math.min(1.6, vx)) * (90 + randomInteger(110)) + randomInteger(96) - 48;
+        const duration = (fine ? 0.62 : 0.39) + randomAnimationFraction() * 0.22;
+        particle.style.cssText = `left:${x + randomInteger(14) - 7}px;top:${y}px;width:${size}px;height:${size}px`;
+        snow.appendChild(particle);
+        // Precompute ballistic paths so the compositor can run the spray independently.
+        const frames = Array.from({ length: 13 }, (_, j) => {
+            const t = duration * j / 12;
+            const travel = (1 - Math.exp(-drag * t)) / drag;
+            const dx = lateral * travel;
+            const dy = gravity * t * t / 2 - launch * travel;
+            return { transform: `translate(${dx}px,${dy}px) rotate(${lateral * t}deg)`,
+                opacity: Math.min(1, (12 - j) / 6) };
+        });
+        particle.animate(frames, duration * 1000).onfinish = () => particle.remove();
+    }
+}
+
+function brushSnow(rim, rect, from, to, elapsed, radius) {
+    const cells = rim.surface;
+    if (!cells) return;
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const speed = Math.min(1, Math.hypot(dx, dy) / elapsed);
+    const direction = Math.sign(dx);
+    const brush = radius + speed * 5;
+    const now = performance.now();
+    let displaced = 0;
+    let contact = 0;
+    const ridge = [];
+    for (let i = 0; i < cells.length; i++) {
+        const cell = cells[i];
+        const x = rect.left + rect.width * i / (cells.length - 1);
+        const y = rect.bottom - 1 - cell.height / 2;
+        const t = Math.max(0, Math.min(1, ((x - from.x) * dx + (y - from.y) * dy) / (dx * dx + dy * dy || 1)));
+        const distance = Math.hypot(x - from.x - dx * t, y - from.y - dy * t);
+        if (distance < brush) {
+            const pressure = 1 - (distance / brush) ** 2;
+            const removed = cell.target * pressure;
+            displaced += removed;
+            contact += x * removed;
+            cell.target -= removed;
+            cell.drift *= 1 - pressure;
+            cell.delay = now + 1600;
+        } else if (distance < brush + 10 && (!direction || (x - to.x) * direction > 0)) {
+            ridge.push(cell);
+        }
+    }
+    if (displaced < 0.05) return;
+    for (const cell of ridge) {
+        cell.drift = Math.min(5, cell.drift + displaced * (0.65 - speed * 0.4) / ridge.length);
+    }
+    scatterSnow(contact / displaced, rect.bottom - 4, dx / elapsed, dy / elapsed, displaced);
+    if (!rim.frame) {
+        rim.lastPaint = now;
+        rim.frame = requestAnimationFrame(() => paintSnow(rim));
+    }
+}
+
+function shakeWidgetSnow(grid, direction) {
+    const now = performance.now();
+    for (const rim of grid.querySelectorAll('.snow-rim')) {
+        const rect = rim.getBoundingClientRect();
+        if (!rim.surface || !rect.width) continue;
+        const visible = rect.bottom > 0 && rect.top < window.innerHeight;
+        const depth = rim.surface.reduce((sum, cell) => sum + cell.height, 0) / rim.surface.length;
+        for (const cell of rim.surface) {
+            cell.target = 0;
+            cell.drift = 0;
+            cell.delay = now + 1600 + randomInteger(1100);
+        }
+        if (visible && depth > 0.4) {
+            for (const fraction of [0.2, 0.5, 0.8]) {
+                scatterSnow(rect.left + rect.width * fraction, rect.top + 6,
+                    direction * (0.45 + randomAnimationFraction()), 0.7, depth * 3);
+            }
+        }
+        rim.lastPaint = now;
+        paintSnow(rim);
+    }
+}
+
+let snowMotionPermission;
+
+// Request sensor access only on a holiday gesture, never during page load.
+async function requestSnowMotion() {
+    const motion = window.DeviceMotionEvent;
+    if (!window.isSecureContext || !navigator.maxTouchPoints ||
+        typeof motion?.requestPermission !== 'function' || snowMotionPermission) return;
+    snowMotionPermission = 'pending';
+    try {
+        snowMotionPermission = await motion.requestPermission();
+    } catch {
+        snowMotionPermission = null;
+    }
+}
+
+function bindSnowShake(grid, signal) {
+    if (!window.DeviceMotionEvent || !window.isSecureContext || !navigator.maxTouchPoints) return;
+    let gravity;
+    let peak;
+    let cooldown = 0;
+    function detectShake(event) {
+        const time = event.timeStamp;
+        if (time < cooldown || document.hidden || !grid.isConnected ||
+            document.documentElement.matches('.perf-mode, .a11y-mode') ||
+            window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        // Estimate gravity only on devices that lack linear acceleration.
+        const linear = event.acceleration?.x != null;
+        const sample = linear ? event.acceleration : event.accelerationIncludingGravity;
+        if (sample?.x == null) return;
+        let vector = [sample.x, sample.y, sample.z];
+        if (!linear) {
+            gravity ??= vector.slice();
+            vector = vector.map((value, i) => {
+                gravity[i] += (value - gravity[i]) * 0.12;
+                return value - gravity[i];
+            });
+        }
+        const strength = Math.hypot(...vector);
+        if (strength < 12) return;
+        if (!peak || time - peak.time > 340) {
+            peak = { vector, strength, time, count: 1 };
+            return;
+        }
+        const dot = vector.reduce((sum, value, i) => sum + value * peak.vector[i], 0);
+        if (time - peak.time < 45 || dot > -0.5 * strength * peak.strength) return;
+        peak = { vector, strength, time, count: peak.count + 1 };
+        if (peak.count < 3) return;
+        cooldown = time + 1800;
+        peak = null;
+        shakeWidgetSnow(grid, -Math.sign(vector[0]));
+    }
+    window.addEventListener('devicemotion', detectShake, { signal, passive: true });
+}
+
+let activeSnowController;
+
+function startWidgetSnow() {
+    const grid = document.getElementById('dashboardBlocksContainer');
+    if (activeSnowController && activeSnowController !== grid?.snowController) activeSnowController.abort();
+    if (!grid || grid.snowController) return;
+    clearTimeout(grid.snowMeltTimer);
+    const controller = new AbortController();
+    const observer = new ResizeObserver(entries => {
+        for (const { target: rim, contentRect } of entries) {
+            if (!contentRect.width) continue;
+            buildSnowSurface(rim, contentRect.width);
+        }
+    });
+    controller.signal.addEventListener('abort', () => observer.disconnect());
+    grid.querySelectorAll('.dashboard-block').forEach(card => {
+        let rim = card.querySelector('.snow-rim');
+        if (!rim) {
+            rim = document.createElement('span');
+            rim.className = 'snow-rim';
+            rim.setAttribute('aria-hidden', 'true');
+            card.appendChild(rim);
+        }
+        observer.observe(rim);
+    });
+
+    // Touch scrolling cancels pointer events. Follow passive touch moves instead.
+    let previous;
+    function sweep(event) {
+        const point = event.touches?.[0] || event;
+        const to = { x: point.clientX, y: point.clientY, time: event.timeStamp };
+        const from = previous && event.type !== 'touchstart' && to.time - previous.time < 100
+            ? previous : to;
+        previous = to;
+        const elapsed = Math.max(5, to.time - from.time);
+        const radius = event.touches ? 21 : 12;
+        for (const rim of grid.querySelectorAll('.snow-rim')) {
+            const rect = rim.getBoundingClientRect();
+            const reach = radius + 5;
+            if (!rect.width || Math.max(from.y, to.y) < rect.top - reach ||
+                Math.min(from.y, to.y) > rect.bottom + reach ||
+                Math.max(from.x, to.x) < rect.left - reach || Math.min(from.x, to.x) > rect.right + reach) continue;
+            brushSnow(rim, rect, from, to, elapsed, radius);
+            if (event.type === 'touchstart' && !snowMotionPermission) {
+                grid.addEventListener('touchend', requestSnowMotion, { ...options, once: true });
+            }
+        }
+    }
+    const options = { passive: true, signal: controller.signal };
+    grid.addEventListener('mousemove', sweep, options);
+    grid.addEventListener('touchstart', sweep, options);
+    grid.addEventListener('touchmove', sweep, options);
+    grid.snowController = controller;
+    activeSnowController = controller;
+    bindSnowShake(grid, controller.signal);
 }
 
 function stopHolidayEffects() {
-    stopSnow();
-    document.getElementById('holiday-lights')?.classList.remove('garland-on');
-}
-
-function startSnow() {
-    if (snowInterval) return;
-    const container = document.getElementById('snow-container');
-    if (!container) return;
-    const icons = ['❄', '❅', '❆'];
-    snowInterval = setInterval(() => {
-        const s = document.createElement('div');
-        s.className = 'snowflake';
-        s.innerText = icons.at(randomInteger(icons.length));
-        s.style.left = randomAnimationFraction() * 100 + 'vw';
-        s.style.animationDuration = (randomAnimationFraction() * 3 + 4) + 's';
-        s.style.opacity = randomAnimationFraction() * 0.7;
-        s.style.fontSize = (randomAnimationFraction() * 8 + 8) + 'px';
-        container.appendChild(s);
-        setTimeout(() => s.remove(), 6000);
-    }, 300);
-}
-
-function stopSnow() {
-    clearInterval(snowInterval);
-    snowInterval = null;
-    if (document.getElementById('snow-container')) document.getElementById('snow-container').innerHTML = '';
+    document.getElementById('holiday-lights')?.remove();
+    document.getElementById('snow-container')?.remove();
+    activeSnowController?.abort();
+    activeSnowController = null;
+    const grid = document.getElementById('dashboardBlocksContainer');
+    if (!grid?.snowController) return;
+    delete grid.snowController;
+    grid.snowMeltTimer = setTimeout(() => grid.querySelectorAll('.snow-rim').forEach(rim => rim.remove()), 1550);
 }
 
 window._isSessionExpired = false;

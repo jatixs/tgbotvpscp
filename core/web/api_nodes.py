@@ -141,10 +141,7 @@ def _build_nodes_monitor_payload(all_nodes: dict[str, dict[str, Any]], *, now: f
                 "disk": stats.get("disk", 0),
                 "uptime": stats.get("uptime", 0),
                 "ping": encrypt_for_web(ping) if ping is not None else "",
-                "traffic": {
-                    "rx": stats.get("net_rx", 0),
-                    "tx": stats.get("net_tx", 0),
-                },
+                **nodes_db.node_network_summary(stats),
                 "last_seen": last_seen,
                 "availability": availability,
             }
@@ -519,6 +516,7 @@ async def handle_nodes_list_json(request: web.Request) -> web.StreamResponse:
                 "cpu": stats.get("cpu", 0),
                 "ram": stats.get("ram", 0),
                 "disk": stats.get("disk", 0),
+                **nodes_db.node_network_summary(stats),
                 "availability": availability,
             }
         )

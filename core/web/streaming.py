@@ -578,8 +578,7 @@ async def handle_sse_stream(request: web.Request) -> web.StreamResponse:
                         "ram": stats.get("ram", 0),
                         "disk": stats.get("disk", 0),
                         "ping": encrypt_for_web(stats.get("ping", "")),
-                        "net_rx_speed": stats.get("net_rx_speed", 0),
-                        "net_tx_speed": stats.get("net_tx_speed", 0),
+                        **nodes_db.node_network_summary(stats),
                     }
                 )
             await _write_sse(response, "nodes_list", {"nodes": nodes_data})

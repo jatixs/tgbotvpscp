@@ -393,29 +393,36 @@ def cmd_integrity(args):
         json_mode = getattr(args, "json", False)
         verbose = getattr(args, "verbose", False)
 
-        report = check_project_integrity(branch=branch, repo_root=base_dir, fetch=fetch)
+        report = check_project_integrity(
+            branch=branch, repo_root=base_dir, fetch=fetch, upstream=getattr(args, "upstream", False)
+        )
         if json_mode:
             print(json.dumps(report.to_dict(), indent=2, ensure_ascii=False))
             return 0 if report.status in ("OK", "CUSTOM_ACTIVE") else 1
 
-        print(f"\n🔍 Проверка целостности проекта (SHA-256 vs origin/{branch})")
+        print(f"\n🔍 Проверка целостности проекта (SHA-256 vs {report.baseline or branch})")
         print(f"   Проверено системных файлов: {report.total_checked}")
         print(f"   Совпадений SHA-256: {report.matches_count}")
 
+        if report.incoming_files:
+            print(f"   Изменений в origin/{report.branch}: {len(report.incoming_files)}")
+
         if report.status == "OK":
-            print("   ✅ Целостность подтверждена: системный код полностью совпадает с веткой main.")
+            print("   ✅ Целостность подтверждена: системный код совпадает с проверяемой ревизией.")
         elif report.status == "CUSTOM_ACTIVE":
             print("   ✅ Системные файлы чисты. Активны кастомные дополнения (изолированы от Git):")
             for cf in report.custom_files:
                 print(f"      🧩 [{cf.category}] {cf.rel_path}")
         elif report.status == "MODIFIED":
-            print(f"   ⚠️ Обнаружены локальные изменения системных файлов ({len(report.modified_files)}):")
+            label = "Расхождения с удалённой веткой" if getattr(args, "upstream", False) else "Локальные изменения системных файлов"
+            print(f"   ⚠️ {label} ({len(report.modified_files)}):")
             for mf in report.modified_files:
                 if verbose:
-                    print(f"      • {mf.rel_path} (Локальный: {mf.local_sha256[:10]}..., Upstream: {mf.remote_sha256[:10]}...)")
+                    print(f"      • {mf.rel_path} (Локальный: {mf.local_sha256[:10]}..., Эталон: {mf.remote_sha256[:10]}...)")
                 else:
                     print(f"      • {mf.rel_path} [{mf.status}]")
-            print("   💡 Используйте 'tgcp-bot integrity backup' для сохранения копии перед обновлением.")
+            if not getattr(args, "upstream", False):
+                print("   💡 Используйте 'tgcp-bot integrity backup' для сохранения копии перед обновлением.")
         elif report.status == "ERROR":
             print(f"   ❌ Ошибка: {report.error_message}")
             return 1
@@ -605,6 +612,7 @@ def main(argv=None):
         help="Действие: check (по умолчанию), backup, new-module, new-page, list-custom",
     )
     p_integ.add_argument("name", nargs="?", default="", help="Имя кастомного модуля или страницы")
+    p_integ.add_argument("--upstream", action="store_true", help="Сравнить с origin/<ветка> вместо установленной версии")
     p_integ.add_argument("--branch", type=str, default="main", help="Целевая ветка Git (по умолчанию main)")
     p_integ.add_argument("--fetch", action="store_true", help="Сделать git fetch origin перед проверкой")
     p_integ.add_argument("--json", action="store_true", help="Вывод в формате JSON")

@@ -139,7 +139,9 @@ window.initDashboard = function () {
         window.switchLogType('bot');
     }
 
-    initDashboardUptimeTooltip();
+    window.hideDashboardAvailabilityPopover = initDashboardTooltip('dashboardModalUptimeTrigger', 'dashboardAvailabilityPopover');
+    window.hideNodeVolumeHint = initDashboardTooltip('nodesList', 'nodeVolumeHint', '.node-volume-trigger');
+    window.hideDashboardSpeedHint = initDashboardTooltip('dashboardTrafficTrigger', 'dashboardSpeedHint');
     if (typeof window.renderDashboardBillingCard === 'function') window.renderDashboardBillingCard();
     if (typeof updateQuickStatCharts === 'function') updateQuickStatCharts();
 
@@ -257,9 +259,6 @@ function startNodeChartRanges() {
         canvasId: 'nodeNetChart',
         getSource,
         network: true,
-        onInterfaceChange: () => {
-            renderNodeModalTraffic();
-        },
         getValues: point => [point.rx, point.tx, point.ping],
         render: renderNodeNetChart
     }).start();
@@ -408,8 +407,6 @@ function getNodeUiParams(node) {
 function updateNodesListUI(data) {
     try {
         allNodesData = (data.nodes || []).map(node => {
-            node.rxSpeed = node.net_rx_speed || 0;
-            node.txSpeed = node.net_tx_speed || 0;
             const decryptedPing = typeof window.decryptData === 'function' ? window.decryptData(node.ping) : node.ping;
             node.ping = decryptedPing !== '' && decryptedPing != null && !Number.isNaN(Number(decryptedPing)) ? Number(decryptedPing) : null;
             return node;
@@ -525,20 +522,7 @@ function updateVisibleNodes(elements, dataList) {
             diskEl.className = `text-xs font-mono font-bold ${ui.diskColor}`;
         }
         
-        const rxElVal = el.querySelector('[data-ref="rx-val"]');
-        const rxElUnit = el.querySelector('[data-ref="rx-unit"]');
-        if (rxElVal && rxElUnit) {
-            const rxP = formatSpeed(nodeData.rxSpeed).split(' ');
-            rxElVal.innerText = rxP[0] || '0.00';
-            rxElUnit.innerText = rxP[1] || 'Kbps';
-        }
-        const txElVal = el.querySelector('[data-ref="tx-val"]');
-        const txElUnit = el.querySelector('[data-ref="tx-unit"]');
-        if (txElVal && txElUnit) {
-            const txP = formatSpeed(nodeData.txSpeed).split(' ');
-            txElVal.innerText = txP[0] || '0.00';
-            txElUnit.innerText = txP[1] || 'Kbps';
-        }
+        renderNodeNetwork(el.querySelector('.node-network'), nodeData.id, nodeData);
 
         const stDot = el.querySelector('[data-ref="status-dot"]');
         if (stDot) {
@@ -568,7 +552,6 @@ function updateVisibleNodes(elements, dataList) {
                 stPing.style.display = 'none';
             }
         }
-        el.setAttribute('onclick', `openNodeDetails('${valB}', '${ui.statusColor}')`);
     }
     return true;
 }
@@ -664,6 +647,7 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 function renderNodesList() {
+    window.hideNodeVolumeHint?.();
     const container = document.getElementById('nodesList');
     if (!container) return;
 
@@ -730,13 +714,6 @@ function renderNextNodeBatch() {
 
     const html = batch.map(node => {
         const ui = getNodeUiParams(node);
-        const rxP = formatSpeed(node.rxSpeed).split(' ');
-        const rxVal = rxP[0] || '0.00';
-        const rxUnit = rxP[1] || 'Kbps';
-        const txP = formatSpeed(node.txSpeed).split(' ');
-        const txVal = txP[0] || '0.00';
-        const txUnit = txP[1] || 'Kbps';
-
         const pingVal = node.ping != null && node.ping !== '' && !isNaN(node.ping) ? parseFloat(node.ping) : null;
         let pingHtml = '';
         if (pingVal !== null) {
@@ -764,6 +741,12 @@ function renderNextNodeBatch() {
                     <div class="min-w-0 flex-1">
                         <div class="flex items-center gap-2">
                             <div data-ref="name" class="font-bold text-sm text-gray-900 dark:text-white truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 transition">${window.replaceEmojisWithFlagsHTML(escapeHtml(node.name))}</div>
+                            <button type="button" class="node-volume-trigger node-network" data-action="stop-propagation"
+                                    aria-label="${escapeHtml(window.I18N?.web_node_traffic || 'Traffic')}" aria-describedby="nodeVolumeHint" aria-expanded="false">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                                </svg>
+                            </button>
                         </div>
                         <div class="flex items-center gap-2 mt-1 min-w-0">
                             ${window.renderNodeIpBadge(node)}
@@ -792,17 +775,17 @@ function renderNextNodeBatch() {
                     <div class="node-stat-col-wide text-center flex-1 sm:flex-none">
                         <div class="flex items-center justify-center gap-0.5 mb-0.5">
                             <svg class="w-3 h-3 text-green-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 14l-7 7m0 0l-7-7m7 7V3"/></svg>
-                            <span data-ref="rx-unit" class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">${rxUnit}</span>
+                            <span data-ref="rx-unit" class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">—</span>
                         </div>
-                        <div data-ref="rx-val" class="text-xs font-mono font-bold text-green-500 dark:text-green-400" style="font-variant-numeric:tabular-nums">${rxVal}</div>
+                        <div data-ref="rx-val" class="text-xs font-mono font-bold text-green-500 dark:text-green-400" style="font-variant-numeric:tabular-nums">—</div>
                     </div>
 
                     <div class="node-stat-col-wide text-center flex-1 sm:flex-none">
                         <div class="flex items-center justify-center gap-0.5 mb-0.5">
                             <svg class="w-3 h-3 text-blue-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 10l7-7m0 0l7 7m-7-7v18"/></svg>
-                            <span data-ref="tx-unit" class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">${txUnit}</span>
+                            <span data-ref="tx-unit" class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">—</span>
                         </div>
-                        <div data-ref="tx-val" class="text-xs font-mono font-bold text-blue-500 dark:text-blue-400" style="font-variant-numeric:tabular-nums">${txVal}</div>
+                        <div data-ref="tx-val" class="text-xs font-mono font-bold text-blue-500 dark:text-blue-400" style="font-variant-numeric:tabular-nums">—</div>
                     </div>
                 </div>
             </div>
@@ -811,6 +794,8 @@ function renderNextNodeBatch() {
 
     container.insertAdjacentHTML('beforeend', html);
     window.initializeIpBadges(container);
+    const rows = container.querySelectorAll('.node-network');
+    batch.forEach((node, i) => renderNodeNetwork(rows[rows.length - batch.length + i], node.id, node));
     renderedCount += batch.length;
 }
 
@@ -1252,7 +1237,9 @@ function showPillTooltip(pill, idx) {
         ${detailsHtml}
     `);
 
-    tooltip.style.left = `${Math.round(rect.left + rect.width / 2)}px`;
+    const edge = tooltip.offsetWidth / 2 + 12;
+    const center = Math.max(edge, Math.min(rect.left + rect.width / 2, window.innerWidth - edge));
+    tooltip.style.left = `${Math.round(center)}px`;
     tooltip.style.top = `${Math.round(rect.top - 8)}px`;
     tooltip.classList.add('active');
 }
@@ -2329,7 +2316,7 @@ function setModalLoading() {
     const modal = document.getElementById('nodeModal');
     if (!modal) return;
 
-    const fields = ['modalNodeName', 'modalNodeIp', 'modalNodeId', 'modalNodeUptime', 'modalNodeRam', 'modalNodeDisk', 'modalNodeTraffic', 'dashboardAvailabilityCurrentUptime', 'dashboardAvailabilityLastOutage', 'dashboardAvailabilityLastReboot', 'dashboardAvailabilityTotalUptime', 'dashboardAvailabilityTotalDowntime', 'dashboardAvailabilityInternetDowntime', 'dashboardAvailabilityPhysicalDowntime', 'dashboardAvailabilityNote'];
+    const fields = ['modalNodeName', 'modalNodeIp', 'modalNodeId', 'modalNodeUptime', 'modalNodeRam', 'modalNodeDisk', 'dashboardAvailabilityCurrentUptime', 'dashboardAvailabilityLastOutage', 'dashboardAvailabilityLastReboot', 'dashboardAvailabilityTotalUptime', 'dashboardAvailabilityTotalDowntime', 'dashboardAvailabilityInternetDowntime', 'dashboardAvailabilityPhysicalDowntime', 'dashboardAvailabilityNote'];
     fields.forEach(id => {
         const el = document.getElementById(id);
         if (el) el.innerText = '...';
@@ -2364,74 +2351,87 @@ function setModalLoading() {
     loader.classList.remove('opacity-0');
 }
 
-function initDashboardUptimeTooltip() {
-    const trigger = document.getElementById('dashboardModalUptimeTrigger');
-    const popover = document.getElementById('dashboardAvailabilityPopover');
-    if (!trigger || !popover || trigger.dataset.tooltipInit) return;
-    trigger.dataset.tooltipInit = '1';
+function positionDashboardHint(trigger, popover) {
+    const rect = trigger.getBoundingClientRect();
+    popover.classList.remove('hidden');
+    const { width, height } = popover.getBoundingClientRect();
+    const left = Math.min(rect.left, window.innerWidth - width - 12);
+    const below = window.innerHeight - rect.bottom;
+    const top = below >= height + 16 || below >= rect.top ? rect.bottom + 8 : rect.top - height - 8;
+    popover.style.left = Math.max(8, left) + 'px';
+    popover.style.top = Math.max(8, Math.min(top, window.innerHeight - height - 8)) + 'px';
+}
 
-    let leaveTimeout = null;
+function initDashboardTooltip(triggerId, popoverId, selector) {
+    const root = document.getElementById(triggerId);
+    const popover = document.getElementById(popoverId);
+    if (!root || !popover) return;
+    if (root.hideTooltip) return root.hideTooltip;
 
-    function isVisible() {
-        return !popover.classList.contains('hidden');
-    }
+    let trigger, leaveTimeout;
+    const isVisible = () => !!trigger;
+    const find = e => selector ? e.target.closest(selector) : root;
 
-    function positionAndShow() {
-        const rect = trigger.getBoundingClientRect();
-        const popW = 288;
-        const vpW = window.innerWidth;
-        const vpH = window.innerHeight;
-
-        popover.classList.remove('hidden');
-        popover.style.opacity = '0';
-
-        let left = rect.left;
-        if (left + popW > vpW - 16) left = vpW - popW - 16;
-        if (left < 8) left = 8;
-
-        const spaceBelow = vpH - rect.bottom - 8;
-        const spaceAbove = rect.top - 8;
-        let top;
-        if (spaceBelow >= 260 || spaceBelow >= spaceAbove) {
-            top = rect.bottom + 8;
-        } else {
-            top = rect.top - 260;
-        }
-        popover.style.top = top + 'px';
-        popover.style.left = left + 'px';
-
+    function positionAndShow(next) {
+        clearTimeout(leaveTimeout);
+        trigger?.setAttribute('aria-expanded', 'false');
+        trigger = next;
         trigger.setAttribute('aria-expanded', 'true');
-        requestAnimationFrame(() => { popover.style.opacity = '1'; });
+        const sample = networkSamples.get(trigger);
+        if (sample) renderNodeNetwork(trigger, sample.id, sample.stats);
+        positionDashboardHint(trigger, popover);
+        popover.style.opacity = '1';
     }
 
     function hidePopover() {
+        clearTimeout(leaveTimeout);
         popover.style.opacity = '0';
-        trigger.setAttribute('aria-expanded', 'false');
+        trigger?.setAttribute('aria-expanded', 'false');
+        trigger = null;
         setTimeout(() => {
-            if (popover.style.opacity === '0') popover.classList.add('hidden');
+            if (!isVisible()) popover.classList.add('hidden');
         }, 150);
     }
 
-    trigger.addEventListener('mouseenter', () => { clearTimeout(leaveTimeout); positionAndShow(); });
-    trigger.addEventListener('mouseleave', () => { leaveTimeout = setTimeout(hidePopover, 100); });
-    popover.addEventListener('mouseenter', () => { clearTimeout(leaveTimeout); });
-    popover.addEventListener('mouseleave', () => { leaveTimeout = setTimeout(hidePopover, 100); });
-
-    trigger.addEventListener('click', (e) => {
-        if (isVisible()) hidePopover(); else positionAndShow();
+    root.addEventListener('pointerover', e => {
+        const next = find(e);
+        if (next && e.pointerType !== 'touch' && !next.contains(e.relatedTarget)) positionAndShow(next);
+    });
+    function leave(e) {
+        if (e.pointerType !== 'touch') leaveTimeout = setTimeout(hidePopover, 120);
+    }
+    root.addEventListener('pointerout', e => {
+        if (trigger && find(e) === trigger && !trigger.contains(e.relatedTarget)) leave(e);
+    });
+    popover.addEventListener('pointerenter', () => clearTimeout(leaveTimeout));
+    popover.addEventListener('pointerleave', leave);
+    root.addEventListener('focusin', e => {
+        const next = find(e);
+        if (next?.matches(':focus-visible')) positionAndShow(next);
+    });
+    root.addEventListener('focusout', e => {
+        if (trigger && find(e) === trigger && !popover.contains(e.relatedTarget)) hidePopover();
+    });
+    root.addEventListener('click', e => {
+        const next = find(e);
+        if (!next) return;
+        if (trigger === next) hidePopover(); else positionAndShow(next);
         e.stopPropagation();
     });
-    trigger.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (isVisible()) hidePopover(); else positionAndShow(); }
+    root.addEventListener('keydown', e => {
+        if (!find(e)) return;
+        if (!selector && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); root.click(); }
         if (e.key === 'Escape') hidePopover();
     });
-    document.addEventListener('click', (e) => {
-        if (!trigger.contains(e.target) && !popover.contains(e.target)) { if (isVisible()) hidePopover(); }
+    document.addEventListener('click', e => {
+        if (trigger && !trigger.contains(e.target) && !popover.contains(e.target)) hidePopover();
     });
-    window.addEventListener('resize', () => { if (isVisible()) positionAndShow(); });
-
-    window.hideDashboardAvailabilityPopover = hidePopover;
+    window.addEventListener('resize', () => { if (trigger) positionAndShow(trigger); });
+    window.addEventListener('scroll', e => { if (trigger && !popover.contains(e.target)) hidePopover(); }, true);
+    root.hideTooltip = hidePopover;
+    return hidePopover;
 }
+
 
 function getDashboardAvailabilityNote(availability) {
     if (!availability || !availability.has_ongoing_outage) return '';
@@ -2452,7 +2452,7 @@ function removeModalLoading() {
 }
 
 async function openNodeDetails(nodeId, color) {
-    lastNodeDetailsData = null;
+    renderNodeNetwork(document.getElementById("modalNodeTraffic"), nodeId, {});
     const modal = document.getElementById('nodeModal');
     if (modal) {
         setModalLoading();
@@ -2565,8 +2565,7 @@ function updateNodeDetailsUI(data) {
         document.getElementById('modalNodeDisk').innerText = "-";
     }
 
-    lastNodeDetailsData = data;
-    renderNodeModalTraffic(data);
+    renderNodeNetwork(document.getElementById('modalNodeTraffic'), data.id, stats);
 
     document.getElementById('dashboardAvailabilityLabelCurrentUptime').innerText = window.I18N?.web_nodes_monitor_current_uptime || 'Current uptime';
     document.getElementById('dashboardAvailabilityLabelLastOutage').innerText = window.I18N?.web_nodes_monitor_last_outage || 'Last outage';
@@ -2607,52 +2606,65 @@ function updateNodeDetailsUI(data) {
     }
 }
 
-let lastNodeDetailsData = null;
+// Bind each visible card or modal to its latest sample without retaining removed cards.
+const networkSamples = new WeakMap();
 
-function renderNodeModalTraffic(data) {
-    data = data || lastNodeDetailsData;
-    if (!data?.stats) return;
-    const stats = data.stats;
-    const name = nodeNetRangeCtl?.getInterface() || '';
-
-    let rx = stats.net_rx;
-    let tx = stats.net_tx;
-
-    if (name) {
-        const counters = stats.interfaces?.[name] || stats.interface_counters?.[name];
-        if (Array.isArray(counters)) {
-            rx = counters[0];
-            tx = counters[1];
-        } else if (counters && typeof counters === 'object') {
-            rx = counters.bytes_recv ?? counters.rx;
-            tx = counters.bytes_sent ?? counters.tx;
-        } else {
-            rx = undefined;
-            tx = undefined;
-        }
+function renderNodeNetwork(row, id, stats, animate = false) {
+    if (!row) return;
+    networkSamples.set(row, { id: String(id), stats });
+    const data = window.nodeNetwork.resolve(id, stats);
+    const card = row.closest('[data-action="open-node-details"]');
+    const motion = animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
+        !document.documentElement.classList.contains('perf-mode');
+    function reveal(el) {
+        if (motion) el?.animate?.([{ opacity: 0.45, transform: 'translateY(3px)' },
+            { opacity: 1, transform: 'translateY(0)' }], { duration: 240, easing: 'ease-out' });
     }
 
-    const badgeEl = document.getElementById('modalNodeTrafficInterface');
-    if (badgeEl) {
-        if (name) {
-            badgeEl.textContent = name;
-            badgeEl.classList.remove('hidden');
-        } else {
-            badgeEl.classList.add('hidden');
+    const hint = row.id === 'modalNodeTraffic' ? document.getElementById('dashboardSpeedHint') : null;
+    const volumeHint = card && row.getAttribute('aria-expanded') === 'true'
+        ? document.getElementById('nodeVolumeHint') : null;
+    if (volumeHint) volumeHint.querySelector('[data-interface-name]').textContent = data.name;
+    const labels = [];
+    if (data.name) labels.push(data.name);
+    for (const dir of ['rx', 'tx']) {
+        const bytes = data[dir];
+        const rate = data[`${dir}Speed`];
+        const speed = Number.isFinite(rate) ? formatSpeed(rate) : '—';
+        const volume = Number.isFinite(bytes) ? formatBytes(bytes) : '—';
+        const arrow = dir === 'rx' ? '↓' : '↑';
+        labels.push(`${arrow} ${volume}${card || hint ? '' : ' · ' + speed}`);
+        if (hint) {
+            const target = hint.querySelector(`[data-rate="${dir}"]`);
+            target.textContent = speed;
+            reveal(target);
+        }
+        if (card) {
+            if (volumeHint) volumeHint.querySelector(`[data-volume="${dir}"]`).textContent = volume;
+            const [value, unit = ''] = speed.split(' ');
+            const target = card.querySelector(`[data-ref="${dir}-val"]`);
+            target.textContent = value;
+            card.querySelector(`[data-ref="${dir}-unit"]`).textContent = unit;
+            reveal(target.parentElement);
         }
     }
-
-    const trafficEl = document.getElementById('modalNodeTraffic');
-    if (trafficEl) {
-        if (rx !== undefined && tx !== undefined && rx !== null && tx !== null) {
-            trafficEl.innerText = `↓ ${formatBytes(rx)}  ↑ ${formatBytes(tx)}`;
-        } else if (stats.net_rx !== undefined) {
-            trafficEl.innerText = `↓ ${formatBytes(stats.net_rx)}  ↑ ${formatBytes(stats.net_tx)}`;
-        } else {
-            trafficEl.innerText = "-";
-        }
+    if (card) return;
+    if (row.children.length !== labels.length) {
+        row.replaceChildren(...labels.map(() => document.createElement('span')));
     }
+    row.classList.toggle('has-interface', !!data.name);
+    labels.forEach((label, index) => {
+        if (row.children[index].textContent !== label) row.children[index].textContent = label;
+    });
+    reveal(row);
 }
+
+window.nodeNetwork?.subscribe(id => {
+    document.querySelectorAll('.node-network').forEach(row => {
+        const sample = networkSamples.get(row);
+        if (sample?.id === id) renderNodeNetwork(row, id, sample.stats, true);
+    });
+});
 
 function closeNodeModal() {
     if (typeof window.collapseChartModal === 'function') window.collapseChartModal();
@@ -2662,9 +2674,7 @@ function closeNodeModal() {
     }
     removeModalLoading();
     stopNodeChartRanges();
-    lastNodeDetailsData = null;
-    const badgeEl = document.getElementById('modalNodeTrafficInterface');
-    if (badgeEl) badgeEl.classList.add('hidden');
+    window.hideDashboardSpeedHint?.();
     if (typeof window.hideDashboardAvailabilityPopover === 'function') window.hideDashboardAvailabilityPopover();
     if (nodeSSESource) {
         nodeSSESource.close();
