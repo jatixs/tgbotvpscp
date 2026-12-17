@@ -2224,7 +2224,44 @@ html.amoled #node-modal-loader {
     font-variant-numeric: tabular-nums;
 }
 
-.node-network-compact { font-size: 10px; }
+.node-volume-trigger {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    margin: -5px -5px -5px -8px;
+    border-radius: 50%;
+    color: var(--accent-cyan);
+    transition: background .18s, transform .18s;
+}
+.node-volume-trigger:is(:hover, :focus-visible, [aria-expanded="true"]) {
+    background: var(--surface-hover);
+    outline: 1px solid var(--border-glow);
+}
+.node-volume-trigger:active { transform: scale(.9); }
+
+.network-hint {
+    width: min(224px, calc(100vw - 24px));
+    padding: 14px 16px;
+    border-radius: var(--radius-inner);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-elevated);
+    box-shadow: var(--shadow-elevated), inset 0 1px var(--border-subtle);
+    backdrop-filter: blur(18px) saturate(145%);
+    transition: opacity .15s ease;
+}
+.network-hint p {
+    color: var(--text-primary);
+    border-bottom: 1px solid var(--border-subtle);
+    padding-bottom: 8px;
+    overflow-wrap: anywhere;
+}
+.network-hint [data-interface-name] { color: var(--accent-cyan); }
+.network-hint > div { color: var(--accent-emerald); }
+.network-hint > div:last-child { color: var(--accent-cyan); }
+html.perf-mode .network-hint { backdrop-filter: none; background: var(--surface-card-solid); }
+
 .node-network span { overflow-wrap: anywhere; }
 .node-network.has-interface span:first-child {
     padding: 1px 6px;

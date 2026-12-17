@@ -139,7 +139,9 @@ window.initDashboard = function () {
         window.switchLogType('bot');
     }
 
-    initDashboardUptimeTooltip();
+    window.hideDashboardAvailabilityPopover = initDashboardTooltip('dashboardModalUptimeTrigger', 'dashboardAvailabilityPopover');
+    window.hideNodeVolumeHint = initDashboardTooltip('nodesList', 'nodeVolumeHint', '.node-volume-trigger');
+    window.hideDashboardSpeedHint = initDashboardTooltip('dashboardTrafficTrigger', 'dashboardSpeedHint');
     if (typeof window.renderDashboardBillingCard === 'function') window.renderDashboardBillingCard();
     if (typeof updateQuickStatCharts === 'function') updateQuickStatCharts();
 
@@ -550,7 +552,6 @@ function updateVisibleNodes(elements, dataList) {
                 stPing.style.display = 'none';
             }
         }
-        el.setAttribute('onclick', `openNodeDetails('${valB}', '${ui.statusColor}')`);
     }
     return true;
 }
@@ -646,6 +647,7 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 function renderNodesList() {
+    window.hideNodeVolumeHint?.();
     const container = document.getElementById('nodesList');
     if (!container) return;
 
@@ -739,12 +741,17 @@ function renderNextNodeBatch() {
                     <div class="min-w-0 flex-1">
                         <div class="flex items-center gap-2">
                             <div data-ref="name" class="font-bold text-sm text-gray-900 dark:text-white truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 transition">${window.replaceEmojisWithFlagsHTML(escapeHtml(node.name))}</div>
+                            <button type="button" class="node-volume-trigger node-network" data-action="stop-propagation"
+                                    aria-label="${escapeHtml(window.I18N?.web_node_traffic || 'Traffic')}" aria-describedby="nodeVolumeHint" aria-expanded="false">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                                </svg>
+                            </button>
                         </div>
                         <div class="flex items-center gap-2 mt-1 min-w-0">
                             ${window.renderNodeIpBadge(node)}
                             ${pingHtml}
                         </div>
-                        <div class="node-network node-network-compact mt-1"></div>
                     </div>
                 </div>
 
@@ -2342,74 +2349,83 @@ function setModalLoading() {
     loader.classList.remove('opacity-0');
 }
 
-function initDashboardUptimeTooltip() {
-    const trigger = document.getElementById('dashboardModalUptimeTrigger');
-    const popover = document.getElementById('dashboardAvailabilityPopover');
-    if (!trigger || !popover || trigger.dataset.tooltipInit) return;
-    trigger.dataset.tooltipInit = '1';
+function initDashboardTooltip(triggerId, popoverId, selector) {
+    const root = document.getElementById(triggerId);
+    const popover = document.getElementById(popoverId);
+    if (!root || !popover) return;
+    if (root.hideTooltip) return root.hideTooltip;
 
-    let leaveTimeout = null;
+    let trigger, leaveTimeout;
+    const isVisible = () => !!trigger;
+    const find = e => selector ? e.target.closest(selector) : root;
 
-    function isVisible() {
-        return !popover.classList.contains('hidden');
-    }
-
-    function positionAndShow() {
-        const rect = trigger.getBoundingClientRect();
-        const popW = 288;
-        const vpW = window.innerWidth;
-        const vpH = window.innerHeight;
-
-        popover.classList.remove('hidden');
-        popover.style.opacity = '0';
-
-        let left = rect.left;
-        if (left + popW > vpW - 16) left = vpW - popW - 16;
-        if (left < 8) left = 8;
-
-        const spaceBelow = vpH - rect.bottom - 8;
-        const spaceAbove = rect.top - 8;
-        let top;
-        if (spaceBelow >= 260 || spaceBelow >= spaceAbove) {
-            top = rect.bottom + 8;
-        } else {
-            top = rect.top - 260;
-        }
-        popover.style.top = top + 'px';
-        popover.style.left = left + 'px';
-
+    function positionAndShow(next) {
+        clearTimeout(leaveTimeout);
+        trigger?.setAttribute('aria-expanded', 'false');
+        trigger = next;
         trigger.setAttribute('aria-expanded', 'true');
-        requestAnimationFrame(() => { popover.style.opacity = '1'; });
+        const sample = networkSamples.get(trigger);
+        if (sample) renderNodeNetwork(trigger, sample.id, sample.stats);
+        const rect = trigger.getBoundingClientRect();
+        popover.classList.remove('hidden');
+        const { width, height } = popover.getBoundingClientRect();
+        const left = Math.min(rect.left, window.innerWidth - width - 12);
+        const below = window.innerHeight - rect.bottom;
+        const top = below >= height + 16 || below >= rect.top ? rect.bottom + 8 : rect.top - height - 8;
+        popover.style.left = Math.max(8, left) + 'px';
+        popover.style.top = Math.max(8, top) + 'px';
+        popover.style.opacity = '1';
     }
 
     function hidePopover() {
+        clearTimeout(leaveTimeout);
         popover.style.opacity = '0';
-        trigger.setAttribute('aria-expanded', 'false');
+        trigger?.setAttribute('aria-expanded', 'false');
+        trigger = null;
         setTimeout(() => {
-            if (popover.style.opacity === '0') popover.classList.add('hidden');
+            if (!isVisible()) popover.classList.add('hidden');
         }, 150);
     }
 
-    trigger.addEventListener('mouseenter', () => { clearTimeout(leaveTimeout); positionAndShow(); });
-    trigger.addEventListener('mouseleave', () => { leaveTimeout = setTimeout(hidePopover, 100); });
-    popover.addEventListener('mouseenter', () => { clearTimeout(leaveTimeout); });
-    popover.addEventListener('mouseleave', () => { leaveTimeout = setTimeout(hidePopover, 100); });
-
-    trigger.addEventListener('click', (e) => {
-        if (isVisible()) hidePopover(); else positionAndShow();
+    root.addEventListener('pointerover', e => {
+        const next = find(e);
+        if (next && e.pointerType !== 'touch' && !next.contains(e.relatedTarget)) positionAndShow(next);
+    });
+    function leave(e) {
+        if (e.pointerType !== 'touch') leaveTimeout = setTimeout(hidePopover, 120);
+    }
+    root.addEventListener('pointerout', e => {
+        if (trigger && find(e) === trigger && !trigger.contains(e.relatedTarget)) leave(e);
+    });
+    popover.addEventListener('pointerenter', () => clearTimeout(leaveTimeout));
+    popover.addEventListener('pointerleave', leave);
+    root.addEventListener('focusin', e => {
+        const next = find(e);
+        if (next?.matches(':focus-visible')) positionAndShow(next);
+    });
+    root.addEventListener('focusout', e => {
+        if (trigger && find(e) === trigger && !popover.contains(e.relatedTarget)) hidePopover();
+    });
+    root.addEventListener('click', e => {
+        const next = find(e);
+        if (!next) return;
+        if (trigger === next) hidePopover(); else positionAndShow(next);
         e.stopPropagation();
     });
-    trigger.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (isVisible()) hidePopover(); else positionAndShow(); }
+    root.addEventListener('keydown', e => {
+        if (!find(e)) return;
+        if (!selector && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); root.click(); }
         if (e.key === 'Escape') hidePopover();
     });
-    document.addEventListener('click', (e) => {
-        if (!trigger.contains(e.target) && !popover.contains(e.target)) { if (isVisible()) hidePopover(); }
+    document.addEventListener('click', e => {
+        if (trigger && !trigger.contains(e.target) && !popover.contains(e.target)) hidePopover();
     });
-    window.addEventListener('resize', () => { if (isVisible()) positionAndShow(); });
-
-    window.hideDashboardAvailabilityPopover = hidePopover;
+    window.addEventListener('resize', () => { if (trigger) positionAndShow(trigger); });
+    window.addEventListener('scroll', () => { if (trigger) hidePopover(); }, true);
+    root.hideTooltip = hidePopover;
+    return hidePopover;
 }
+
 
 function getDashboardAvailabilityNote(availability) {
     if (!availability || !availability.has_ongoing_outage) return '';
@@ -2599,6 +2615,10 @@ function renderNodeNetwork(row, id, stats, animate = false) {
             { opacity: 1, transform: 'translateY(0)' }], { duration: 240, easing: 'ease-out' });
     }
 
+    const hint = row.id === 'modalNodeTraffic' ? document.getElementById('dashboardSpeedHint') : null;
+    const volumeHint = card && row.getAttribute('aria-expanded') === 'true'
+        ? document.getElementById('nodeVolumeHint') : null;
+    if (volumeHint) volumeHint.querySelector('[data-interface-name]').textContent = data.name;
     const labels = [];
     if (data.name) labels.push(data.name);
     for (const dir of ['rx', 'tx']) {
@@ -2607,8 +2627,14 @@ function renderNodeNetwork(row, id, stats, animate = false) {
         const speed = Number.isFinite(rate) ? formatSpeed(rate) : '—';
         const volume = Number.isFinite(bytes) ? formatBytes(bytes) : '—';
         const arrow = dir === 'rx' ? '↓' : '↑';
-        labels.push(`${arrow} ${volume}${card ? '' : ' · ' + speed}`);
+        labels.push(`${arrow} ${volume}${card || hint ? '' : ' · ' + speed}`);
+        if (hint) {
+            const target = hint.querySelector(`[data-rate="${dir}"]`);
+            target.textContent = speed;
+            reveal(target);
+        }
         if (card) {
+            if (volumeHint) volumeHint.querySelector(`[data-volume="${dir}"]`).textContent = volume;
             const [value, unit = ''] = speed.split(' ');
             const target = card.querySelector(`[data-ref="${dir}-val"]`);
             target.textContent = value;
@@ -2616,6 +2642,7 @@ function renderNodeNetwork(row, id, stats, animate = false) {
             reveal(target.parentElement);
         }
     }
+    if (card) return;
     if (row.children.length !== labels.length) {
         row.replaceChildren(...labels.map(() => document.createElement('span')));
     }
@@ -2641,6 +2668,7 @@ function closeNodeModal() {
     }
     removeModalLoading();
     stopNodeChartRanges();
+    window.hideDashboardSpeedHint?.();
     if (typeof window.hideDashboardAvailabilityPopover === 'function') window.hideDashboardAvailabilityPopover();
     if (nodeSSESource) {
         nodeSSESource.close();
