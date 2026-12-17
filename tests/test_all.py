@@ -216,6 +216,19 @@ class CustomPluginsToggleTest(unittest.IsolatedAsyncioTestCase):
             '"""Sibling web plugin."""\n',
             encoding="utf-8",
         )
+        # Custom CSS with light/dark vibrant HEX colors should be inherited by sample_bot icons
+        (root / "custom" / "web" / "static").mkdir(parents=True, exist_ok=True)
+        (root / "custom" / "web" / "static" / "sample_bot.css").write_text(
+            "/* #ff0000 ignored comment */\n"
+            ".btn { color: #333333; border-color: #4f46e5; }\n"
+            "html.dark .btn { color: #c7d2fe; }\n",
+            encoding="utf-8",
+        )
+        # Custom SVG icon file with vibrant HEX should be inherited by sample_web
+        (root / "custom" / "web" / "static" / "sample_web.svg").write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg"><path fill="#111111"/><path stroke="#0ea5e9"/></svg>',
+            encoding="utf-8",
+        )
         # Paired template (same stem as route) should be governed by web:sample_web
         (root / "custom" / "web" / "templates" / "sample_web.html").write_text("<h1>ok</h1>", encoding="utf-8")
         # Standalone template override should appear separately
@@ -251,6 +264,49 @@ class CustomPluginsToggleTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(by_id["web:sample_bot"]["title_ru"], "✨ Пример")
                 self.assertEqual(by_id["web:sample_bot"]["title_en"], "✨ Sample")
                 self.assertEqual(by_id["web:sample_web"]["title_en"], "Web Sample")
+                self.assertEqual(by_id["module:sample_bot"]["icon"], "sparkles")
+                self.assertEqual(by_id["web:sample_bot"]["icon"], "sparkles")
+                self.assertEqual(by_id["module:sample_bot"]["icon_color"], "#4f46e5")
+                self.assertEqual(by_id["module:sample_bot"]["icon_color_dark"], "#c7d2fe")
+                self.assertEqual(by_id["web:sample_bot"]["icon_color"], "#4f46e5")
+                self.assertEqual(by_id["web:sample_bot"]["icon_color_dark"], "#c7d2fe")
+                self.assertEqual(by_id["web:sample_web"]["icon"], "globe")
+                self.assertEqual(by_id["web:sample_web"]["icon_color"], "#0ea5e9")
+                self.assertEqual(by_id["web:sample_web"]["icon_color_dark"], "#0ea5e9")
+                self.assertEqual(by_id["tpl:dashboard.html"]["icon"], "code")
+                self.assertEqual(by_id["tpl:dashboard.html"]["icon_color"], plugins.PLUGIN_ICON_HEX["code"])
+                self.assertEqual(by_id["tpl:dashboard.html"]["icon_color_dark"], plugins.PLUGIN_ICON_HEX["code"])
+                self.assertEqual(
+                    plugins.resolve_plugin_icon_colors("docker"),
+                    ("#2496ed", "#2496ed"),
+                )
+                self.assertEqual(
+                    plugins.resolve_plugin_icon_colors("docker", explicit_color="#ABC"),
+                    ("#aabbcc", "#aabbcc"),
+                )
+                self.assertEqual(
+                    plugins.resolve_plugin_icon_colors(
+                        "docker",
+                        explicit_color={"light": "#123456", "dark": "#abcdef"},
+                    ),
+                    ("#123456", "#abcdef"),
+                )
+                self.assertEqual(
+                    plugins.resolve_plugin_icon_colors("docker", explicit_color="javascript:alert(1)"),
+                    ("#2496ed", "#2496ed"),
+                )
+                self.assertEqual(
+                    plugins.resolve_plugin_icon("docker_backup", "Docker", "Docker", "Container backup", "bot_modules")[0],
+                    "docker",
+                )
+                self.assertEqual(
+                    plugins.resolve_plugin_icon("my_tool", "Tool", "Tool", "", "bot_modules", explicit_icon="shield")[0],
+                    "shield",
+                )
+                self.assertEqual(
+                    plugins.resolve_plugin_icon("custom_widget", "Widget", "Widget", "", "web_routes", explicit_icon="../bad")[0],
+                    "code",
+                )
                 self.assertEqual(len(by_id["module:sample_bot"]["token"]), 12)
 
                 self.assertEqual(

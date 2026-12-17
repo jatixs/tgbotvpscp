@@ -14,6 +14,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
@@ -102,6 +103,380 @@ _UPPERCASE_ACRONYMS: frozenset[str] = frozenset(
     {"ai", "api", "cpu", "dns", "http", "https", "ip", "ram", "ssh", "ssl", "tls", "ui", "url", "vpn", "vps"}
 )
 
+# Maps SVG icon slugs (defined in core/static/css/icons.css) to their default HEX colors.
+PLUGIN_ICON_HEX: dict[str, str] = {
+    "sparkles": "#a855f7",
+    "puzzle": "#3b82f6",
+    "globe": "#6366f1",
+    "database": "#10b981",
+    "shield": "#10b981",
+    "lock": "#f87171",
+    "docker": "#2496ed",
+    "xray": "#06b6d4",
+    "terminal": "#06b6d4",
+    "chart-bar": "#06b6d4",
+    "radar": "#6366f1",
+    "satellite": "#60a5fa",
+    "rocket": "#a855f7",
+    "fire": "#f97316",
+    "clock": "#22c55e",
+    "bell": "#facc15",
+    "megaphone": "#f97316",
+    "chat": "#60a5fa",
+    "credit-card": "#10b981",
+    "user": "#6366f1",
+    "folder": "#eab308",
+    "cloud": "#38bdf8",
+    "refresh": "#4ade80",
+    "lightning": "#eab308",
+    "wrench": "#3b82f6",
+    "document": "#9ca3af",
+    "link": "#60a5fa",
+    "code": "#a855f7",
+    "monitor": "#60a5fa",
+    "gear": "#9ca3af",
+    "heart": "#ef4444",
+    "snowflake": "#38bdf8",
+}
+
+# Backwards-compatible map of icon slug -> CSS class name in core/static/css/icons.css.
+PLUGIN_ICON_CLASSES: dict[str, str] = {slug: f"icon-{slug}" for slug in PLUGIN_ICON_HEX}
+
+_HEX_COLOR_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+_INLINE_HEX_RE = re.compile(r"#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b")
+_CSS_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
+_CSS_RULE_RE = re.compile(r"([^{}]+)\{([^{}]+)\}")
+_SVG_COLOR_ATTR_RE = re.compile(
+    r"""(?:fill|stroke|stop-color)\s*[:=]\s*["']?(#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?)""",
+    re.IGNORECASE,
+)
+
+
+def _normalize_hex_color(raw: str | None) -> str | None:
+    """Validate and normalize #RGB or #RRGGBB into lowercase #rrggbb."""
+    if not isinstance(raw, str):
+        return None
+    val = raw.strip()
+    if not _HEX_COLOR_RE.fullmatch(val):
+        return None
+    if len(val) == 4:
+        val = "#" + "".join(ch * 2 for ch in val[1:])
+    return val.lower()
+
+
+def _is_vibrant_hex(hex_color: str) -> bool:
+    """Return True if a normalized #rrggbb color has noticeable saturation (not black/white/gray)."""
+    r = int(hex_color[1:3], 16)
+    g = int(hex_color[3:5], 16)
+    b = int(hex_color[5:7], 16)
+    return (max(r, g, b) - min(r, g, b)) >= 28
+
+
+def _extract_hex_colors_from_assets(root: Path, stem: str) -> tuple[str | None, str | None]:
+    """Extract (light_hex, dark_hex) accent colors from custom/web/static/<stem>.{svg,css} or template."""
+    static_dir = root / "custom" / "web" / "static"
+    templates_dir = root / "custom" / "web" / "templates"
+
+    # 1. Dedicated SVG icon file: custom/web/static/<stem>.svg
+    svg_file = static_dir / f"{stem}.svg"
+    if svg_file.is_file() and _is_safe_child(svg_file, static_dir):
+        try:
+            svg_text = svg_file.read_text(encoding="utf-8", errors="ignore")[:32768]
+            for match in _SVG_COLOR_ATTR_RE.finditer(svg_text):
+                norm = _normalize_hex_color(match.group(1))
+                if norm and _is_vibrant_hex(norm):
+                    return norm, norm
+        except OSError:
+            pass
+
+    # 2. Plugin stylesheet: custom/web/static/<stem>.css (supports light & dark selectors)
+    css_file = static_dir / f"{stem}.css"
+    if css_file.is_file() and _is_safe_child(css_file, static_dir):
+        try:
+            css_text = _CSS_COMMENT_RE.sub("", css_file.read_text(encoding="utf-8", errors="ignore")[:65536])
+            light_hex: str | None = None
+            dark_hex: str | None = None
+            for match in _CSS_RULE_RE.finditer(css_text):
+                selector = match.group(1).strip().lower()
+                body = match.group(2)
+                is_dark_rule = ".dark" in selector or ".amoled" in selector
+                for hex_match in _INLINE_HEX_RE.finditer(body):
+                    norm = _normalize_hex_color(hex_match.group(0))
+                    if not norm or not _is_vibrant_hex(norm):
+                        continue
+                    if is_dark_rule:
+                        if dark_hex is None:
+                            dark_hex = norm
+                    elif light_hex is None:
+                        light_hex = norm
+                    if light_hex and dark_hex:
+                        return light_hex, dark_hex
+            if light_hex or dark_hex:
+                return light_hex or dark_hex, dark_hex or light_hex
+        except OSError:
+            pass
+
+    # 3. Inline SVG inside custom/web/templates/<stem>.html
+    tpl_file = templates_dir / f"{stem}.html"
+    if tpl_file.is_file() and _is_safe_child(tpl_file, templates_dir):
+        try:
+            tpl_text = tpl_file.read_text(encoding="utf-8", errors="ignore")[:32768]
+            for match in _SVG_COLOR_ATTR_RE.finditer(tpl_text):
+                norm = _normalize_hex_color(match.group(1))
+                if norm and _is_vibrant_hex(norm):
+                    return norm, norm
+        except OSError:
+            pass
+
+    return None, None
+
+_CATEGORY_DEFAULT_ICONS: dict[str, str] = {
+    "bot_modules": "puzzle",
+    "web_routes": "globe",
+    "web_templates": "code",
+}
+
+_EMOJI_ICON_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("✨", "🤖", "🧠"), "sparkles"),
+    (("🐳", "📦"), "docker"),
+    (("🛡️", "🛡"), "shield"),
+    (("🔒", "🔐", "🔑"), "lock"),
+    (("📊", "📈", "📉"), "chart-bar"),
+    (("📡",), "radar"),
+    (("🛰️", "🛰"), "satellite"),
+    (("🚀",), "rocket"),
+    (("🔥",), "fire"),
+    (("⏱️", "⏱", "🕒", "⏰"), "clock"),
+    (("🔔", "🚨"), "bell"),
+    (("📣", "📢"), "megaphone"),
+    (("💬", "💭"), "chat"),
+    (("💳", "💰", "💵"), "credit-card"),
+    (("👤", "👥"), "user"),
+    (("📁", "📂", "💾"), "folder"),
+    (("☁️", "☁"), "cloud"),
+    (("🔄", "♻️"), "refresh"),
+    (("⚡", "⚡️"), "lightning"),
+    (("🔧", "🛠", "🛠️"), "wrench"),
+    (("📄", "📝", "📋"), "document"),
+    (("🔗",), "link"),
+    (("🌐", "🌍", "🌎"), "globe"),
+    (("💻", "🖥", "🖥️"), "monitor"),
+    (("⌨️", "⌨"), "terminal"),
+    (("❤️", "❤", "💓"), "heart"),
+    (("❄️", "❄"), "snowflake"),
+)
+
+# (icon_slug, exact_tokens, prefix_tokens)
+_CONTEXT_ICON_RULES: tuple[tuple[str, frozenset[str], tuple[str, ...]], ...] = (
+    (
+        "sparkles",
+        frozenset({"ai", "ии", "gpt", "chatgpt", "gemini", "openai", "claude", "llm", "copilot", "smart", "agent", "агент", "assistant", "ассистент"}),
+        ("нейро", "интеллект", "assist"),
+    ),
+    (
+        "xray",
+        frozenset({"xray", "v2ray", "vless", "vmess", "trojan", "singbox", "marzban", "hysteria", "wireguard", "wg", "vpn", "proxy", "прокси"}),
+        ("tun", "xray", "vless"),
+    ),
+    (
+        "docker",
+        frozenset({"docker", "compose", "k8s", "kubernetes", "podman", "container", "containers"}),
+        ("контейнер", "docker"),
+    ),
+    (
+        "database",
+        frozenset({"db", "sql", "sqlite", "postgres", "postgresql", "mysql", "mariadb", "redis", "mongo", "mongodb", "бд"}),
+        ("баз", "databas", "storage"),
+    ),
+    (
+        "shield",
+        frozenset({"security", "firewall", "ufw", "iptables", "waf", "antivirus", "audit", "защита", "щит"}),
+        ("безопасн", "аудит", "защит"),
+    ),
+    (
+        "lock",
+        frozenset({"fail2ban", "ban", "auth", "oauth", "ssl", "tls", "cert", "certbot", "password", "secret", "key", "jwt"}),
+        ("парол", "сертификат", "ключ", "авториз"),
+    ),
+    (
+        "terminal",
+        frozenset({"ssh", "terminal", "shell", "bash", "console", "cmd", "cli", "tty", "vnc"}),
+        ("терминал", "консол"),
+    ),
+    (
+        "chart-bar",
+        frozenset({"stats", "stat", "metric", "metrics", "chart", "charts", "graph", "analytics", "telemetry", "grafana", "prometheus"}),
+        ("статист", "метрик", "график", "аналитик"),
+    ),
+    (
+        "radar",
+        frozenset({"network", "net", "traffic", "ping", "dns", "ip", "ipv6", "port", "ports", "bandwidth", "сеть", "трафик", "пинг"}),
+        ("сетев", "трафик"),
+    ),
+    (
+        "rocket",
+        frozenset({"speedtest", "speed", "benchmark", "deploy", "boost"}),
+        ("скорост", "бенчмарк", "деплой"),
+    ),
+    (
+        "fire",
+        frozenset({"top", "cpu", "load", "process", "processes", "stress", "temp", "thermal"}),
+        ("нагрузк", "процесс", "температур"),
+    ),
+    (
+        "clock",
+        frozenset({"uptime", "cron", "schedule", "scheduler", "timer", "interval", "history", "аптайм", "таймер"}),
+        ("расписан", "истори"),
+    ),
+    (
+        "bell",
+        frozenset({"alert", "alerts", "notif", "notification", "notifications", "alarm", "remind", "reminder", "push"}),
+        ("уведомлен", "алерт", "напоминан"),
+    ),
+    (
+        "megaphone",
+        frozenset({"broadcast", "announce", "announcement", "news", "channel", "campaign"}),
+        ("рассылк", "объявлен", "новост"),
+    ),
+    (
+        "chat",
+        frozenset({"chat", "helpdesk", "support", "ticket", "tickets", "feedback", "dialog", "чат"}),
+        ("поддержк", "тикет", "сообщен"),
+    ),
+    (
+        "credit-card",
+        frozenset({"billing", "pay", "payment", "payments", "invoice", "price", "tariff", "subscription", "биллинг", "тариф"}),
+        ("оплат", "платеж", "подписк"),
+    ),
+    (
+        "user",
+        frozenset({"user", "users", "account", "accounts", "profile", "member", "rbac", "role", "roles"}),
+        ("пользовател", "аккаунт", "профил"),
+    ),
+    (
+        "folder",
+        frozenset({"backup", "backups", "archive", "file", "files", "disk", "sftp", "ftp", "бэкап"}),
+        ("резерв", "файл", "архив", "диск"),
+    ),
+    (
+        "cloud",
+        frozenset({"cloud", "s3", "gdrive", "dropbox", "sync", "cdn", "cloudflare"}),
+        ("облак", "синхрониз"),
+    ),
+    (
+        "refresh",
+        frozenset({"update", "updates", "upgrade", "restart", "reboot", "reload", "watchdog", "рестарт"}),
+        ("обновлен", "перезагруз"),
+    ),
+    (
+        "lightning",
+        frozenset({"optimize", "tune", "cache", "turbo", "auto", "webhook", "trigger"}),
+        ("оптимиз", "ускор", "автомат"),
+    ),
+    (
+        "wrench",
+        frozenset({"selftest", "diag", "diagnostic", "doctor", "fix", "repair", "tool", "tools"}),
+        ("утилит", "диагност", "инструмент"),
+    ),
+    (
+        "document",
+        frozenset({"log", "logs", "journal", "report", "reports", "export", "doc", "docs", "note", "notes", "лог", "журнал"}),
+        ("отчет", "отчёт", "заметк"),
+    ),
+    (
+        "link",
+        frozenset({"link", "links", "url", "shortener", "redirect", "invite"}),
+        ("ссылк", "редирект"),
+    ),
+    (
+        "code",
+        frozenset({"template", "templates", "html", "css", "script", "code", "api", "json", "widget"}),
+        ("шаблон", "виджет", "скрипт"),
+    ),
+    (
+        "globe",
+        frozenset({"web", "site", "domain", "http", "https", "nginx", "caddy", "apache", "geo", "сайт", "домен"}),
+        ("веб",),
+    ),
+    (
+        "heart",
+        frozenset({"health", "healthcheck", "heartbeat", "alive", "status", "пульс"}),
+        ("здоров",),
+    ),
+    (
+        "snowflake",
+        frozenset({"holiday", "snow", "winter", "festive", "снег", "зима"}),
+        ("праздник",),
+    ),
+    (
+        "monitor",
+        frozenset({"node", "nodes", "server", "servers", "host", "vps", "monitor", "monitoring", "нода", "ноды", "сервер"}),
+        ("монитор", "сервер"),
+    ),
+)
+
+_TOKEN_RE = re.compile(r"[a-zA-Zа-яА-ЯёЁ0-9]+")
+
+
+def _normalize_icon_slug(raw_icon: str | None) -> str | None:
+    if not isinstance(raw_icon, str):
+        return None
+    slug = raw_icon.strip().lower()
+    if slug.startswith("icon-"):
+        slug = slug[5:]
+    return slug if slug in PLUGIN_ICON_CLASSES else None
+
+
+def _tokenize_context(text: str) -> list[str]:
+    if not text:
+        return []
+    return [tok.lower() for tok in _TOKEN_RE.findall(text.replace("_", " ").replace("-", " "))]
+
+
+def resolve_plugin_icon(
+    name: str,
+    title_ru: str,
+    title_en: str,
+    description: str,
+    category: str,
+    *,
+    explicit_icon: str | None = None,
+) -> tuple[str, str]:
+    """Select an SVG icon slug and CSS class from icons.css based on plugin context."""
+    explicit = _normalize_icon_slug(explicit_icon)
+    if explicit:
+        return explicit, PLUGIN_ICON_CLASSES[explicit]
+
+    scores: dict[str, int] = {}
+
+    title_blob = f"{title_ru} {title_en}"
+    for emojis, slug in _EMOJI_ICON_HINTS:
+        if any(emoji in title_blob for emoji in emojis):
+            scores[slug] = scores.get(slug, 0) + 5
+
+    weighted_sources = (
+        (_tokenize_context(name), 6),
+        (_tokenize_context(title_ru), 5),
+        (_tokenize_context(title_en), 5),
+        (_tokenize_context(description), 2),
+    )
+
+    for tokens, weight in weighted_sources:
+        if not tokens:
+            continue
+        unique_tokens = set(tokens)
+        for slug, exact_set, prefixes in _CONTEXT_ICON_RULES:
+            for tok in unique_tokens:
+                if tok in exact_set or (len(tok) >= 4 and any(tok.startswith(pref) for pref in prefixes)):
+                    scores[slug] = scores.get(slug, 0) + weight
+
+    if scores:
+        best_slug = max(scores.items(), key=lambda item: item[1])[0]
+        return best_slug, PLUGIN_ICON_CLASSES[best_slug]
+
+    fallback = _CATEGORY_DEFAULT_ICONS.get(category, "puzzle")
+    return fallback, PLUGIN_ICON_CLASSES[fallback]
+
 
 def _humanize_plugin_stem(stem: str) -> str:
     """Convert a snake_case/kebab-case filename stem into a readable title."""
@@ -112,6 +487,32 @@ def _humanize_plugin_stem(stem: str) -> str:
     return " ".join(words)
 
 
+def resolve_plugin_icon_colors(
+    icon_slug: str,
+    *,
+    explicit_color: str | dict[str, Any] | None = None,
+    asset_colors: tuple[str | None, str | None] = (None, None),
+) -> tuple[str, str]:
+    """Resolve (light_hex, dark_hex) for a plugin icon: explicit HEX -> plugin SVG/CSS HEX -> SVG base HEX."""
+    if isinstance(explicit_color, dict):
+        light = _normalize_hex_color(explicit_color.get("light") or explicit_color.get("default"))
+        dark = _normalize_hex_color(explicit_color.get("dark"))
+        if light or dark:
+            fallback = PLUGIN_ICON_HEX.get(icon_slug, "#3b82f6")
+            return light or dark or fallback, dark or light or fallback
+    else:
+        single = _normalize_hex_color(explicit_color)
+        if single:
+            return single, single
+
+    asset_light, asset_dark = asset_colors
+    if asset_light or asset_dark:
+        return asset_light or asset_dark, asset_dark or asset_light
+
+    default_hex = PLUGIN_ICON_HEX.get(icon_slug, "#3b82f6")
+    return default_hex, default_hex
+
+
 def _extract_python_plugin_meta(file_path: Path, stem: str) -> dict[str, Any]:
     """Read optional plugin metadata safely via AST without executing module code."""
     readable = _humanize_plugin_stem(stem)
@@ -119,6 +520,8 @@ def _extract_python_plugin_meta(file_path: Path, stem: str) -> dict[str, Any]:
         "title_ru": readable,
         "title_en": readable,
         "has_explicit_title": False,
+        "icon": None,
+        "icon_color": None,
         "description": "",
         "tier": "on_demand",
     }
@@ -164,6 +567,18 @@ def _extract_python_plugin_meta(file_path: Path, stem: str) -> dict[str, Any]:
                 val_str = _extract_str_constant(stmt.value)
                 if val_str:
                     meta["description"] = val_str[:140]
+            elif name == "PLUGIN_ICON":
+                val_str = _extract_str_constant(stmt.value)
+                if val_str:
+                    meta["icon"] = val_str
+            elif name in ("PLUGIN_COLOR", "PLUGIN_ICON_COLOR"):
+                val_str = _extract_str_constant(stmt.value)
+                if val_str:
+                    meta["icon_color"] = val_str
+                elif isinstance(stmt.value, ast.Dict):
+                    parsed = _extract_str_dict(stmt.value)
+                    if parsed:
+                        meta["icon_color"] = parsed
             elif name == "BUTTON_KEY":
                 val_str = _extract_str_constant(stmt.value)
                 if val_str:
@@ -216,6 +631,8 @@ def discover_custom_plugins(
 
     # 1. Bot modules: custom/modules/*.py
     bot_titles_by_stem: dict[str, tuple[str, str]] = {}
+    bot_icons_by_stem: dict[str, tuple[str, str]] = {}
+    bot_colors_by_stem: dict[str, tuple[str, str]] = {}
     modules_dir = custom_root / "modules"
     if modules_dir.is_dir() and _is_safe_child(modules_dir, custom_root):
         for py_file in sorted(modules_dir.glob("*.py"), key=lambda p: p.stem.lower()):
@@ -227,6 +644,22 @@ def discover_custom_plugins(
             meta = _extract_python_plugin_meta(py_file, py_file.stem)
             if meta.get("has_explicit_title"):
                 bot_titles_by_stem[py_file.stem] = (meta["title_ru"], meta["title_en"])
+            icon_slug, icon_class = resolve_plugin_icon(
+                py_file.stem,
+                meta["title_ru"],
+                meta["title_en"],
+                meta["description"],
+                "bot_modules",
+                explicit_icon=meta.get("icon"),
+            )
+            asset_colors = _extract_hex_colors_from_assets(root, py_file.stem)
+            icon_color, icon_color_dark = resolve_plugin_icon_colors(
+                icon_slug,
+                explicit_color=meta.get("icon_color"),
+                asset_colors=asset_colors,
+            )
+            bot_icons_by_stem[py_file.stem] = (icon_slug, icon_class)
+            bot_colors_by_stem[py_file.stem] = (icon_color, icon_color_dark)
             entry: dict[str, Any] = {
                 "id": plugin_id,
                 "token": plugin_callback_token(plugin_id),
@@ -234,6 +667,10 @@ def discover_custom_plugins(
                 "title_ru": meta["title_ru"],
                 "title_en": meta["title_en"],
                 "description": meta["description"],
+                "icon": icon_slug,
+                "icon_class": icon_class,
+                "icon_color": icon_color,
+                "icon_color_dark": icon_color_dark,
                 "category": "bot_modules",
                 "rel_path": py_file.relative_to(root).as_posix(),
                 "module_name": f"custom.modules.{py_file.stem}",
@@ -257,6 +694,30 @@ def discover_custom_plugins(
             meta = _extract_python_plugin_meta(py_file, py_file.stem)
             if not meta.get("has_explicit_title") and py_file.stem in bot_titles_by_stem:
                 meta["title_ru"], meta["title_en"] = bot_titles_by_stem[py_file.stem]
+            if not meta.get("icon") and py_file.stem in bot_icons_by_stem:
+                icon_slug, icon_class = bot_icons_by_stem[py_file.stem]
+            else:
+                icon_slug, icon_class = resolve_plugin_icon(
+                    py_file.stem,
+                    meta["title_ru"],
+                    meta["title_en"],
+                    meta["description"],
+                    "web_routes",
+                    explicit_icon=meta.get("icon"),
+                )
+            if (
+                not meta.get("icon_color")
+                and py_file.stem in bot_colors_by_stem
+                and bot_icons_by_stem.get(py_file.stem, (None,))[0] == icon_slug
+            ):
+                icon_color, icon_color_dark = bot_colors_by_stem[py_file.stem]
+            else:
+                asset_colors = _extract_hex_colors_from_assets(root, py_file.stem)
+                icon_color, icon_color_dark = resolve_plugin_icon_colors(
+                    icon_slug,
+                    explicit_color=meta.get("icon_color"),
+                    asset_colors=asset_colors,
+                )
             entry = {
                 "id": plugin_id,
                 "token": plugin_callback_token(plugin_id),
@@ -264,6 +725,10 @@ def discover_custom_plugins(
                 "title_ru": meta["title_ru"],
                 "title_en": meta["title_en"],
                 "description": meta["description"],
+                "icon": icon_slug,
+                "icon_class": icon_class,
+                "icon_color": icon_color,
+                "icon_color_dark": icon_color_dark,
                 "category": "web_routes",
                 "rel_path": py_file.relative_to(root).as_posix(),
                 "module_name": None,
@@ -286,13 +751,30 @@ def discover_custom_plugins(
                 continue
             rel_tpl = tpl_file.relative_to(templates_dir).as_posix()
             plugin_id = f"tpl:{rel_tpl}"
+            tpl_title = _humanize_plugin_stem(tpl_file.stem)
+            icon_slug, icon_class = resolve_plugin_icon(
+                tpl_file.stem,
+                tpl_title,
+                tpl_title,
+                "",
+                "web_templates",
+            )
+            asset_colors = _extract_hex_colors_from_assets(root, tpl_file.stem)
+            icon_color, icon_color_dark = resolve_plugin_icon_colors(
+                icon_slug,
+                asset_colors=asset_colors,
+            )
             entry = {
                 "id": plugin_id,
                 "token": plugin_callback_token(plugin_id),
                 "name": rel_tpl,
-                "title_ru": rel_tpl,
-                "title_en": rel_tpl,
+                "title_ru": tpl_title,
+                "title_en": tpl_title,
                 "description": "",
+                "icon": icon_slug,
+                "icon_class": icon_class,
+                "icon_color": icon_color,
+                "icon_color_dark": icon_color_dark,
                 "category": "web_templates",
                 "rel_path": tpl_file.relative_to(root).as_posix(),
                 "module_name": None,
@@ -368,6 +850,10 @@ def get_plugins_payload(
                 "name": plugin["name"],
                 "title": get_plugin_display_title(plugin, lang),
                 "description": plugin["description"],
+                "icon": plugin.get("icon"),
+                "icon_class": plugin.get("icon_class"),
+                "icon_color": plugin.get("icon_color"),
+                "icon_color_dark": plugin.get("icon_color_dark"),
                 "category": plugin["category"],
                 "rel_path": plugin["rel_path"],
                 "tier": plugin["tier"],

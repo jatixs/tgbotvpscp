@@ -49,6 +49,11 @@ from core.i18n import I18nFilter, _, get_user_lang
 # Metadata is parsed safely via AST without executing the file
 PLUGIN_TITLE = {"ru": "Мой плагин", "en": "My Plugin"}
 PLUGIN_DESCRIPTION = "Example isolated plugin with hot enable/disable support."
+# Optional: explicit SVG icon from core/static/css/icons.css (otherwise auto-matched by plugin context)
+# PLUGIN_ICON = "sparkles"
+# Optional: explicit HEX icon color or {"light": "#...", "dark": "#..."} dict
+# (otherwise auto-inherited from the plugin's SVG/CSS assets or the matched SVG icon's --icon-color)
+# PLUGIN_COLOR = "#6366f1"
 
 # 0 = ALWAYS_ON (loaded at startup, runs background tasks)
 # 1 = ON_DEMAND (default)

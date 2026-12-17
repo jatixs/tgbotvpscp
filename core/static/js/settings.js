@@ -2551,17 +2551,37 @@ window.disableAllKeyboard = async function () {
 const pluginCategories = {
     bot_modules: {
         titleKey: 'plugins_cat_bot_modules',
-        iconClass: 'icon-gear text-blue-500'
+        iconClass: 'icon-puzzle'
     },
     web_routes: {
         titleKey: 'plugins_cat_web_routes',
-        iconClass: 'icon-monitor text-indigo-500'
+        iconClass: 'icon-globe'
     },
     web_templates: {
         titleKey: 'plugins_cat_web_templates',
-        iconClass: 'icon-document text-purple-500'
+        iconClass: 'icon-code'
     }
 };
+
+const SAFE_PLUGIN_ICON_CLASS_RE = /^icon-[a-z0-9-]+$/;
+const SAFE_HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+
+function resolvePluginIconClass(plugin, fallbackClass) {
+    const raw = plugin && typeof plugin.icon_class === 'string' ? plugin.icon_class.trim() : '';
+    const firstToken = raw.split(/\s+/)[0] || '';
+    return SAFE_PLUGIN_ICON_CLASS_RE.test(firstToken) ? firstToken : fallbackClass;
+}
+
+function applyPluginIconColors(iconEl, plugin) {
+    const light = plugin && typeof plugin.icon_color === 'string' ? plugin.icon_color.trim() : '';
+    const dark = plugin && typeof plugin.icon_color_dark === 'string' ? plugin.icon_color_dark.trim() : '';
+    if (SAFE_HEX_COLOR_RE.test(light)) {
+        iconEl.style.setProperty('--plugin-icon-color', light);
+    }
+    if (SAFE_HEX_COLOR_RE.test(dark)) {
+        iconEl.style.setProperty('--plugin-icon-color-dark', dark);
+    }
+}
 
 function stripEmojiPrefix(text) {
     return String(text || '')
@@ -2806,7 +2826,8 @@ function renderPluginsModalContent() {
             iconLabelDiv.className = 'flex items-center gap-2 min-w-0 pr-2';
 
             const iconEl = document.createElement('i');
-            iconEl.className = `icon ${catMeta.iconClass} icon-sm flex-shrink-0`;
+            iconEl.className = `icon plugin-icon ${resolvePluginIconClass(plugin, catMeta.iconClass)} icon-sm flex-shrink-0`;
+            applyPluginIconColors(iconEl, plugin);
             iconLabelDiv.appendChild(iconEl);
 
             const labelSpan = document.createElement('span');
