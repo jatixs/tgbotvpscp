@@ -255,11 +255,10 @@ APT_LOCK_FILES="/var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/list
 APT_LOCK_WAIT_MAX=600
 
 apt_lock_busy() {
-    if command -v fuser >/dev/null 2>&1; then
-        sudo fuser $APT_LOCK_FILES >/dev/null 2>&1
-    else
-        pgrep -x apt-get >/dev/null 2>&1 || pgrep -x apt >/dev/null 2>&1 || pgrep -x dpkg >/dev/null 2>&1 || pgrep -f unattended-upgrade >/dev/null 2>&1
-    fi
+    # Without fuser, rely on APT's lock timeout and retries. A running
+    # unattended-upgrade-shutdown helper does not imply a held lock.
+    command -v fuser >/dev/null 2>&1 || return 1
+    sudo fuser $APT_LOCK_FILES >/dev/null 2>&1
 }
 
 # Unattended-upgrades or a parallel apt run holds the dpkg lock; wait instead of failing with code 100.
