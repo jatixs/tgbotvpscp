@@ -79,30 +79,7 @@ function initUptimeTooltip() {
     }
 
     function positionAndShow() {
-        const rect = trigger.getBoundingClientRect();
-        const popW = 288;
-        const vpW = window.innerWidth;
-        const vpH = window.innerHeight;
-
-        popover.classList.remove('hidden');
-        popover.style.opacity = '0';
-
-        let left = rect.left;
-        if (left + popW > vpW - 16) left = vpW - popW - 16;
-        if (left < 8) left = 8;
-
-        const spaceBelow = vpH - rect.bottom - 8;
-        const spaceAbove = rect.top - 8;
-        let top;
-        if (spaceBelow >= 260 || spaceBelow >= spaceAbove) {
-            top = rect.bottom + 8;
-        } else {
-            top = rect.top - 260;
-        }
-        popover.style.top = top + 'px';
-        popover.style.left = left + 'px';
-
-        trigger.setAttribute('aria-expanded', 'true');
+        positionDashboardHint(trigger, popover);
         requestAnimationFrame(() => { popover.style.opacity = '1'; });
     }
 

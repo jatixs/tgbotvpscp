@@ -2074,16 +2074,9 @@ html.amoled #node-modal-loader {
     z-index: 99999;
     transform: translate(-50%, -100%);
     pointer-events: none;
-    background: rgba(15, 23, 42, 0.96);
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    border-radius: 8px;
-    padding: 8px 12px;
-    color: #f3f4f6;
-    font-size: 11px;
+    max-width: calc(100vw - 24px);
+    font-size: 12px;
     line-height: 1.45;
-    box-shadow: 0 12px 28px -6px rgba(0, 0, 0, 0.6), 0 8px 12px -6px rgba(0, 0, 0, 0.5);
     white-space: nowrap;
     opacity: 0;
     visibility: hidden;
@@ -2093,13 +2086,6 @@ html.amoled #node-modal-loader {
 .uptime-pill-tooltip.active {
     opacity: 1;
     visibility: visible;
-}
-
-.light .uptime-pill-tooltip {
-    background: rgba(255, 255, 255, 0.98);
-    border-color: rgba(0, 0, 0, 0.12);
-    color: #1f2937;
-    box-shadow: 0 12px 28px -6px rgba(0, 0, 0, 0.15), 0 8px 12px -6px rgba(0, 0, 0, 0.1);
 }
 
 .uptime-tooltip-header {
@@ -2124,13 +2110,11 @@ html.amoled #node-modal-loader {
 .uptime-tooltip-dot.dot-grey { background-color: #9ca3af; }
 
 .uptime-tooltip-time {
-    color: #9ca3af;
-    font-size: 10px;
-    margin-bottom: 4px;
-}
-
-.light .uptime-tooltip-time {
-    color: #6b7280;
+    color: var(--text-secondary);
+    font-size: 11px;
+    margin: 4px 0 8px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border-subtle);
 }
 
 .uptime-tooltip-row {
@@ -2241,16 +2225,29 @@ html.amoled #node-modal-loader {
 }
 .node-volume-trigger:active { transform: scale(.9); }
 
-.network-hint {
-    width: min(224px, calc(100vw - 24px));
+.network-hint,
+.availability-hint,
+.uptime-pill-tooltip {
+    color: var(--text-primary);
+    -webkit-backdrop-filter: blur(18px) saturate(145%);
     padding: 14px 16px;
     border-radius: var(--radius-inner);
     border: 1px solid var(--border-strong);
     background: var(--surface-elevated);
     box-shadow: var(--shadow-elevated), inset 0 1px var(--border-subtle);
     backdrop-filter: blur(18px) saturate(145%);
+}
+.network-hint, .availability-hint {
+    width: min(224px, calc(100vw - 24px));
     transition: opacity .15s ease;
 }
+.availability-hint {
+    width: min(340px, calc(100vw - 24px));
+    max-height: calc(100dvh - 24px);
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+.availability-hint .hint-heading,
 .network-hint p {
     color: var(--text-primary);
     border-bottom: 1px solid var(--border-subtle);
@@ -2260,7 +2257,35 @@ html.amoled #node-modal-loader {
 .network-hint [data-interface-name] { color: var(--accent-cyan); }
 .network-hint > div { color: var(--accent-emerald); }
 .network-hint > div:last-child { color: var(--accent-cyan); }
-html.perf-mode .network-hint { backdrop-filter: none; background: var(--surface-card-solid); }
+html.perf-mode :is(.network-hint, .availability-hint, .uptime-pill-tooltip) {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: var(--surface-card-solid);
+}
+.availability-values > div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+.availability-values .font-mono {
+    text-align: right;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+}
+.availability-values .emerald { color: var(--accent-emerald); }
+.availability-values .rose { color: var(--accent-rose); }
+.availability-values .amber { color: var(--accent-amber); }
+.availability-values .purple { color: var(--accent-purple); }
+.availability-note:not(:empty) {
+    margin-top: 10px;
+    color: var(--text-secondary);
+    font-size: 11px;
+}
 
 .node-network span { overflow-wrap: anywhere; }
 .node-network.has-interface span:first-child {

@@ -926,10 +926,10 @@
     </div>
 
     <div id="dashboardAvailabilityPopover"
-         class="fixed z-[9999] hidden w-80 max-w-[calc(100vw-32px)] bg-white dark:bg-gray-800 border border-gray-200 dark:border-white/10 rounded-xl shadow-2xl p-4 transition-[opacity] duration-150 opacity-0 pointer-events-auto"
+         class="availability-hint fixed z-[9999] hidden opacity-0"
          role="tooltip">
-        <div class="mb-2 pb-2 border-b border-gray-200 dark:border-white/10 flex justify-between items-center">
-            <p class="text-sm font-bold text-gray-900 dark:text-white uppercase">{{ web_server_uptime }}</p>
+        <div class="hint-heading flex justify-between items-center gap-2">
+            <p class="text-xs font-bold">{{ web_server_uptime }}</p>
             <div class="flex items-center gap-2">
                 {% if reset_allowed %}
                 <button onclick="resetNodeUptime()" class="text-[10px] font-bold text-blue-600 hover:text-blue-500 bg-blue-100/50 hover:bg-blue-100 dark:bg-blue-900/30 dark:hover:bg-blue-900/50 px-2 py-1 rounded transition-colors hidden" id="dashboardAvailabilityResetBtn">
@@ -943,37 +943,37 @@
                 </button>
             </div>
         </div>
-        <div class="flex flex-col divide-y divide-gray-100 dark:divide-white/5">
-            <div class="flex items-center justify-between py-2 first:pt-0">
-                <span class="text-[10px] text-gray-500 font-bold uppercase tracking-wider shrink-0 mr-3" id="dashboardAvailabilityLabelCurrentUptime">-</span>
-                <span class="font-mono text-sm font-bold text-gray-700 dark:text-gray-200 text-right" id="dashboardAvailabilityCurrentUptime">-</span>
+        <div class="availability-values">
+            <div>
+                <span id="dashboardAvailabilityLabelCurrentUptime">-</span>
+                <span class="font-mono emerald" id="dashboardAvailabilityCurrentUptime">-</span>
             </div>
-            <div class="flex items-center justify-between py-2">
-                <span class="text-[10px] text-gray-500 font-bold uppercase tracking-wider shrink-0 mr-3" id="dashboardAvailabilityLabelLastOutage">-</span>
-                <span class="font-mono text-sm font-bold text-gray-700 dark:text-gray-200 text-right" id="dashboardAvailabilityLastOutage">-</span>
+            <div>
+                <span id="dashboardAvailabilityLabelLastOutage">-</span>
+                <span class="font-mono" id="dashboardAvailabilityLastOutage">-</span>
             </div>
-            <div class="flex items-center justify-between py-2">
-                <span class="text-[10px] text-gray-500 font-bold uppercase tracking-wider shrink-0 mr-3" id="dashboardAvailabilityLabelLastReboot">-</span>
-                <span class="font-mono text-sm font-bold text-gray-700 dark:text-gray-200 text-right" id="dashboardAvailabilityLastReboot">-</span>
+            <div>
+                <span id="dashboardAvailabilityLabelLastReboot">-</span>
+                <span class="font-mono" id="dashboardAvailabilityLastReboot">-</span>
             </div>
-            <div class="flex items-center justify-between py-2">
-                <span class="text-[10px] text-gray-500 font-bold uppercase tracking-wider shrink-0 mr-3" id="dashboardAvailabilityLabelTotalUptime">-</span>
-                <span class="font-mono text-sm font-bold text-gray-700 dark:text-gray-200 text-right" id="dashboardAvailabilityTotalUptime">-</span>
+            <div>
+                <span id="dashboardAvailabilityLabelTotalUptime">-</span>
+                <span class="font-mono emerald" id="dashboardAvailabilityTotalUptime">-</span>
             </div>
-            <div class="flex items-center justify-between py-2">
-                <span class="text-[10px] text-gray-500 font-bold uppercase tracking-wider shrink-0 mr-3" id="dashboardAvailabilityLabelTotalDowntime">-</span>
-                <span class="font-mono text-sm font-bold text-red-600 dark:text-red-400 text-right" id="dashboardAvailabilityTotalDowntime">-</span>
+            <div>
+                <span id="dashboardAvailabilityLabelTotalDowntime">-</span>
+                <span class="font-mono rose" id="dashboardAvailabilityTotalDowntime">-</span>
             </div>
-            <div class="flex items-center justify-between py-2">
-                <span class="text-[10px] text-gray-500 font-bold uppercase tracking-wider shrink-0 mr-3" id="dashboardAvailabilityLabelInternetDowntime">-</span>
-                <span class="font-mono text-sm font-bold text-amber-600 dark:text-amber-400 text-right" id="dashboardAvailabilityInternetDowntime">-</span>
+            <div>
+                <span id="dashboardAvailabilityLabelInternetDowntime">-</span>
+                <span class="font-mono amber" id="dashboardAvailabilityInternetDowntime">-</span>
             </div>
-            <div class="flex items-center justify-between py-2">
-                <span class="text-[10px] text-gray-500 font-bold uppercase tracking-wider shrink-0 mr-3" id="dashboardAvailabilityLabelPhysicalDowntime">-</span>
-                <span class="font-mono text-sm font-bold text-violet-600 dark:text-violet-400 text-right" id="dashboardAvailabilityPhysicalDowntime">-</span>
+            <div>
+                <span id="dashboardAvailabilityLabelPhysicalDowntime">-</span>
+                <span class="font-mono purple" id="dashboardAvailabilityPhysicalDowntime">-</span>
             </div>
         </div>
-        <div id="dashboardAvailabilityNote" class="mt-2 text-xs text-gray-400 dark:text-gray-500 text-right"></div>
+        <div id="dashboardAvailabilityNote" class="availability-note"></div>
     </div>
 
     <!-- Services Edit Modal -->

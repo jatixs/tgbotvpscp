@@ -303,11 +303,11 @@
 
         <!-- Availability Popover (hover/tap hint on uptime cell) -->
         <div id="availabilityPopover"
-             class="fixed z-[9999] hidden w-80 max-w-[calc(100vw-32px)] bg-white dark:bg-gray-800 border border-gray-200 dark:border-white/10 rounded-xl shadow-2xl p-4 transition-[opacity] duration-150 opacity-0 pointer-events-auto"
+             class="availability-hint fixed z-[9999] hidden opacity-0"
              role="tooltip">
             <!-- Header: title -->
-            <div class="mb-2 pb-2 border-b border-gray-200 dark:border-white/10 flex justify-between items-center">
-                <p class="text-sm font-bold text-gray-900 dark:text-white uppercase">{{ web_server_uptime }}</p>
+            <div class="hint-heading flex justify-between items-center gap-2">
+                <p class="text-xs font-bold">{{ web_server_uptime }}</p>
                 <div class="flex items-center gap-2">
                     <button onclick="resetNodeUptime()" class="text-[10px] font-bold text-blue-600 hover:text-blue-500 bg-blue-100/50 hover:bg-blue-100 dark:bg-blue-900/30 dark:hover:bg-blue-900/50 px-2 py-1 rounded transition-colors hidden" id="modalAvailabilityResetBtn">
                         {{ web_reset_uptime }}
@@ -319,37 +319,37 @@
                     </button>
                 </div>
             </div>
-            <div class="flex flex-col divide-y divide-gray-100 dark:divide-white/5">
-                <div class="flex items-center justify-between py-2 first:pt-0">
-                    <span class="text-[10px] text-gray-500 font-bold uppercase tracking-wider shrink-0 mr-3" id="availabilityLabelCurrentUptime">-</span>
-                    <span class="font-mono text-sm font-bold text-gray-700 dark:text-gray-200 text-right" id="modalAvailabilityCurrentUptime">-</span>
+            <div class="availability-values">
+                <div>
+                    <span id="availabilityLabelCurrentUptime">-</span>
+                    <span class="font-mono emerald" id="modalAvailabilityCurrentUptime">-</span>
                 </div>
-                <div class="flex items-center justify-between py-2">
-                    <span class="text-[10px] text-gray-500 font-bold uppercase tracking-wider shrink-0 mr-3" id="availabilityLabelLastOutage">-</span>
-                    <span class="font-mono text-sm font-bold text-gray-700 dark:text-gray-200 text-right" id="modalAvailabilityLastOutage">-</span>
+                <div>
+                    <span id="availabilityLabelLastOutage">-</span>
+                    <span class="font-mono" id="modalAvailabilityLastOutage">-</span>
                 </div>
-                <div class="flex items-center justify-between py-2">
-                    <span class="text-[10px] text-gray-500 font-bold uppercase tracking-wider shrink-0 mr-3" id="availabilityLabelLastReboot">-</span>
-                    <span class="font-mono text-sm font-bold text-gray-700 dark:text-gray-200 text-right" id="modalAvailabilityLastReboot">-</span>
+                <div>
+                    <span id="availabilityLabelLastReboot">-</span>
+                    <span class="font-mono" id="modalAvailabilityLastReboot">-</span>
                 </div>
-                <div class="flex items-center justify-between py-2">
-                    <span class="text-[10px] text-gray-500 font-bold uppercase tracking-wider shrink-0 mr-3" id="availabilityLabelTotalUptime">-</span>
-                    <span class="font-mono text-sm font-bold text-gray-700 dark:text-gray-200 text-right" id="modalAvailabilityTotalUptime">-</span>
+                <div>
+                    <span id="availabilityLabelTotalUptime">-</span>
+                    <span class="font-mono emerald" id="modalAvailabilityTotalUptime">-</span>
                 </div>
-                <div class="flex items-center justify-between py-2">
-                    <span class="text-[10px] text-gray-500 font-bold uppercase tracking-wider shrink-0 mr-3" id="availabilityLabelTotalDowntime">-</span>
-                    <span class="font-mono text-sm font-bold text-red-600 dark:text-red-400 text-right" id="modalAvailabilityTotalDowntime">-</span>
+                <div>
+                    <span id="availabilityLabelTotalDowntime">-</span>
+                    <span class="font-mono rose" id="modalAvailabilityTotalDowntime">-</span>
                 </div>
-                <div class="flex items-center justify-between py-2">
-                    <span class="text-[10px] text-gray-500 font-bold uppercase tracking-wider shrink-0 mr-3" id="availabilityLabelInternetDowntime">-</span>
-                    <span class="font-mono text-sm font-bold text-amber-600 dark:text-amber-400 text-right" id="modalAvailabilityInternetDowntime">-</span>
+                <div>
+                    <span id="availabilityLabelInternetDowntime">-</span>
+                    <span class="font-mono amber" id="modalAvailabilityInternetDowntime">-</span>
                 </div>
-                <div class="flex items-center justify-between py-2">
-                    <span class="text-[10px] text-gray-500 font-bold uppercase tracking-wider shrink-0 mr-3" id="availabilityLabelPhysicalDowntime">-</span>
-                    <span class="font-mono text-sm font-bold text-violet-600 dark:text-violet-400 text-right" id="modalAvailabilityPhysicalDowntime">-</span>
+                <div>
+                    <span id="availabilityLabelPhysicalDowntime">-</span>
+                    <span class="font-mono purple" id="modalAvailabilityPhysicalDowntime">-</span>
                 </div>
             </div>
-            <div id="modalAvailabilityNote" class="mt-2 text-xs text-gray-400 dark:text-gray-500 text-right"></div>
+            <div id="modalAvailabilityNote" class="availability-note"></div>
         </div>
 
         <!-- Filter Modal -->

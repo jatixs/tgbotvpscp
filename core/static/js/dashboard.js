@@ -1237,7 +1237,9 @@ function showPillTooltip(pill, idx) {
         ${detailsHtml}
     `);
 
-    tooltip.style.left = `${Math.round(rect.left + rect.width / 2)}px`;
+    const edge = tooltip.offsetWidth / 2 + 12;
+    const center = Math.max(edge, Math.min(rect.left + rect.width / 2, window.innerWidth - edge));
+    tooltip.style.left = `${Math.round(center)}px`;
     tooltip.style.top = `${Math.round(rect.top - 8)}px`;
     tooltip.classList.add('active');
 }
@@ -2349,6 +2351,17 @@ function setModalLoading() {
     loader.classList.remove('opacity-0');
 }
 
+function positionDashboardHint(trigger, popover) {
+    const rect = trigger.getBoundingClientRect();
+    popover.classList.remove('hidden');
+    const { width, height } = popover.getBoundingClientRect();
+    const left = Math.min(rect.left, window.innerWidth - width - 12);
+    const below = window.innerHeight - rect.bottom;
+    const top = below >= height + 16 || below >= rect.top ? rect.bottom + 8 : rect.top - height - 8;
+    popover.style.left = Math.max(8, left) + 'px';
+    popover.style.top = Math.max(8, Math.min(top, window.innerHeight - height - 8)) + 'px';
+}
+
 function initDashboardTooltip(triggerId, popoverId, selector) {
     const root = document.getElementById(triggerId);
     const popover = document.getElementById(popoverId);
@@ -2366,14 +2379,7 @@ function initDashboardTooltip(triggerId, popoverId, selector) {
         trigger.setAttribute('aria-expanded', 'true');
         const sample = networkSamples.get(trigger);
         if (sample) renderNodeNetwork(trigger, sample.id, sample.stats);
-        const rect = trigger.getBoundingClientRect();
-        popover.classList.remove('hidden');
-        const { width, height } = popover.getBoundingClientRect();
-        const left = Math.min(rect.left, window.innerWidth - width - 12);
-        const below = window.innerHeight - rect.bottom;
-        const top = below >= height + 16 || below >= rect.top ? rect.bottom + 8 : rect.top - height - 8;
-        popover.style.left = Math.max(8, left) + 'px';
-        popover.style.top = Math.max(8, top) + 'px';
+        positionDashboardHint(trigger, popover);
         popover.style.opacity = '1';
     }
 
@@ -2421,7 +2427,7 @@ function initDashboardTooltip(triggerId, popoverId, selector) {
         if (trigger && !trigger.contains(e.target) && !popover.contains(e.target)) hidePopover();
     });
     window.addEventListener('resize', () => { if (trigger) positionAndShow(trigger); });
-    window.addEventListener('scroll', () => { if (trigger) hidePopover(); }, true);
+    window.addEventListener('scroll', e => { if (trigger && !popover.contains(e.target)) hidePopover(); }, true);
     root.hideTooltip = hidePopover;
     return hidePopover;
 }
