@@ -174,6 +174,8 @@ def is_allowed(user_id, command=None):
         "btn_vless",
         "btn_nodes",
         "btn_services",
+        "btn_configure_plugins",
+        "configure_plugins",
     ]
     root_only_commands = [
         "reboot_confirm",

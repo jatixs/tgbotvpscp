@@ -23,6 +23,7 @@ from ..config import ADMIN_USER_ID, BASE_DIR, DEFAULT_LANGUAGE, TG_BOT_NAME
 from ..i18n import get_text as _
 from ..i18n import get_user_lang
 from ..keyboards import BTN_CONFIG_MAP
+from ..plugins import get_plugins_payload, is_plugin_enabled, plugin_id_for_template
 from ..rbac import ROLE_USER, build_user_role_js, get_role_level
 from ..rbac import is_admin as _is_admin
 from ..rbac import is_root as _is_root
@@ -140,10 +141,26 @@ def _encrypt_operation_display(row):
 TEMPLATE_DIR: Final[Path] = Path(BASE_DIR) / "core" / "templates"
 CUSTOM_TEMPLATE_DIR: Final[Path] = Path(BASE_DIR) / "custom" / "web" / "templates"
 
+
+class _PluginAwareTemplateLoader(FileSystemLoader):
+    """Jinja loader that skips disabled custom templates in custom/web/templates/."""
+
+    def __init__(self, searchpath: list[str], core_dir: Path, custom_dir: Path) -> None:
+        super().__init__(searchpath)
+        self._core_loader = FileSystemLoader([str(core_dir)])
+        self._custom_dir = custom_dir
+
+    def get_source(self, environment: Environment, template: str):
+        plugin_id = plugin_id_for_template(template)
+        if plugin_id and not is_plugin_enabled(plugin_id):
+            return self._core_loader.get_source(environment, template)
+        return super().get_source(environment, template)
+
+
 _template_paths: list[str] = [str(CUSTOM_TEMPLATE_DIR), str(TEMPLATE_DIR)] if CUSTOM_TEMPLATE_DIR.is_dir() else [str(TEMPLATE_DIR)]
 
 JINJA_ENV = Environment(
-    loader=FileSystemLoader(_template_paths),
+    loader=_PluginAwareTemplateLoader(_template_paths, TEMPLATE_DIR, CUSTOM_TEMPLATE_DIR),
     autoescape=select_autoescape(["html", "xml"]),
 )
 APP_VERSION: Final[str] = get_app_version()
@@ -1241,6 +1258,13 @@ async def handle_settings_page(request: web.Request) -> web.StreamResponse:
 
     can_reset = True
     keyboard_config_json = json.dumps(current_config.KEYBOARD_CONFIG)
+    if is_admin:
+        plugins_list, plugins_state_map = get_plugins_payload(lang)
+        plugins_list_json = json.dumps(plugins_list, ensure_ascii=False)
+        plugins_config_json = json.dumps(plugins_state_map, ensure_ascii=False)
+    else:
+        plugins_list_json = "[]"
+        plugins_config_json = "{}"
 
     i18n_data = {
         "web_access_denied": _("web_access_denied", lang),
@@ -1291,6 +1315,16 @@ async def handle_settings_page(request: web.Request) -> web.StreamResponse:
         "web_kb_active": _("web_kb_active", lang),
         "web_kb_all_on_alert": _("web_kb_all_on_alert", lang),
         "web_kb_all_off_alert": _("web_kb_all_off_alert", lang),
+        "web_plugins_active": _("web_plugins_active", lang),
+        "web_plugins_enable_all": _("web_plugins_enable_all", lang),
+        "web_plugins_disable_all": _("web_plugins_disable_all", lang),
+        "web_plugins_empty": _("web_plugins_empty", lang),
+        "web_plugins_all_on_alert": _("web_plugins_all_on_alert", lang),
+        "web_plugins_all_off_alert": _("web_plugins_all_off_alert", lang),
+        "web_plugins_none_alert": _("web_plugins_none_alert", lang),
+        "plugins_cat_bot_modules": _("plugins_cat_bot_modules", lang),
+        "plugins_cat_web_routes": _("plugins_cat_web_routes", lang),
+        "plugins_cat_web_templates": _("plugins_cat_web_templates", lang),
         "web_no_nodes": _("web_no_nodes", lang),
         "web_copied": _("web_copied", lang),
         "web_kb_cat_monitoring": _("web_kb_cat_monitoring", lang),
@@ -1466,6 +1500,8 @@ async def handle_settings_page(request: web.Request) -> web.StreamResponse:
         "nodes_data_json": nodes_json,
         "master_billing_json": json.dumps(mb_config),
         "keyboard_config_json": keyboard_config_json,
+        "plugins_list_json": plugins_list_json,
+        "plugins_config_json": plugins_config_json,
         "val_cpu": str(current_config.CPU_THRESHOLD),
         "val_ram": str(current_config.RAM_THRESHOLD),
         "val_disk": str(current_config.DISK_THRESHOLD),
@@ -1550,6 +1586,12 @@ async def handle_settings_page(request: web.Request) -> web.StreamResponse:
         "web_kb_disable_all": _("web_kb_disable_all", lang),
         "web_kb_modal_title": _("web_kb_modal_title", lang),
         "web_kb_done": _("web_kb_done", lang),
+        "web_plugins_title": _("web_plugins_title", lang),
+        "web_plugins_desc": _("web_plugins_desc", lang),
+        "web_plugins_btn_config": _("web_plugins_btn_config", lang),
+        "web_plugins_enable_all": _("web_plugins_enable_all", lang),
+        "web_plugins_disable_all": _("web_plugins_disable_all", lang),
+        "web_plugins_modal_title": _("web_plugins_modal_title", lang),
         "web_version": APP_VERSION.lstrip("v"),
         "cache_ver": CACHE_VER,
         "web_update_section": _("web_update_section", lang),

@@ -271,6 +271,7 @@ Agent routes: `GET /api/agent/https` advertises the HTTPS origin without a token
 #### ⚙️ Settings
 - **Alerts Config** — notification thresholds (CPU 80%, RAM 90%, Disk 85%)
 - **Keyboard Config** — button visibility in Telegram
+- **Plugin Management** — synchronized runtime enable/disable for `custom/` extensions in WebUI and Telegram without restart
 - **User Management** — add/remove users
 - **Language** — change interface language
 
@@ -332,6 +333,8 @@ Agent routes: `GET /api/agent/https` advertises the HTTPS origin without a token
 - `POST /api/settings/save` — save alert settings
 - `POST /api/settings/system` — save system thresholds
 - `POST /api/settings/keyboard` — save keyboard configuration
+- `GET /api/settings/plugins` — list `custom/` plugins, states, and WebUI assets (admin/root)
+- `POST /api/settings/plugins` — toggle `custom/` plugins at runtime (admin/root)
 - `POST /api/settings/metadata` — save web metadata
 - `POST /api/settings/language` — switch WebUI language
 - `POST /api/users/action` — manage users
@@ -500,8 +503,8 @@ Set `WEB_PUBLIC_URL` to an `https://` origin. With an external reverse proxy, th
 - 📖 [**ARCHITECTURE.en.md**](ARCHITECTURE.en.md) — Complete project architecture
 - 🛡️ [**SECURITY.en.md**](SECURITY.en.md) — Secure deployment, HTTPS, and agent migration
 - 🛠️ [**CONTRIBUTING.en.md**](CONTRIBUTING.en.md) — Development and testing
-- 🧩 [**custom_module_en.md**](custom_module_en.md) — Creating your own module
-- 💻 [**web_module_en.md**](web_module_en.md) — Creating a web module (WebUI + Bot)
+- 🧩 [**custom_module_en.md**](custom_module_en.md) — Creating a bot plugin (`custom/`) and core module
+- 💻 [**web_module_en.md**](web_module_en.md) — Creating a web plugin (`custom/web/`) and WebUI + Bot sync
 - 📝 [**CHANGELOG.en.md**](CHANGELOG.en.md) — Change history
 
 ### Useful Commands

@@ -1,8 +1,216 @@
-# 🌐 Инструкция по созданию веб-модуля
+# 🌐 Инструкция по созданию веб-плагинов и веб-модулей
 
-Данное руководство описывает, как создать **веб-модуль** — страницу или API-эндпоинт в WebUI — и связать его с Telegram-ботом.
+Данное руководство описывает:
+1. **Изолированные веб-плагины в `custom/web/`** *(рекомендуемый способ)* — подключаются автоматически, переживают обновления из Git и поддерживают **мгновенное включение/отключение без перезагрузки страницы** из WebUI (`/settings → Плагины`) и Telegram-бота (`🔧 Настройки бота → 🧩 Плагины`).
+2. **Встроенные веб-модули ядра (`core/web/`)** — для доработки основной панели.
 
-Веб-слой находится в `core/web/` и построен на **aiohttp** + **Jinja2**. Каждый компонент отвечает за свою область:
+---
+
+## ⭐ Изолированный веб-плагин (`custom/web/`)
+
+### Структура файлов
+
+```text
+custom/
+├── my_plugin_core.py               # Общая бизнес-логика и состояние для бота и WebUI
+├── modules/
+│   └── my_plugin.py                # Бот-часть плагина (ID: module:my_plugin)
+└── web/
+    ├── routes/
+    │   └── my_plugin.py            # Маршруты и хуки WebUI (ID: web:my_plugin)
+    ├── templates/
+    │   └── my_plugin.html          # Шаблон страницы (связывается с web:my_plugin по имени файла)
+    └── static/
+        ├── my_plugin.css           # Доступен по /static/custom/my_plugin.css
+        └── my_plugin.js            # Доступен по /static/custom/my_plugin.js
+```
+
+> Создать заготовку можно командой `tgcp-bot integrity new-page my_plugin`.
+> Если в `custom/web/templates/` размещён шаблон без одноимённого файла в `custom/web/routes/` (например, переопределение системного шаблона), он появится отдельной строкой в категории **Шаблоны WebUI** (`tpl:<путь>`) и будет переключаться через `_PluginAwareTemplateLoader`.
+
+### Шаг 1: Маршруты и инъекция виджета (`custom/web/routes/my_plugin.py`)
+
+```python
+"""
+Краткое описание веб-плагина (отображается в подсказке в настройках).
+"""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+from aiohttp import web
+
+from core import config
+from core.rbac import is_admin
+from core.utils import decrypt_request_payload
+from core.web import auth as web_auth
+from core.web import views as web_views
+
+# Необязательно: если не задать, название унаследуется от custom/modules/my_plugin.py
+# или автоматически сформируется из имени файла (my_plugin -> My Plugin)
+PLUGIN_TITLE = {"ru": "Мой веб-плагин", "en": "My Web Plugin"}
+
+routes = web.RouteTableDef()
+_WIDGET_TEMPLATES = frozenset({"dashboard.html", "nodes_monitor.html", "settings.html", "operations.html"})
+_HOOK_INSTALLED = False
+
+
+def _asset_ver() -> str:
+    target = Path(config.BASE_DIR) / "custom" / "web" / "static" / "my_plugin.js"
+    try:
+        return str(int(target.stat().st_mtime))
+    except OSError:
+        return "1"
+
+
+def _install_widget_hook() -> None:
+    """Подключение CSS/JS на страницы панели. core/web/app.py автоматически защитит хук по состоянию плагина."""
+    global _HOOK_INSTALLED
+    if _HOOK_INSTALLED:
+        return
+
+    orig_render = web_views._render_html_response
+
+    def _wrapped_render(template_name: str, context: dict[str, Any], request: web.Request) -> web.Response:
+        response = orig_render(template_name, context, request)
+        if template_name not in _WIDGET_TEMPLATES or getattr(response, "content_type", "") != "text/html":
+            return response
+        user = web_auth.get_current_user(request)
+        if not user or not is_admin(user):
+            return response
+
+        body = response.text or ""
+        if "/static/custom/my_plugin.js" in body or "</body>" not in body:
+            return response
+
+        ver = _asset_ver()
+        injection = (
+            f'\n    <link rel="stylesheet" href="/static/custom/my_plugin.css?v={ver}">'
+            f'\n    <script src="/static/custom/my_plugin.js?v={ver}" defer></script>\n</body>'
+        )
+        response.text = body.replace("</body>", injection, 1)
+        return response
+
+    web_views._render_html_response = _wrapped_render
+    _HOOK_INSTALLED = True
+
+
+@routes.get("/api/custom/my_plugin/status")
+async def api_my_plugin_status(request: web.Request) -> web.Response:
+    user = web_auth.get_current_user(request)
+    if not user:
+        return web.json_response({"error": "Unauthorized"}, status=401)
+    if not is_admin(user):
+        return web.json_response({"error": "Forbidden"}, status=403)
+    return web.json_response({"status": "ok"})
+
+
+@routes.post("/api/custom/my_plugin/action")
+async def api_my_plugin_action(request: web.Request) -> web.Response:
+    user = web_auth.get_current_user(request)
+    if not user:
+        return web.json_response({"error": "Unauthorized"}, status=401)
+    if not is_admin(user):
+        return web.json_response({"error": "Forbidden"}, status=403)
+
+    data = await decrypt_request_payload(request)
+    return web.json_response({"status": "ok", "echo": str(data.get("value", ""))[:100]})
+
+
+_install_widget_hook()
+```
+
+Что делает ядро (`core/web/app.py`) автоматически:
+- Все `@routes.*` оборачиваются проверкой `is_plugin_enabled("web:my_plugin")` — при отключении маршруты сразу возвращают `404`.
+- Все инъекции `<link>` и `<script>`, указывающие на `/static/custom/`, автоматически помечаются атрибутом `data-custom-plugin="web:my_plugin"`.
+- При включении плагина в `/settings` сервер (`extract_custom_web_assets`) передаёт список его CSS/JS на клиент с учётом RBAC текущего пользователя, и браузер подгружает их без перезагрузки страницы.
+
+### Шаг 2: Мгновенное снятие/подключение UI без перезагрузки (`custom/web/static/my_plugin.js`)
+
+Чтобы виджет исчезал и появлялся в интерфейсе **мгновенно без перезагрузки страницы**, подпишитесь на событие `panel:custom-plugin-toggle` и вызовите `event.preventDefault()`:
+
+```javascript
+(() => {
+    if (window.__myPluginInitialized) return;
+    window.__myPluginInitialized = true;
+
+    const PLUGIN_ID = 'web:my_plugin';
+    let mounted = false;
+    let observer = null;
+
+    function mountWidget() {
+        if (mounted) return;
+        mounted = true;
+        const btn = document.createElement('button');
+        btn.id = 'myPluginBtn';
+        btn.type = 'button';
+        btn.textContent = 'My Plugin';
+        btn.setAttribute('data-custom-plugin', PLUGIN_ID);
+        document.body.appendChild(btn);
+        // Здесь же запускайте MutationObserver / слушатели событий
+    }
+
+    function unmountWidget() {
+        mounted = false;
+        if (observer) {
+            observer.disconnect();
+            observer = null;
+        }
+        document.getElementById('myPluginBtn')?.remove();
+    }
+
+    // Реакция на мгновенное переключение в WebUI или синхронизацию с Telegram
+    window.addEventListener('panel:custom-plugin-toggle', event => {
+        const detail = event && event.detail;
+        if (!detail || detail.pluginId !== PLUGIN_ID) return;
+        event.preventDefault(); // Сообщает settings.js, что плагин сам управляет DOM (без reload)
+        if (detail.enabled) {
+            mountWidget();
+        } else {
+            unmountWidget();
+        }
+    });
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', mountWidget);
+    } else {
+        mountWidget();
+    }
+})();
+```
+
+> Если скрипт не обрабатывает `panel:custom-plugin-toggle`, `settings.js` автоматически отключит его `<link data-custom-plugin>` и удалит элементы `[data-custom-plugin]`, а при необходимости выполнит безопасную перезагрузку страницы.
+
+---
+
+## 🔄 Синхронизация между бот-плагином и веб-плагином
+
+Telegram-бот и WebUI (`aiohttp`) работают **в одном Python-процессе и одном event loop**, поэтому синхронизация между `custom/modules/my_plugin.py` и `custom/web/routes/my_plugin.py` строится по 4 правилам:
+
+1. **Единое имя файла (stem)** — называйте оба файла одинаково (`custom/modules/my_plugin.py` и `custom/web/routes/my_plugin.py`). Тогда в настройках плагинов отобразятся понятные локализованные названия, а шаблон `custom/web/templates/my_plugin.html` автоматически привяжется к `web:my_plugin`.
+2. **Общая логика в `custom/<name>_core.py`** — выносите бизнес-логику, валидацию, кэш и работу с БД в отдельный файл прямо в корне `custom/` (корневые `.py` файлы в `custom/` не попадают в список плагинов как отдельные переключатели) и импортируйте его из обоих плагинов:
+   ```python
+   from custom.my_plugin_core import get_state, update_state
+   ```
+3. **Общее зашифрованное хранилище в `bot.db`** — сохраняйте настройки плагина через `core.config`:
+   ```python
+   from core import config
+
+   saved = await config.get_bot_config("custom_my_plugin", {"enabled_mode": "auto"})
+   await config.set_bot_config("custom_my_plugin", saved)
+   ```
+   Данные шифруются через `Fernet` (`DATA_ENCRYPTION_KEY`) и доступны сразу и боту, и WebUI.
+4. **Проверка состояния и взаимные уведомления**:
+   - Проверить, активна ли связанная часть плагина, можно в любой момент через `config.is_plugin_enabled("module:my_plugin")` или `config.is_plugin_enabled("web:my_plugin")`.
+   - Из WebUI в Telegram: используйте `bot = request.app.get("bot")` и `core.messaging.send_alert(bot, ...)`.
+   - Из бота в WebUI (SSE): добавляйте уведомления в `core.shared_state.WEB_NOTIFICATIONS`.
+   - **RBAC должен совпадать с обеих сторон**: в боте проверяйте `auth.is_allowed(user_id, ...)` / `user_id == config.ADMIN_USER_ID`, а в WebUI — `get_current_user(request)` и `core.rbac.is_admin(user)` / `core.rbac.is_root(user)`.
+
+---
+
+## 🏗️ Встроенный веб-модуль ядра (`core/web/`)
+
+Веб-слой ядра находится в `core/web/` и построен на **aiohttp** + **Jinja2**. Каждый компонент отвечает за свою область:
 
 | Файл | Назначение |
 |------|-----------|

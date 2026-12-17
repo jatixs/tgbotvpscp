@@ -270,6 +270,7 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 #### ⚙️ Настройки (Settings)
 - **Настройка уведомлений** — пороги уведомлений (CPU 80%, RAM 90%, Disk 85%)
 - **Настройка клавиатуры** — видимость кнопок в Telegram
+- **Управление плагинами** — синхронное включение/отключение расширений из `custom/` в WebUI и Telegram без перезапуска
 - **Управление пользователями** — добавление/удаление пользователей
 - **Язык** — смена языка интерфейса
 
@@ -331,6 +332,8 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 - `POST /api/settings/save` — сохранение настроек уведомлений
 - `POST /api/settings/system` — сохранение системных порогов
 - `POST /api/settings/keyboard` — сохранение конфигурации клавиатуры
+- `GET /api/settings/plugins` — список плагинов `custom/`, их состояние и ассеты WebUI (admin/root)
+- `POST /api/settings/plugins` — включение/отключение плагинов `custom/` в рантайме (admin/root)
 - `POST /api/settings/metadata` — сохранение web metadata
 - `POST /api/settings/language` — смена языка WebUI
 - `POST /api/users/action` — управление пользователями
@@ -499,8 +502,8 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 - 📖 [**ARCHITECTURE.md**](docs/ARCHITECTURE.md) — Полная архитектура проекта
 - 🛡️ [**SECURITY.md**](SECURITY.md) — Безопасный деплой, HTTPS и миграция агентов
 - 🛠️ [**CONTRIBUTING.md**](CONTRIBUTING.md) — Разработка и тестирование
-- 🧩 [**custom_module.md**](docs/custom_module.md) — Создание модуля для бота
-- 💻 [**web_module.md**](docs/web_module.md) — Создание веб-модуля (WebUI + Бот)
+- 🧩 [**custom_module.md**](docs/custom_module.md) — Создание плагина (`custom/`) и модуля для бота
+- 💻 [**web_module.md**](docs/web_module.md) — Создание веб-плагина (`custom/web/`) и синхронизация WebUI + Бот
 - 📝 [**CHANGELOG.md**](docs/CHANGELOG.md) — История изменений
 
 ### Полезные команды

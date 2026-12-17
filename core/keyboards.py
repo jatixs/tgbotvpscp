@@ -9,6 +9,7 @@ from aiogram.types import (
 
 from .config import ADMIN_USER_ID, INSTALL_MODE, KEYBOARD_CONFIG
 from .i18n import _, get_user_lang
+from .plugins import PLUGIN_CATEGORIES, discover_custom_plugins, get_plugin_display_title
 from .shared_state import ALERTS_CONFIG, ALLOWED_USERS, USER_NAMES
 
 BTN_CONFIG_MAP = {
@@ -42,6 +43,7 @@ ADMIN_ONLY_BTNS = [
     "btn_vless",
     "btn_nodes",
     "btn_billing",
+    "btn_configure_plugins",
 ]
 # Buttons that require Root role AND root install mode
 ROOT_ONLY_BTNS = [
@@ -75,7 +77,7 @@ CATEGORY_MAP = {
     ],
     "cat_security": ["btn_sshlog", "btn_fail2ban", "btn_logs"],
     "cat_tools": ["btn_xray", "btn_vless", "btn_notifications", "btn_client_alerts"],
-    "cat_settings": ["btn_language", "btn_configure_menu", "btn_backups"],
+    "cat_settings": ["btn_language", "btn_configure_menu", "btn_configure_plugins", "btn_backups"],
 }
 
 
@@ -200,6 +202,59 @@ def get_keyboard_settings_inline(lang: str) -> InlineKeyboardMarkup:
     rows.append([
         InlineKeyboardButton(
             text=_("btn_back", lang), callback_data="close_kb_settings", style="primary"
+        )
+    ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def get_plugins_settings_inline(lang: str) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    discovered = discover_custom_plugins(include_state=True)
+
+    for cat_key in PLUGIN_CATEGORIES:
+        cat_plugins = [p for p in discovered if p["category"] == cat_key]
+        if not cat_plugins:
+            continue
+        all_on = all(bool(p.get("enabled", True)) for p in cat_plugins)
+        cat_icon = "✅" if all_on else "❌"
+        rows.append([
+            InlineKeyboardButton(
+                text=f"{cat_icon} {_(f'plugins_cat_{cat_key}', lang)}",
+                callback_data=f"toggle_plg_cat_{cat_key}",
+            )
+        ])
+        btn_row: list[InlineKeyboardButton] = []
+        for plugin in cat_plugins:
+            is_enabled = bool(plugin.get("enabled", True))
+            icon = "✅" if is_enabled else "❌"
+            title = get_plugin_display_title(plugin, lang)
+            btn_row.append(
+                InlineKeyboardButton(
+                    text=f"{icon} {title}",
+                    callback_data=f"toggle_plg_{plugin['token']}",
+                )
+            )
+            if len(btn_row) == 2:
+                rows.append(btn_row)
+                btn_row = []
+        if btn_row:
+            rows.append(btn_row)
+
+    if discovered:
+        rows.append([
+            InlineKeyboardButton(
+                text=_("plugins_btn_enable_all", lang),
+                callback_data="toggle_plg_all_on",
+            ),
+            InlineKeyboardButton(
+                text=_("plugins_btn_disable_all", lang),
+                callback_data="toggle_plg_all_off",
+            ),
+        ])
+
+    rows.append([
+        InlineKeyboardButton(
+            text=_("btn_back", lang), callback_data="close_plg_settings", style="primary"
         )
     ])
     return InlineKeyboardMarkup(inline_keyboard=rows)

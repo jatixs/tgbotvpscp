@@ -30,6 +30,8 @@
         window.NODES_DATA = JSON.parse({{ nodes_data_json | tojson }});
         window.HAS_ACTIVE_NODES = {{ val_has_active_nodes }};
         window.KEYBOARD_CONFIG = JSON.parse({{ keyboard_config_json | tojson }});
+        window.PLUGINS_LIST = JSON.parse({{ plugins_list_json | tojson }});
+        window.PLUGINS_CONFIG = JSON.parse({{ plugins_config_json | tojson }});
         window.USER_ALERTS = JSON.parse({{ user_alerts_json | tojson }});
         {{ user_role_js | safe }}
         </script>
@@ -51,6 +53,8 @@
               data-panel-users="{{ users_data_json | forceescape }}"
               data-panel-nodes="{{ nodes_data_json | forceescape }}"
               data-panel-keyboard="{{ keyboard_config_json | forceescape }}"
+              data-panel-plugins="{{ plugins_list_json | forceescape }}"
+              data-panel-plugins-config="{{ plugins_config_json | forceescape }}"
               data-panel-user-alerts="{{ user_alerts_json | forceescape }}"
               data-panel-has-active-nodes="{{ val_has_active_nodes }}"
               class="max-w-4xl mx-auto px-4 mt-6 sm:mt-8 relative z-10">
@@ -665,52 +669,106 @@
                             </div>
                         </div>
                     </div>
-                    <div class="bg-white/60 dark:bg-white/5 backdrop-blur-md border border-white/40 dark:border-white/10 rounded-2xl p-6 shadow-lg dark:shadow-none lazy-block">
-                        <div>
-                            <div class="flex justify-between items-center mb-4">
-                                <h2 class="text-lg sm:text-xl font-bold text-gray-900 dark:text-white flex items-center justify-between sm:justify-start gap-2 sm:gap-3 w-full min-w-0">
-                                    <div class="flex items-center gap-2 min-w-0">
+                    <div class="settings-bot-pair-wrap">
+                        <div class="settings-bot-pair{% if user_is_admin %} has-plugins{% endif %}">
+                            <div class="bg-white/60 dark:bg-white/5 backdrop-blur-md border border-white/40 dark:border-white/10 rounded-2xl p-6 shadow-lg dark:shadow-none lazy-block flex flex-col justify-between min-w-0">
+                                <div>
+                                    <div class="flex justify-between items-center mb-4">
+                                        <h2 class="text-lg font-bold text-gray-900 dark:text-white flex items-center justify-between gap-2 w-full min-w-0">
+                                            <div class="flex items-center gap-2 min-w-0">
+                                                <svg xmlns="http://www.w3.org/2000/svg"
+                                                     class="h-5 w-5 text-gray-500 shrink-0"
+                                                     fill="none"
+                                                     viewBox="0 0 24 24"
+                                                     stroke="currentColor">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+                                                </svg>
+                                                <span class="truncate">{{ web_keyboard_title }}</span>
+                                            </div>
+                                            <span id="keyboardPreview" class="inline-flex items-center shrink-0"></span>
+                                        </h2>
+                                        <span id="keyboardStatus"
+                                              class="text-xs font-medium text-gray-500 dark:text-gray-400 transition-opacity opacity-0"></span>
+                                    </div>
+                                    <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">{{ web_kb_desc }}</p>
+                                </div>
+                                <div>
+                                    <button onclick="openKeyboardModal()"
+                                            class="w-full py-2.5 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/40 rounded-xl font-bold transition flex items-center justify-center gap-2 mb-3">
                                         <svg xmlns="http://www.w3.org/2000/svg"
-                                             class="h-5 w-5 sm:h-6 sm:w-6 text-gray-500 shrink-0"
+                                             class="h-5 w-5 shrink-0"
                                              fill="none"
                                              viewBox="0 0 24 24"
                                              stroke="currentColor">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
                                         </svg>
-                                        <span class="truncate">{{ web_keyboard_title }}</span>
+                                        <span class="truncate">{{ web_kb_btn_config }}</span>
+                                    </button>
+                                    <div class="grid grid-cols-2 gap-3">
+                                        <button id="btnEnableAllKb"
+                                                onclick="enableAllKeyboard()"
+                                                class="px-3 py-2 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 text-green-600 dark:text-green-400 rounded-xl text-xs sm:text-sm font-bold hover:bg-green-100 dark:hover:bg-green-900/30 transition flex items-center justify-center gap-2 min-w-0">
+                                            <span class="truncate" data-i18n="web_kb_enable_all">{{ web_kb_enable_all }}</span>
+                                        </button>
+                                        <button id="btnDisableAllKb"
+                                                onclick="disableAllKeyboard()"
+                                                class="px-3 py-2 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 rounded-xl text-xs sm:text-sm font-bold hover:bg-red-100 dark:hover:bg-red-900/30 transition flex items-center justify-center gap-2 min-w-0">
+                                            <span class="truncate" data-i18n="web_kb_disable_all">{{ web_kb_disable_all }}</span>
+                                        </button>
                                     </div>
-                                    <span id="keyboardPreview" class="inline-flex items-center shrink-0"></span>
-                                </h2>
-                                <span id="keyboardStatus"
-                                      class="text-xs font-medium text-gray-500 dark:text-gray-400 transition-opacity opacity-0"></span>
+                                </div>
                             </div>
-                            <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">{{ web_kb_desc }}</p>
-                        </div>
-                        <div>
-                            <button onclick="openKeyboardModal()"
-                                    class="w-full py-2.5 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/40 rounded-xl font-bold transition flex items-center justify-center gap-2 mb-3">
-                                <svg xmlns="http://www.w3.org/2000/svg"
-                                     class="h-5 w-5"
-                                     fill="none"
-                                     viewBox="0 0 24 24"
-                                     stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                                </svg>
-                                {{ web_kb_btn_config }}
-                            </button>
-                            <div class="grid grid-cols-2 gap-3">
-                                <button id="btnEnableAllKb"
-                                        onclick="enableAllKeyboard()"
-                                        class="px-4 py-3 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 text-green-600 dark:text-green-400 rounded-xl text-sm font-bold hover:bg-green-100 dark:hover:bg-green-900/30 transition flex items-center justify-center gap-2">
-                                    <span data-i18n="web_kb_enable_all">{{ web_kb_enable_all }}</span>
-                                </button>
-                                <button id="btnDisableAllKb"
-                                        onclick="disableAllKeyboard()"
-                                        class="px-4 py-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 rounded-xl text-sm font-bold hover:bg-red-100 dark:hover:bg-red-900/30 transition flex items-center justify-center gap-2">
-                                    <span data-i18n="web_kb_disable_all">{{ web_kb_disable_all }}</span>
-                                </button>
+                            {% if user_is_admin %}
+                            <div class="bg-white/60 dark:bg-white/5 backdrop-blur-md border border-white/40 dark:border-white/10 rounded-2xl p-6 shadow-lg dark:shadow-none lazy-block flex flex-col justify-between min-w-0"
+                                 id="pluginsSection">
+                                <div>
+                                    <div class="flex justify-between items-center mb-4">
+                                        <h2 class="text-lg font-bold text-gray-900 dark:text-white flex items-center justify-between gap-2 w-full min-w-0">
+                                            <div class="flex items-center gap-2 min-w-0">
+                                                <svg xmlns="http://www.w3.org/2000/svg"
+                                                     class="h-5 w-5 plugins-accent-icon shrink-0"
+                                                     fill="none"
+                                                     viewBox="0 0 24 24"
+                                                     stroke="currentColor">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 4a2 2 0 114 0v1a1 1 0 001 1h3a1 1 0 011 1v3a1 1 0 01-1 1h-1a2 2 0 100 4h1a1 1 0 011 1v3a1 1 0 01-1 1h-3a1 1 0 01-1-1v-1a2 2 0 10-4 0v1a1 1 0 01-1 1H7a1 1 0 01-1-1v-3a1 1 0 00-1-1H4a2 2 0 110-4h1a1 1 0 001-1V7a1 1 0 011-1h3a1 1 0 001-1V4z" />
+                                                </svg>
+                                                <span class="truncate">{{ web_plugins_title }}</span>
+                                            </div>
+                                            <span id="pluginsPreview" class="inline-flex items-center shrink-0"></span>
+                                        </h2>
+                                        <span id="pluginsStatus"
+                                              class="text-xs font-medium text-gray-500 dark:text-gray-400 transition-opacity opacity-0"></span>
+                                    </div>
+                                    <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">{{ web_plugins_desc }}</p>
+                                </div>
+                                <div>
+                                    <button onclick="openPluginsModal()"
+                                            class="plugins-config-btn w-full py-2.5 rounded-xl font-bold transition flex items-center justify-center gap-2 mb-3">
+                                        <svg xmlns="http://www.w3.org/2000/svg"
+                                             class="h-5 w-5 shrink-0"
+                                             fill="none"
+                                             viewBox="0 0 24 24"
+                                             stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 4a2 2 0 114 0v1a1 1 0 001 1h3a1 1 0 011 1v3a1 1 0 01-1 1h-1a2 2 0 100 4h1a1 1 0 011 1v3a1 1 0 01-1 1h-3a1 1 0 01-1-1v-1a2 2 0 10-4 0v1a1 1 0 01-1 1H7a1 1 0 01-1-1v-3a1 1 0 00-1-1H4a2 2 0 110-4h1a1 1 0 001-1V7a1 1 0 011-1h3a1 1 0 001-1V4z" />
+                                        </svg>
+                                        <span class="truncate">{{ web_plugins_btn_config }}</span>
+                                    </button>
+                                    <div class="grid grid-cols-2 gap-3">
+                                        <button id="btnEnableAllPlugins"
+                                                onclick="enableAllPlugins()"
+                                                class="px-3 py-2 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 text-green-600 dark:text-green-400 rounded-xl text-xs sm:text-sm font-bold hover:bg-green-100 dark:hover:bg-green-900/30 transition flex items-center justify-center gap-2 min-w-0">
+                                            <span class="truncate" data-i18n="web_plugins_enable_all">{{ web_plugins_enable_all }}</span>
+                                        </button>
+                                        <button id="btnDisableAllPlugins"
+                                                onclick="disableAllPlugins()"
+                                                class="px-3 py-2 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 rounded-xl text-xs sm:text-sm font-bold hover:bg-red-100 dark:hover:bg-red-900/30 transition flex items-center justify-center gap-2 min-w-0">
+                                            <span class="truncate" data-i18n="web_plugins_disable_all">{{ web_plugins_disable_all }}</span>
+                                        </button>
+                                    </div>
+                                </div>
                             </div>
+                            {% endif %}
                         </div>
                     </div>
                 </div>
@@ -887,6 +945,44 @@
                 </div>
             </div>
         </div>
+        {% if user_is_admin %}
+        <div id="pluginsModal"
+             onclick="if(event.target === this) closePluginsModal()"
+             class="fixed inset-0 z-50 hidden items-center justify-center bg-black/30 dark:bg-black/80 backdrop-blur-sm p-4">
+            <div class="bg-white/90 dark:bg-gray-900 border border-white/20 dark:border-white/10 rounded-2xl shadow-2xl w-full max-w-2xl relative flex flex-col max-h-[85vh] backdrop-blur-xl">
+                <div class="p-5 border-b border-gray-200 dark:border-white/5 flex justify-between items-center rounded-t-2xl z-10 bg-white/50 dark:bg-black/20">
+                    <h3 class="text-xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                        <svg xmlns="http://www.w3.org/2000/svg"
+                             class="h-6 w-6 plugins-accent-icon"
+                             fill="none"
+                             viewBox="0 0 24 24"
+                             stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 4a2 2 0 114 0v1a1 1 0 001 1h3a1 1 0 011 1v3a1 1 0 01-1 1h-1a2 2 0 100 4h1a1 1 0 011 1v3a1 1 0 01-1 1h-3a1 1 0 01-1-1v-1a2 2 0 10-4 0v1a1 1 0 01-1 1H7a1 1 0 01-1-1v-3a1 1 0 00-1-1H4a2 2 0 110-4h1a1 1 0 001-1V7a1 1 0 011-1h3a1 1 0 001-1V4z" />
+                        </svg>
+                        {{ web_plugins_modal_title }}
+                    </h3>
+                    <button onclick="closePluginsModal()"
+                            class="text-gray-400 hover:text-gray-600 dark:hover:text-white transition p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-white/10">
+                        <svg xmlns="http://www.w3.org/2000/svg"
+                             class="h-6 w-6"
+                             fill="none"
+                             viewBox="0 0 24 24"
+                             stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                        </svg>
+                    </button>
+                </div>
+                <div class="p-6 overflow-y-auto no-scrollbar space-y-6"
+                     id="pluginsModalContent"></div>
+                <div class="p-4 border-t border-gray-200 dark:border-white/5 bg-gray-50/50 dark:bg-black/20 rounded-b-2xl">
+                    <button id="pluginsModalDoneBtn"
+                            onclick="closePluginsModal()"
+                            class="w-full py-3 bg-blue-600 hover:bg-blue-500 text-white rounded-xl font-bold shadow-lg shadow-blue-500/20 transition-all duration-300 active:scale-[0.98] flex items-center justify-center gap-2">
+                    </button>
+                </div>
+            </div>
+        </div>
+        {% endif %}
         <div id="sessionsModal"
              onclick="if(event.target === this) closeSessionsModal()"
              class="fixed inset-0 z-50 hidden items-center justify-center bg-black/30 dark:bg-black/80 backdrop-blur-sm p-4">

@@ -320,6 +320,7 @@ DISK_THRESHOLD = DEFAULT_CONFIG["DISK_THRESHOLD"]
 RESOURCE_ALERT_COOLDOWN = DEFAULT_CONFIG["RESOURCE_ALERT_COOLDOWN"]
 NODE_OFFLINE_TIMEOUT = DEFAULT_CONFIG["NODE_OFFLINE_TIMEOUT"]
 KEYBOARD_CONFIG = DEFAULT_KEYBOARD_CONFIG.copy()
+PLUGINS_CONFIG: dict[str, bool] = {}
 
 # --- NEW: WEB METADATA STORAGE ---
 WEB_METADATA = {}
@@ -461,8 +462,53 @@ def save_keyboard_config(new_config: dict):
     return _run_async_compat(save_keyboard_config_async(new_config), "save_keyboard_config_async(...)")
 
 
+async def load_plugins_config_async():
+    try:
+        data = await get_bot_config("plugins_config", {})
+        if isinstance(data, dict):
+            PLUGINS_CONFIG.clear()
+            for key, value in data.items():
+                if isinstance(key, str) and key.strip():
+                    PLUGINS_CONFIG[key.strip()] = bool(value)
+            logging.info("Plugins config loaded from bot.db.")
+        else:
+            logging.info("Plugins config not found or empty, using defaults.")
+    except Exception as e:
+        logging.error(f"Error loading plugins config: {e}")
+
+
+def load_plugins_config():
+    # Sync compatibility for CLI/import paths. Async runtime should use await load_plugins_config_async().
+    return _run_async_compat(load_plugins_config_async(), "load_plugins_config_async()")
+
+
+async def save_plugins_config_async(new_config: dict):
+    try:
+        if isinstance(new_config, dict):
+            for key, value in new_config.items():
+                if isinstance(key, str) and key.strip():
+                    PLUGINS_CONFIG[key.strip()] = bool(value)
+        await set_bot_config("plugins_config", PLUGINS_CONFIG)
+        logging.info("Plugins config saved to bot.db.")
+    except Exception as e:
+        logging.error(f"Error saving plugins config: {e}")
+
+
+def save_plugins_config(new_config: dict):
+    # Sync compatibility for CLI/import paths. Async runtime should use await save_plugins_config_async(...).
+    return _run_async_compat(save_plugins_config_async(new_config), "save_plugins_config_async(...)")
+
+
+def is_plugin_enabled(plugin_id: str) -> bool:
+    """Return True if the custom plugin is enabled (defaults to True)."""
+    if not plugin_id:
+        return True
+    return bool(PLUGINS_CONFIG.get(plugin_id, True))
+
+
 load_system_config()
 load_keyboard_config()
+load_plugins_config()
 
 
 class RedactingFormatter(logging.Formatter):

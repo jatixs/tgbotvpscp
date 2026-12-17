@@ -10,7 +10,7 @@ import psutil
 import sentry_sdk
 from tortoise import Tortoise
 
-from core import auth, config, i18n, keyboards, messaging, node_updates, nodes_db, shared_state, utils
+from core import auth, config, i18n, keyboards, messaging, node_updates, nodes_db, plugins, shared_state, utils
 from core.i18n import I18nFilter, _, get_language_keyboard, log_text
 from core.log_maintenance import maintain_logs
 from core.telegram_runtime import run_polling, _install_shutdown_signal_handlers
@@ -286,6 +286,101 @@ async def close_kb_settings(callback: types.CallbackQuery):
         await callback.message.delete()
     except Exception as e:
         logging.debug(f"Failed to delete message in close_kb_settings: {e}")
+    await callback.answer()
+
+
+@dp.message(I18nFilter("btn_configure_plugins"))
+async def configure_plugins_handler(message: types.Message):
+    user_id = message.from_user.id
+    lang = i18n.get_user_lang(user_id)
+    if not auth.is_allowed(user_id, "manage_users"):
+        await message.answer(_("access_denied_no_rights", lang))
+        return
+    discovered = plugins.discover_custom_plugins(include_state=True)
+    text = _("plugins_settings_text", lang) if discovered else _("plugins_empty_text", lang)
+    markup = keyboards.get_plugins_settings_inline(lang)
+    await message.answer(text, reply_markup=markup, parse_mode="HTML")
+
+
+@dp.callback_query(F.data.in_({"toggle_plg_all_on", "toggle_plg_all_off"}))
+async def toggle_plugins_all(callback: types.CallbackQuery):
+    user_id = callback.from_user.id
+    lang = i18n.get_user_lang(user_id)
+    if not auth.is_allowed(user_id, "manage_users"):
+        await callback.answer(_("access_denied_no_rights", lang), show_alert=True)
+        return
+    discovered = plugins.discover_custom_plugins(include_state=True)
+    if not discovered:
+        await callback.answer(_("web_plugins_none_alert", lang))
+        return
+    target_state = callback.data == "toggle_plg_all_on"
+    updates = {p["id"]: target_state for p in discovered}
+    await plugins.apply_plugins_config_async(updates, lang=lang)
+    new_markup = keyboards.get_plugins_settings_inline(lang)
+    try:
+        await callback.message.edit_reply_markup(reply_markup=new_markup)
+    except TelegramBadRequest:
+        pass
+    await callback.answer()
+
+
+@dp.callback_query(F.data.startswith("toggle_plg_cat_"))
+async def toggle_plugins_category(callback: types.CallbackQuery):
+    user_id = callback.from_user.id
+    lang = i18n.get_user_lang(user_id)
+    if not auth.is_allowed(user_id, "manage_users"):
+        await callback.answer(_("access_denied_no_rights", lang), show_alert=True)
+        return
+    cat_key = callback.data.replace("toggle_plg_cat_", "", 1)
+    discovered = plugins.discover_custom_plugins(include_state=True)
+    cat_plugins = [p for p in discovered if p["category"] == cat_key]
+    if not cat_plugins:
+        await callback.answer()
+        return
+    all_on = all(bool(p.get("enabled", True)) for p in cat_plugins)
+    updates = {p["id"]: not all_on for p in cat_plugins}
+    await plugins.apply_plugins_config_async(updates, lang=lang)
+    new_markup = keyboards.get_plugins_settings_inline(lang)
+    try:
+        await callback.message.edit_reply_markup(reply_markup=new_markup)
+    except TelegramBadRequest:
+        pass
+    await callback.answer()
+
+
+@dp.callback_query(F.data.startswith("toggle_plg_"))
+async def toggle_plugin_config(callback: types.CallbackQuery):
+    user_id = callback.from_user.id
+    lang = i18n.get_user_lang(user_id)
+    if not auth.is_allowed(user_id, "manage_users"):
+        await callback.answer(_("access_denied_no_rights", lang), show_alert=True)
+        return
+    token = callback.data.replace("toggle_plg_", "", 1)
+    plugin = plugins.find_plugin_by_token(token)
+    if not plugin:
+        await callback.answer()
+        return
+    current_val = config.is_plugin_enabled(plugin["id"])
+    await plugins.apply_plugins_config_async({plugin["id"]: not current_val}, lang=lang)
+    new_markup = keyboards.get_plugins_settings_inline(lang)
+    try:
+        await callback.message.edit_reply_markup(reply_markup=new_markup)
+    except TelegramBadRequest:
+        pass
+    await callback.answer()
+
+
+@dp.callback_query(F.data == "close_plg_settings")
+async def close_plg_settings(callback: types.CallbackQuery):
+    user_id = callback.from_user.id
+    lang = i18n.get_user_lang(user_id)
+    if not auth.is_allowed(user_id, "manage_users"):
+        await callback.answer(_("access_denied_no_rights", lang), show_alert=True)
+        return
+    try:
+        await callback.message.delete()
+    except Exception as e:
+        logging.debug(f"Failed to delete message in close_plg_settings: {e}")
     await callback.answer()
 
 

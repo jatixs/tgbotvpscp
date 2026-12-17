@@ -30,6 +30,7 @@ from ..config import (
 )
 from ..i18n import get_text as _
 from ..i18n import get_user_lang, set_user_lang_async
+from ..plugins import apply_plugins_config_async, get_plugins_payload
 from ..rbac import is_admin as _is_admin
 from ..shared_state import ALERTS_CONFIG, ALLOWED_USERS, USER_NAMES
 from ..utils import (
@@ -230,6 +231,49 @@ async def handle_save_keyboard_config(request: web.Request) -> web.StreamRespons
         data = await decrypt_request_payload(request)
         await save_keyboard_config_async(data)
         return encrypted_json_response({"status": "ok"})
+    except Exception as exc:
+        logging.error("Internal API error: %s", exc)
+        return encrypted_json_response({"error": "Internal Server Error"}, status=500)
+
+
+@routes.get("/api/settings/plugins")
+async def handle_get_plugins_config(request: web.Request) -> web.StreamResponse:
+    user = get_current_user(request)
+    if not user:
+        return web.json_response({"error": "Unauthorized"}, status=401)
+    if not _is_admin(user):
+        return web.json_response({"error": "Admin required"}, status=403)
+
+    try:
+        lang = get_user_lang(int(user["id"]))
+        items, state_map = get_plugins_payload(lang)
+        from .app import extract_custom_web_assets
+        enabled_web_ids = [p["id"] for p in items if p["category"] == "web_routes" and p["enabled"]]
+        web_assets = extract_custom_web_assets(request, enabled_web_ids)
+        return encrypted_json_response({"status": "ok", "plugins": items, "config": state_map, "web_assets": web_assets})
+    except Exception as exc:
+        logging.error("Internal API error: %s", exc)
+        return encrypted_json_response({"error": "Internal Server Error"}, status=500)
+
+
+@routes.post("/api/settings/plugins")
+async def handle_save_plugins_config(request: web.Request) -> web.StreamResponse:
+    user = get_current_user(request)
+    if not user:
+        return web.json_response({"error": "Unauthorized"}, status=401)
+    if not _is_admin(user):
+        return web.json_response({"error": "Admin required"}, status=403)
+
+    try:
+        data = await decrypt_request_payload(request)
+        if not isinstance(data, dict):
+            return encrypted_json_response({"error": "Invalid payload"}, status=400)
+        lang = get_user_lang(int(user["id"]))
+        items, state_map = await apply_plugins_config_async(data, lang=lang)
+        from .app import extract_custom_web_assets
+        enabled_web_ids = [p["id"] for p in items if p["category"] == "web_routes" and p["enabled"]]
+        web_assets = extract_custom_web_assets(request, enabled_web_ids)
+        return encrypted_json_response({"status": "ok", "plugins": items, "config": state_map, "web_assets": web_assets})
     except Exception as exc:
         logging.error("Internal API error: %s", exc)
         return encrypted_json_response({"error": "Internal Server Error"}, status=500)
@@ -619,10 +663,12 @@ __all__ = [
     "api_run_update",
     "handle_clear_logs",
     "handle_get_logs",
+    "handle_get_plugins_config",
     "handle_get_sys_logs",
     "handle_save_keyboard_config",
     "handle_save_metadata",
     "handle_save_notifications",
+    "handle_save_plugins_config",
     "handle_save_system_config",
     "handle_set_language",
     "handle_user_action",

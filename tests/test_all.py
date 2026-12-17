@@ -188,6 +188,167 @@ class InstalledIntegrityTest(unittest.TestCase):
             self.assertEqual((Path(backup) / "bot.py").read_text(encoding="utf-8"), "local\n")
 
 
+class CustomPluginsToggleTest(unittest.IsolatedAsyncioTestCase):
+    def _make_custom_tree(self, root: Path):
+        (root / "custom" / "modules").mkdir(parents=True)
+        (root / "custom" / "web" / "routes").mkdir(parents=True)
+        (root / "custom" / "web" / "templates").mkdir(parents=True)
+        (root / "custom" / "web" / "static").mkdir(parents=True)
+
+        (root / "custom" / "helper_lib.py").write_text("VALUE = 1\n", encoding="utf-8")
+        (root / "custom" / "modules" / "sample_bot.py").write_text(
+            '"""Sample bot plugin."""\n'
+            'MODULE_TIER = 0\n'
+            'BUTTON_KEY = "btn_sample"\n'
+            '_CUSTOM_STRINGS = {\n'
+            '    "ru": {"btn_sample": "✨ Пример"},\n'
+            '    "en": {"btn_sample": "✨ Sample"},\n'
+            '}\n',
+            encoding="utf-8",
+        )
+        (root / "custom" / "web" / "routes" / "sample_web.py").write_text(
+            '"""Sample WebUI plugin."""\n'
+            'PLUGIN_TITLE = {"ru": "Веб-пример", "en": "Web Sample"}\n',
+            encoding="utf-8",
+        )
+        # Sibling web route without explicit title should inherit localized bot module title
+        (root / "custom" / "web" / "routes" / "sample_bot.py").write_text(
+            '"""Sibling web plugin."""\n',
+            encoding="utf-8",
+        )
+        # Paired template (same stem as route) should be governed by web:sample_web
+        (root / "custom" / "web" / "templates" / "sample_web.html").write_text("<h1>ok</h1>", encoding="utf-8")
+        # Standalone template override should appear separately
+        (root / "custom" / "web" / "templates" / "dashboard.html").write_text("<h1>override</h1>", encoding="utf-8")
+
+    async def test_discover_and_apply_custom_plugins(self):
+        import os
+        from base64 import b64encode
+        from unittest.mock import AsyncMock, patch
+
+        os.environ.setdefault("DATA_ENCRYPTION_KEY", b64encode(b"0" * 32).decode())
+        os.environ.setdefault("TG_BOT_TOKEN", "123456789:TEST_BOT_TOKEN")
+        os.environ.setdefault("TG_ADMIN_ID", "12345")
+
+        from core import config, plugins, shared_state
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self._make_custom_tree(root)
+
+            orig_cfg = config.PLUGINS_CONFIG.copy()
+            orig_orch = getattr(shared_state, "ORCHESTRATOR", None)
+            try:
+                config.PLUGINS_CONFIG.clear()
+                discovered = plugins.discover_custom_plugins(repo_root=root)
+                ids = [item["id"] for item in discovered]
+                self.assertEqual(ids, ["module:sample_bot", "web:sample_bot", "web:sample_web", "tpl:dashboard.html"])
+
+                by_id = {item["id"]: item for item in discovered}
+                self.assertEqual(by_id["module:sample_bot"]["title_ru"], "✨ Пример")
+                self.assertEqual(by_id["module:sample_bot"]["title_en"], "✨ Sample")
+                self.assertEqual(by_id["module:sample_bot"]["tier"], "always_on")
+                self.assertEqual(by_id["web:sample_bot"]["title_ru"], "✨ Пример")
+                self.assertEqual(by_id["web:sample_bot"]["title_en"], "✨ Sample")
+                self.assertEqual(by_id["web:sample_web"]["title_en"], "Web Sample")
+                self.assertEqual(len(by_id["module:sample_bot"]["token"]), 12)
+
+                self.assertEqual(
+                    plugins.plugin_id_for_template("sample_web.html", repo_root=root),
+                    "web:sample_web",
+                )
+                self.assertEqual(
+                    plugins.plugin_id_for_template("dashboard.html", repo_root=root),
+                    "tpl:dashboard.html",
+                )
+
+                fake_orch = type("FakeOrch", (), {"set_module_enabled": AsyncMock(return_value=True)})()
+                shared_state.ORCHESTRATOR = fake_orch
+
+                async def fake_save(new_cfg):
+                    config.PLUGINS_CONFIG.update(new_cfg)
+
+                with patch.object(config, "save_plugins_config_async", side_effect=fake_save):
+                    items, state_map = await plugins.apply_plugins_config_async(
+                        {
+                            "module:sample_bot": False,
+                            "web:sample_web": False,
+                            "unknown:injected": False,
+                        },
+                        lang="en",
+                        repo_root=root,
+                    )
+
+                self.assertFalse(config.is_plugin_enabled("module:sample_bot"))
+                self.assertFalse(config.is_plugin_enabled("web:sample_web"))
+                self.assertTrue(config.is_plugin_enabled("tpl:dashboard.html"))
+                self.assertNotIn("unknown:injected", config.PLUGINS_CONFIG)
+                self.assertEqual(
+                    state_map,
+                    {
+                        "module:sample_bot": False,
+                        "web:sample_bot": True,
+                        "web:sample_web": False,
+                        "tpl:dashboard.html": True,
+                    },
+                )
+                self.assertEqual(len(items), 4)
+                fake_orch.set_module_enabled.assert_awaited_once_with("custom.modules.sample_bot", False)
+            finally:
+                config.PLUGINS_CONFIG.clear()
+                config.PLUGINS_CONFIG.update(orig_cfg)
+                shared_state.ORCHESTRATOR = orig_orch
+
+    async def test_route_and_keyboard_guards_react_to_live_state(self):
+        import os
+        from base64 import b64encode
+
+        os.environ.setdefault("DATA_ENCRYPTION_KEY", b64encode(b"0" * 32).decode())
+        os.environ.setdefault("TG_BOT_TOKEN", "123456789:TEST_BOT_TOKEN")
+        os.environ.setdefault("TG_ADMIN_ID", "12345")
+
+        from aiohttp import web
+        from core import config
+        from core.orchestrator import _make_plugin_enabled_filter, _wrap_keyboard_hook
+        from core.web.app import _make_guarded_custom_route_handler, _make_guarded_render_hook
+
+        orig_cfg = config.PLUGINS_CONFIG.copy()
+        try:
+            config.PLUGINS_CONFIG["module:demo"] = True
+            config.PLUGINS_CONFIG["web:demo"] = True
+
+            enabled_filter = _make_plugin_enabled_filter("module:demo")
+            kb_hook = _wrap_keyboard_hook("module:demo", lambda: "plugin", lambda: "core")
+            self.assertTrue(enabled_filter())
+            self.assertEqual(kb_hook(), "plugin")
+
+            config.PLUGINS_CONFIG["module:demo"] = False
+            self.assertFalse(enabled_filter())
+            self.assertEqual(kb_hook(), "core")
+
+            async def demo_handler(_request):
+                return web.Response(text="ok")
+
+            guarded_route = _make_guarded_custom_route_handler("web:demo", demo_handler)
+            guarded_render = _make_guarded_render_hook(
+                "web:demo",
+                lambda *_a: "with_widget",
+                lambda *_a: "without_widget",
+            )
+
+            resp = await guarded_route(None)
+            self.assertEqual(resp.text, "ok")
+            self.assertEqual(guarded_render("dashboard.html", {}, None), "with_widget")
+
+            config.PLUGINS_CONFIG["web:demo"] = False
+            with self.assertRaises(web.HTTPNotFound):
+                await guarded_route(None)
+            self.assertEqual(guarded_render("dashboard.html", {}, None), "without_widget")
+        finally:
+            config.PLUGINS_CONFIG.clear()
+            config.PLUGINS_CONFIG.update(orig_cfg)
+
+
 class AllComponentsTest(unittest.TestCase):
     def test_01_python_and_integrations(self):
         with _stage_cases():

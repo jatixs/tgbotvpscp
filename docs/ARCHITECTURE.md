@@ -100,7 +100,8 @@ core/
 ├── nodes_db.py             # База данных нод (Tortoise ORM)
 ├── metrics_history.py      # История метрик для графиков (3 мин … 7 дней)
 ├── models.py               # ORM модели
-├── orchestrator.py         # Memory Orchestrator (Lazy Loading / GC)
+├── orchestrator.py         # Memory Orchestrator (Lazy Loading / GC / горячие плагины)
+├── plugins.py              # Реестр плагинов custom/ и синхронное переключение
 ├── shared_state.py         # Глобальное состояние (in-memory)
 ├── tasks.py                # Фоновые задачи (мониторинг, очистка)
 ├── web/                    # 🌐 Веб-сервер (подробнее ниже)
@@ -157,6 +158,7 @@ core/
 - `save_encrypted_json()` — Сохранение с Fernet шифрованием
 - `save_system_config()` — Запись системных настроек
 - `save_keyboard_config()` — Конфигурация клавиатуры
+- `save_plugins_config()` / `is_plugin_enabled()` — Состояние кастомных плагинов (`plugins_config` в `bot.db`)
 - `setup_logging()` — Настройка логирования (Debug/Release)
 
 ---
@@ -219,6 +221,7 @@ STRINGS = {
 - `get_subcategory_keyboard(category, user_id)` — Подменю категории
 - `get_manage_users_keyboard()` — Управление пользователями
 - `get_keyboard_settings_inline()` — Настройка видимости кнопок
+- `get_plugins_settings_inline()` — Включение/отключение плагинов из `custom/` (admin/root)
 
 **Адаптивность:** Кнопки автоматически скрываются/показываются в зависимости от:
 - Роли пользователя (Root/Admin/User)
@@ -359,6 +362,7 @@ STRINGS = {
 - Выгрузка модулей из памяти после 5 минут неактивности (Garbage Collection)
 - Защита от перегрузки оперативной памяти на слабых VPS
 - Управление зависимостями и регистрацией обработчиков (aiogram)
+- Горячее включение и отключение плагинов `custom/modules/` (`set_module_enabled`), живой фильтр хендлеров и хуков клавиатуры, остановка и перезапуск фоновых задач без перезапуска бота
 
 ---
 
@@ -563,6 +567,8 @@ POST /api/logs/clear           — Очистить логи
 POST /api/settings/save        — Сохранить уведомления (алерты)
 POST /api/settings/system      — Глобальные пороги ресурсов и системные интервалы
 POST /api/settings/keyboard    — Видимость кнопок бота
+GET  /api/settings/plugins     — Список плагинов custom/, состояния и WebUI-ассеты (admin/root)
+POST /api/settings/plugins     — Включение/отключение плагинов custom/ без перезапуска (admin/root)
 POST /api/settings/metadata    — Favicon, Title, Description (SEO)
 POST /api/settings/language    — Смена языка WebUI
 
@@ -992,6 +998,7 @@ decrypt() → AES-256-CBC + Base64
 - Смена пароля с валидацией
 - Загрузка favicon (resize → 512x512 → base64 PNG)
 - Управление пользователями, сессиями, обновлениями
+- Управление плагинами `custom/` (модалка, синхронизация с ботом, мгновенное монтирование/снятие веб-плагинов через `panel:custom-plugin-toggle`)
 
 #### **common.js**
 - `encrypt()` / `decrypt()` — AES-256-CBC шифрование/дешифровка

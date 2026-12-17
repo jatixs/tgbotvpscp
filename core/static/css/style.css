@@ -649,6 +649,7 @@ html.perf-mode .holiday-btn-active .icon {
 #systemModal>div,
 #addNodeModal>div,
 #keyboardModal>div,
+#pluginsModal>div,
 #sessionsModal>div,
 #genericHintModal>div,
 #nodeModal>div,
@@ -876,6 +877,7 @@ main {
 #systemModal,
 #addNodeModal,
 #keyboardModal,
+#pluginsModal,
 #sessionsModal,
 #genericHintModal,
 #nodeModal,
@@ -7251,4 +7253,64 @@ html.perf-mode #mobileSettingsDropdown .more-sheet-card {
     #mobileSettingsDropdown .more-sheet-card {
         transition: none !important;
     }
+}
+
+.settings-bot-pair-wrap {
+    container-type: inline-size;
+}
+
+.settings-bot-pair {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem;
+    align-items: stretch;
+}
+
+@container (min-width: 600px) {
+    .settings-bot-pair.has-plugins {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@supports not (container-type: inline-size) {
+    @media (min-width: 1280px) {
+        .settings-bot-pair.has-plugins {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+}
+
+.plugin-card-full {
+    grid-column: 1 / -1;
+}
+
+.plugins-accent-icon {
+    color: #c026d3;
+}
+
+html.dark .plugins-accent-icon,
+.dark .plugins-accent-icon {
+    color: #e879f9;
+}
+
+.plugins-config-btn {
+    background-color: #fdf4ff;
+    border: 1px solid #f5d0fe;
+    color: #a21caf;
+}
+
+.plugins-config-btn:hover {
+    background-color: #fae8ff;
+}
+
+html.dark .plugins-config-btn,
+.dark .plugins-config-btn {
+    background-color: rgba(112, 26, 117, 0.22);
+    border-color: rgba(192, 38, 211, 0.55);
+    color: #e879f9;
+}
+
+html.dark .plugins-config-btn:hover,
+.dark .plugins-config-btn:hover {
+    background-color: rgba(112, 26, 117, 0.4);
 }

@@ -100,7 +100,8 @@ core/
 ├── nodes_db.py             # Node database (Tortoise ORM)
 ├── metrics_history.py      # Chart metrics history (3 min … 7 days)
 ├── models.py               # ORM models
-├── orchestrator.py         # Memory Orchestrator (Lazy Loading / GC)
+├── orchestrator.py         # Memory Orchestrator (Lazy Loading / GC / hot plugins)
+├── plugins.py              # Custom plugin registry (custom/) & synchronized toggling
 ├── shared_state.py         # Global state (in-memory)
 ├── tasks.py                # Background tasks (monitoring, cleanup)
 ├── web/                    # 🌐 Web server (details below)
@@ -157,6 +158,7 @@ core/
 - `save_encrypted_json()` — Save with Fernet encryption
 - `save_system_config()` — Write system settings
 - `save_keyboard_config()` — Keyboard configuration
+- `save_plugins_config()` / `is_plugin_enabled()` — Custom plugins state (`plugins_config` in `bot.db`)
 - `setup_logging()` — Logging setup (Debug/Release)
 
 ---
@@ -219,6 +221,7 @@ STRINGS = {
 - `get_subcategory_keyboard(category, user_id)` — Category submenu
 - `get_manage_users_keyboard()` — User management
 - `get_keyboard_settings_inline()` — Button visibility settings
+- `get_plugins_settings_inline()` — Enable/disable `custom/` plugins (admin/root)
 
 **Adaptivity:** Buttons automatically hide/show based on:
 - User role (Root/Admin/User)
@@ -358,6 +361,7 @@ Every heartbeat also feeds a sample into `metrics_history` (network speed is der
 - Unloading modules from memory after 5 minutes of inactivity (Garbage Collection)
 - Protection against RAM exhaustion on low-end VPS
 - Management of dependencies and handler registration (aiogram)
+- Runtime enable/disable for `custom/modules/` plugins (`set_module_enabled`), live handler and keyboard hook guards, background task cancellation/restart without restarting the bot
 
 ---
 
@@ -562,6 +566,8 @@ POST /api/logs/clear           — Clear logs
 POST /api/settings/save        — Save notifications (alerts)
 POST /api/settings/system      — Global resource thresholds and system intervals
 POST /api/settings/keyboard    — Bot button visibility
+GET  /api/settings/plugins     — List custom/ plugins, states, and WebUI assets (admin/root)
+POST /api/settings/plugins     — Enable/disable custom/ plugins at runtime (admin/root)
 POST /api/settings/metadata    — Favicon, Title, Description (SEO)
 POST /api/settings/language    — Switch WebUI language
 
@@ -995,6 +1001,7 @@ Update DOM in real-time
 - Password change with validation
 - Favicon upload (resize → 512x512 → base64 PNG)
 - User management, sessions, updates
+- Custom `custom/` plugin management (modal, bot synchronization, instant WebUI mount/unmount via `panel:custom-plugin-toggle`)
 
 #### **common.js**
 - `encrypt()` / `decrypt()` — AES-256-CBC encryption/decryption
