@@ -303,7 +303,7 @@ async def execute_bot_update(
         if code != 0:
             raise RuntimeError(f"Git fetch failed: {err}")
 
-        # Back up local changes against the fetched target before any reset.
+        # A fetch must not turn upstream changes into local edits.
         try:
             from core.integrity import backup_modified_files
             success, backup_dir, backed_up = await asyncio.to_thread(
@@ -326,12 +326,16 @@ async def execute_bot_update(
         code, _, err = await run_command(
             sys.executable, "-m", "pip", "install", "--upgrade", "-r", "requirements.txt"
         )
+        failure = "Dependency installation failed"
+        if code == 0:
+            failure = "Failed to record installed revision"
+            code, _, err = await run_command("git", "update-ref", "refs/tgbot/installed", commit)
         if code != 0:
             if previous_commit:
                 rollback, _, rollback_error = await run_command("git", "reset", "--hard", previous_commit)
                 if rollback != 0:
                     logging.error("Could not restore the agent revision: %s", rollback_error)
-            raise RuntimeError(f"Dependency installation failed: {err}")
+            raise RuntimeError(f"{failure}: {err}")
         os.makedirs(os.path.dirname(RESTART_FLAG_FILE), exist_ok=True)
         with open(RESTART_FLAG_FILE, "w", encoding="utf-8") as f:
             f.write(restart_source)

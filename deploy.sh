@@ -399,18 +399,44 @@ ensure_integrity_tools_available() {
     return 1
 }
 
-run_integrity_cmd() {
-    local py_bin="python3"
-    if [ -x "${VENV_PATH}/bin/python3" ]; then py_bin="${VENV_PATH}/bin/python3"; fi
-
-    if [ -f "${BOT_INSTALL_PATH}/manage.py" ] && grep -q "integrity" "${BOT_INSTALL_PATH}/manage.py" 2>/dev/null; then
-        $py_bin "${BOT_INSTALL_PATH}/manage.py" integrity "$@"
-    elif [ -f "${BOT_INSTALL_PATH}/core/integrity.py" ]; then
-        $py_bin "${BOT_INSTALL_PATH}/core/integrity.py" "$@" --repo-root "${BOT_INSTALL_PATH}"
-    else
-        return 1
+# Run Git and the checker as the owner of the checkout in secure installations.
+agent_git() {
+    local runner=()
+    if [ "$(stat -c %U "$BOT_INSTALL_PATH/.git")" = "$SERVICE_USER" ]; then
+        runner=(sudo -u "$SERVICE_USER")
     fi
+    "${runner[@]}" git -C "$BOT_INSTALL_PATH" "$@"
 }
+
+run_integrity_cmd() (
+    local py_bin="python3" tool="$BOT_INSTALL_PATH/core/integrity.py"
+    local runner=()
+    if [ -x "${VENV_PATH}/bin/python3" ]; then py_bin="${VENV_PATH}/bin/python3"; fi
+    if [ "$(stat -c %U "$BOT_INSTALL_PATH/.git")" = "$SERVICE_USER" ]; then
+        runner=(sudo -u "$SERVICE_USER")
+    fi
+
+    # Legacy checkers only understand origin/<branch>. Give them a private,
+    # temporary local ref to the installed revision without moving origin/main.
+    if [[ "$1" == check || "$1" == backup ]]; then
+        local action="$1" branch="$GIT_BRANCH"
+        shift
+        if ! grep -q -- '--upstream' "$tool"; then
+            if [ "${1:-}" = --upstream ]; then
+                shift
+            else
+                local commit ref
+                commit=$(agent_git rev-parse --verify 'refs/tgbot/installed^{commit}' 2>/dev/null || agent_git rev-parse --verify HEAD) || return 1
+                branch="tgbot-integrity-$BASHPID-$RANDOM"
+                ref="refs/remotes/origin/$branch"
+                agent_git update-ref "$ref" "$commit" "" || return 1
+                trap 'agent_git update-ref -d "$ref" "$commit"' EXIT
+            fi
+        fi
+        set -- "$action" --branch "$branch" "$@"
+    fi
+    "${runner[@]}" "$py_bin" "$tool" "$@" --repo-root "$BOT_INSTALL_PATH"
+)
 
 check_integrity() {
     INTEGRITY_STATUS=""
@@ -427,20 +453,20 @@ check_integrity() {
         cd "${BOT_INSTALL_PATH}" || return
         local json_report=""
         if ensure_integrity_tools_available; then
-            json_report=$(run_integrity_cmd check --branch "$GIT_BRANCH" --json 2>/dev/null || true)
+            json_report=$(run_integrity_cmd check --json 2>/dev/null || true)
         fi
 
         if [ -n "$json_report" ]; then
             local status=$(echo "$json_report" | grep -oP '"status":\s*"\K[^"]+' | head -n 1)
-            local mod_count=$(echo "$json_report" | grep -oP '"rel_path"' | wc -l)
+            local mod_count=$(echo "$json_report" | grep -c '"local_sha256"')
             if [ "$status" == "OK" ]; then
-                INTEGRITY_STATUS="${C_GREEN}🛡️ SHA-256 подтвержден (${GIT_BRANCH})${C_RESET}"
+                INTEGRITY_STATUS="${C_GREEN}🛡️ SHA-256 подтвержден (установленная версия)${C_RESET}"
             elif [ "$status" == "CUSTOM_ACTIVE" ]; then
                 INTEGRITY_STATUS="${C_GREEN}🛡️ SHA-256 подтвержден + 🧩 Кастом активен${C_RESET}"
             elif [ "$status" == "MODIFIED" ]; then
                 INTEGRITY_STATUS="${C_YELLOW}⚠️ Локальные изменения (${mod_count} файлов)${C_RESET}"
             else
-                INTEGRITY_STATUS="${C_GREEN}🛡️ Код подтвержден${C_RESET}"
+                INTEGRITY_STATUS="${C_YELLOW}⚠️ Ошибка проверки целостности${C_RESET}"
             fi
         else
             git fetch origin "$GIT_BRANCH" >/dev/null 2>&1
@@ -995,13 +1021,14 @@ WEBUI_ASSETS
 
 # Preserve the installed assets across git reset until all downloads have finished.
 reset_and_refresh_vendor() (
-    local backup
+    local backup target="$1"
+    shift
     backup=$(mktemp -d) || return 1
     trap 'sudo rm -rf -- "$backup"' EXIT
     if [ -d "$BOT_INSTALL_PATH/core/static/vendor" ]; then
         sudo cp -R "$BOT_INSTALL_PATH/core/static/vendor" "$backup/vendor" || return 1
     fi
-    run_with_spinner "Сброс изменений Git (reset)" "$@" git reset --hard "origin/${GIT_BRANCH}" || return 1
+    run_with_spinner "Сброс изменений Git (reset)" "$@" git reset --hard "$target" || return 1
     download_vendor_assets "$backup/vendor"
 )
 
@@ -1797,26 +1824,26 @@ install_systemd_logic() {
     local exec_cmd=""
     if [ "$mode" == "secure" ]; then
         if ! id "${SERVICE_USER}" &>/dev/null; then sudo useradd -r -s /bin/false -d ${BOT_INSTALL_PATH} ${SERVICE_USER}; fi
-        setup_repo_and_dirs "${SERVICE_USER}"
+        setup_repo_and_dirs "${SERVICE_USER}" || return 1
         sudo -u ${SERVICE_USER} ${PYTHON_BIN} -m venv "${VENV_PATH}"
         run_with_spinner "Обновление pip" sudo -u ${SERVICE_USER} "${VENV_PATH}/bin/pip" install --upgrade pip 'setuptools>=84.1.0' wheel
-        run_with_spinner "Установка зависимостей" sudo -u ${SERVICE_USER} "${VENV_PATH}/bin/pip" install -r "${BOT_INSTALL_PATH}/requirements.txt"
+        run_with_spinner "Установка зависимостей" sudo -u ${SERVICE_USER} "${VENV_PATH}/bin/pip" install -r "${BOT_INSTALL_PATH}/requirements.txt" || return 1
         exec_cmd="sudo -u ${SERVICE_USER}"
     else
-        setup_repo_and_dirs "root"
+        setup_repo_and_dirs "root" || return 1
         ${PYTHON_BIN} -m venv "${VENV_PATH}"
         run_with_spinner "Обновление pip" "${VENV_PATH}/bin/pip" install --upgrade pip 'setuptools>=84.1.0' wheel
-        run_with_spinner "Установка зависимостей" "${VENV_PATH}/bin/pip" install -r "${BOT_INSTALL_PATH}/requirements.txt"
+        run_with_spinner "Установка зависимостей" "${VENV_PATH}/bin/pip" install -r "${BOT_INSTALL_PATH}/requirements.txt" || return 1
         exec_cmd=""
     fi
 
     load_cached_env
     ask_env_details || return 1
     write_env_file "systemd" "$mode" ""
-    run_db_migrations "$exec_cmd"
+    run_db_migrations "$exec_cmd" || return 1
     cleanup_for_systemd "установки"
     create_and_start_service "${WATCHDOG_SERVICE_NAME}" "${BOT_INSTALL_PATH}/watchdog.py" "root" "Наблюдатель"
-    create_and_start_service "${SERVICE_NAME}" "${BOT_INSTALL_PATH}/bot.py" "$mode" "Telegram Bot"
+    create_and_start_service "${SERVICE_NAME}" "${BOT_INSTALL_PATH}/bot.py" "$mode" "Telegram Bot" || return 1
 
     msg_info "Создание команды 'tgcp-bot'..."
     sudo bash -c "cat > /usr/local/bin/tgcp-bot" <<EOF
@@ -1831,6 +1858,7 @@ EOF
     echo ""; msg_success "Установка завершена! Панель: http://${ip}:${WEB_PORT}"
     if [ "${ENABLE_WEB}" == "true" ]; then echo -e "${C_CYAN}🔑 ПАРОЛЬ: ${C_BOLD}${GEN_PASS}${C_RESET}"; fi
     if [ "$SETUP_HTTPS" == "true" ] && ! setup_nginx_proxy; then return 1; fi
+    agent_git update-ref refs/tgbot/installed HEAD || return 1
 }
 
 install_docker_logic() {
@@ -1839,7 +1867,7 @@ install_docker_logic() {
     stop_existing_runtime || return 1
     common_install_steps
     install_extras
-    setup_repo_and_dirs "root"
+    setup_repo_and_dirs "root" || return 1
     check_docker_deps
     load_cached_env
     ask_env_details || return 1
@@ -1849,8 +1877,8 @@ install_docker_logic() {
     write_env_file "docker" "$mode" "${container_name}"
     cd ${BOT_INSTALL_PATH}
     local dc_cmd=""; if sudo docker compose version &>/dev/null; then dc_cmd="docker compose"; else dc_cmd="docker-compose"; fi
-    run_with_spinner "Сборка Docker" sudo $dc_cmd build
-    run_with_spinner "Запуск Docker" sudo $dc_cmd --profile "${mode}" up -d --remove-orphans
+    run_with_spinner "Сборка Docker" sudo $dc_cmd build || return 1
+    run_with_spinner "Запуск Docker" sudo $dc_cmd --profile "${mode}" up -d --remove-orphans || return 1
 
     msg_info "Миграция в контейнере..."
     sudo $dc_cmd --profile "${mode}" exec -T ${container_name} aerich init -t core.config.TORTOISE_ORM >/dev/null 2>&1
@@ -1890,6 +1918,7 @@ EOF
     msg_success "Установка Docker завершена!"
     if [ "${ENABLE_WEB}" == "true" ]; then echo -e "${C_CYAN}🔑 ПАРОЛЬ: ${C_BOLD}${GEN_PASS}${C_RESET}"; fi
     if [ "$SETUP_HTTPS" == "true" ] && ! setup_nginx_proxy; then return 1; fi
+    agent_git update-ref refs/tgbot/installed HEAD || return 1
 }
 
 install_node_logic() {
@@ -2048,18 +2077,26 @@ update_bot() {
     if [ ! -d "${BOT_INSTALL_PATH}/.git" ]; then msg_error "Git не найден."; return 1; fi
     echo "" > /tmp/${SERVICE_NAME}_install.log
     local exec_cmd=""
-    if [ -f "${ENV_FILE}" ] && grep -q "INSTALL_MODE=secure" "${ENV_FILE}"; then exec_cmd="sudo -u ${SERVICE_USER}"; fi
+    if [ "$(stat -c %U "$BOT_INSTALL_PATH/.git")" = "$SERVICE_USER" ]; then exec_cmd="sudo -u ${SERVICE_USER}"; fi
 
-    cd "${BOT_INSTALL_PATH}"
+    cd "${BOT_INSTALL_PATH}" || return 1
     if ! run_with_spinner "Получение обновлений Git (fetch)" $exec_cmd git fetch origin; then return 1; fi
 
-    if ensure_integrity_tools_available; then
-        local json_report=$(run_integrity_cmd check --branch "$GIT_BRANCH" --json 2>/dev/null || true)
-        local status=$(echo "$json_report" | grep -oP '"status":\s*"\K[^"]+' | head -n 1)
+    local target
+    target=$(agent_git rev-parse --verify "refs/remotes/origin/${GIT_BRANCH}^{commit}") || return 1
+    # Docker removes the agent sources from the host after building the image.
+    if [ -f "$BOT_INSTALL_PATH/bot.py" ] || ! grep -Eq '^DEPLOY_MODE="?docker"?$' "$ENV_FILE"; then
+        local json_report status
+        json_report=$(run_integrity_cmd check --json)
+        status=$(echo "$json_report" | grep -oP '"status":\s*"\K[^"]+' | head -n 1)
+        case "$status" in
+            OK|CUSTOM_ACTIVE|MODIFIED) ;;
+            *) msg_error "Проверка целостности не выполнена. Обновление отменено."; return 1 ;;
+        esac
         if [ "$status" == "MODIFIED" ]; then
             echo ""
             msg_warning "Внимание! Обнаружены локальные изменения системных файлов."
-            run_integrity_cmd check --branch "$GIT_BRANCH"
+            run_integrity_cmd check
             echo ""
             echo "  1) Создать автоматический бэкап в .backups/ и продолжить (Рекомендуется)"
             echo "  2) Обновить без бэкапа (стереть локальные изменения)"
@@ -2074,7 +2111,7 @@ update_bot() {
                     return 0
                     ;;
                 1|*)
-                    if ! run_integrity_cmd backup --branch "$GIT_BRANCH"; then
+                    if ! run_integrity_cmd backup; then
                         msg_error "Не удалось создать бэкап; обновление отменено."
                         return 1
                     fi
@@ -2083,7 +2120,11 @@ update_bot() {
         fi
     fi
 
-    reset_and_refresh_vendor $exec_cmd || return 1
+    # Preserve the last installed revision even if the first upgrade fails after reset.
+    if ! agent_git show-ref --verify --quiet refs/tgbot/installed; then
+        agent_git update-ref refs/tgbot/installed HEAD "" || return 1
+    fi
+    reset_and_refresh_vendor "$target" $exec_cmd || return 1
     
     local new_ver=""
     
@@ -2153,7 +2194,7 @@ EOF
             sudo chmod +x /usr/local/bin/tgcp-bot
         else msg_error "Нет docker-compose.yml"; return 1; fi
     else
-        run_with_spinner "Обновление pip" $exec_cmd "${VENV_PATH}/bin/pip" install -r "${BOT_INSTALL_PATH}/requirements.txt" --upgrade
+        run_with_spinner "Обновление pip" $exec_cmd "${VENV_PATH}/bin/pip" install -r "${BOT_INSTALL_PATH}/requirements.txt" --upgrade || return 1
         sudo bash -c "cat > /usr/local/bin/tgcp-bot" <<EOF
 #!/bin/bash
 cd ${BOT_INSTALL_PATH}
@@ -2162,7 +2203,7 @@ ${VENV_PATH}/bin/python manage.py "\$@"
 EOF
         sudo chmod +x /usr/local/bin/tgcp-bot
         configure_watchdog_service "${WATCHDOG_SERVICE_NAME}" "${BOT_INSTALL_PATH}/watchdog.py" "Наблюдатель"
-        if systemctl list-unit-files | grep -q "^${SERVICE_NAME}.service"; then sudo systemctl restart ${SERVICE_NAME}; fi
+        if systemctl list-unit-files | grep -q "^${SERVICE_NAME}.service"; then sudo systemctl restart ${SERVICE_NAME} || return 1; fi
     fi
 	
     MIGRATE_ARGS=""
@@ -2186,10 +2227,11 @@ EOF
          
          cleanup_for_docker "обновления"
     else
-         run_db_migrations "$exec_cmd"
+         run_db_migrations "$exec_cmd" || return 1
          cleanup_for_systemd "обновления"
     fi
 
+    agent_git update-ref refs/tgbot/installed "$target" || return 1
     msg_success "Агент обновлён."
     local node_update_runner=()
     if [ "$current_mode" != "docker" ] && [ -n "$exec_cmd" ]; then
@@ -2447,7 +2489,7 @@ manage_custom_modules() {
         case $c_choice in
             1)
                 cd "${BOT_INSTALL_PATH}" || return
-                run_integrity_cmd check --branch "$GIT_BRANCH" -v
+                run_integrity_cmd check --upstream -v
                 read -p "Нажмите Enter для продолжения..."
                 ;;
             2)
@@ -2489,7 +2531,7 @@ manage_custom_modules() {
                 ;;
             5)
                 cd "${BOT_INSTALL_PATH}" || return
-                run_integrity_cmd backup --branch "$GIT_BRANCH"
+                run_integrity_cmd backup
                 read -p "Нажмите Enter для продолжения..."
                 ;;
             6)
