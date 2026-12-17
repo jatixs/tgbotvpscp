@@ -2214,6 +2214,26 @@ html.amoled #node-modal-loader {
     #nodesList:has(> :nth-child(4)) { max-height: 320px; }
 }
 
+.node-network {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    min-width: 0;
+    font: 600 11px/1.5 ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+}
+
+.node-network-compact { font-size: 10px; }
+.node-network span { overflow-wrap: anywhere; }
+.node-network.has-interface span:first-child {
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: rgb(59 130 246 / 14%);
+    color: #2563eb;
+}
+.dark .node-network.has-interface span:first-child { color: #93c5fd; }
+
 .node-stat-col {
     width: 42px;
     min-width: 42px;

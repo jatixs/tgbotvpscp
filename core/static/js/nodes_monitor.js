@@ -388,6 +388,9 @@ function renderNodes() {
         // Fallback if structural changes occurred
         window.setSafeHTML(container, cardsMarkup);
     }
+    container.querySelectorAll('.node-network').forEach((row, i) => {
+        renderNodeNetwork(row, filtered[i].id, filtered[i]);
+    });
     window.initializeIpBadges(container);
     
     if (typeof window.parsePageEmojis === 'function') {
@@ -427,7 +430,7 @@ function createNodeCardHtml(node) {
     const ram = node.ram || 0;
     const disk = node.disk || 0;
     const uptime = formatUptime(node.uptime || 0);
-    const traffic = formatTraffic(node.traffic || {});
+
     const availability = node.availability || {};
     const lastOutage = availability.last_downtime || '-';
     const totalDowntime = availability.total_downtime || '-';
@@ -513,7 +516,7 @@ function createNodeCardHtml(node) {
                 <!-- Info Row -->
                 <div class="flex justify-between text-xs text-gray-500 dark:text-gray-400 pt-2 mt-2 border-t border-gray-100 dark:border-white/5">
                     <span class="flex items-center gap-1"><i class="icon icon-clock icon-sm bg-current"></i> ${uptime}</span>
-                    <span class="flex items-center gap-1"><i class="icon icon-chart-bar icon-sm bg-current"></i> ${traffic}</span>
+                    <div class="node-network"></div>
                 </div>
                 <div class="mt-2 pt-2 border-t border-gray-100 dark:border-white/5 text-[11px] text-gray-500 dark:text-gray-400 space-y-1">
                     <div class="flex justify-between gap-2">
@@ -754,6 +757,7 @@ window.quickReboot = async function(nodeId) {
 // Node detail modal
 window.openNodeDetail = async function(token) {
     window.currentNodeId = token;
+    renderNodeNetwork(document.getElementById('monitorNodeTraffic'), token, {});
     const modal = document.getElementById('nodeDetailModal');
     
     if (typeof window.animateModalOpen === 'function') {
@@ -946,6 +950,7 @@ function updateNodeModal(data) {
         statusText.textContent = t('web_node_status_offline', 'Не в сети', 'Offline');
     }
     
+    renderNodeNetwork(document.getElementById('monitorNodeTraffic'), data.id, stats);
     document.getElementById('modalUptime').textContent = formatUptime(stats.uptime || 0);
     document.getElementById('modalCpu').textContent = (stats.cpu || 0) + '%';
     document.getElementById('modalRam').textContent = (stats.ram || 0) + '%';
@@ -1262,28 +1267,6 @@ function formatUptime(seconds) {
     parts.push(`${m}${t('web_time_m', 'м', 'm')}`);
     
     return parts.join(' ');
-}
-
-function formatTraffic(traffic) {
-    const rx = traffic.rx || 0;
-    const tx = traffic.tx || 0;
-    return `↓${formatBytes(rx)} ↑${formatBytes(tx)}`;
-}
-
-function formatBytes(bytes) {
-    if (bytes === 0) return '0 B';
-    const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes.at(i);
-}
-
-function formatSpeed(v) {
-    const sKbps = t('unit_kbps', 'Кбит/с', 'Kbps');
-    const sMbps = t('unit_mbps', 'Мбит/с', 'Mbps');
-    const sGbps = t('unit_gbps', 'Гбит/с', 'Gbps');
-    if (v === null || v === undefined) return '0 ' + sKbps;
-    return v >= 1024 * 1024 ? (v / 1048576).toFixed(2) + ' ' + sGbps : (v >= 1024 ? (v / 1024).toFixed(2) + ' ' + sMbps : v.toFixed(2) + ' ' + sKbps);
 }
 
 function escapeHtml(text) {

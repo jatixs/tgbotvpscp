@@ -145,6 +145,64 @@
         } catch { /* storage disabled */ }
     }
 
+    const selections = new Map();
+    const interfaceListeners = new Set();
+    const nodeKey = id => `node_${id}`;
+
+    function nodeInterface(id) {
+        id = String(id);
+        if (!selections.has(id)) {
+            const key = nodeKey(id);
+            const legacy = [`nodeNetChart_${key}`, `modalNetChart_${key}`];
+            let name = readStoredInterface(key);
+            for (const old of legacy) {
+                if (!name) name = readStoredInterface(old);
+            }
+            if (name) {
+                writeStoredInterface(key, name);
+                if (readStoredInterface(key) === name) {
+                    for (const old of legacy) writeStoredInterface(old, '');
+                }
+            }
+            selections.set(id, name);
+        }
+        return selections.get(id);
+    }
+
+    function publishInterface(id, name) {
+        selections.set(id, name);
+        for (const listener of interfaceListeners) listener(id, name);
+    }
+
+    window.addEventListener('storage', event => {
+        if (event.key === null) {
+            for (const id of selections.keys()) publishInterface(id, '');
+            return;
+        }
+        const match = /^chartInterface:node_([0-9]+)$/.exec(event.key);
+        if (match) publishInterface(match[1], readStoredInterface(nodeKey(match[1])));
+    });
+
+    window.nodeNetwork = {
+        subscribe(listener) {
+            interfaceListeners.add(listener);
+            return () => interfaceListeners.delete(listener);
+        },
+        resolve(id, stats) {
+            const name = nodeInterface(id);
+            if (!name) return {
+                name, rx: stats.traffic?.rx ?? stats.net_rx, tx: stats.traffic?.tx ?? stats.net_tx,
+                rxSpeed: stats.net_rx_speed, txSpeed: stats.net_tx_speed
+            };
+            const records = stats.interface_traffic ?? stats.interface_counters ?? stats.interfaces ?? {};
+            const item = Object.hasOwn(records, name) ? records[name] : null;
+            return {
+                name, rx: item?.rx ?? item?.bytes_recv ?? item?.[0], tx: item?.tx ?? item?.bytes_sent ?? item?.[1],
+                rxSpeed: item?.rx_speed, txSpeed: item?.tx_speed
+            };
+        }
+    };
+
     let openController = null;
 
     document.addEventListener('click', (e) => {
@@ -163,20 +221,11 @@
     function createChartRangeController(opts) {
         const mount = typeof opts.mount === 'string' ? document.querySelector(opts.mount) : opts.mount;
         const storageKey = opts.key || opts.canvasId || 'chart';
-        function getInterfaceStorageKey() {
-            if (typeof opts.getSource === 'function') {
-                try {
-                    const src = opts.getSource();
-                    if (src?.node_id) {
-                        return `${storageKey}_node_${src.node_id}`;
-                    }
-                } catch { /* ignore */ }
-            }
-            return storageKey;
-        }
+        const nodeId = opts.network ? String(opts.getSource?.()?.node_id || '') : '';
+        let unsubscribe;
         const initialInterface = opts.initialInterface !== undefined
             ? normalizeInterface(opts.initialInterface)
-            : (opts.network ? readStoredInterface(getInterfaceStorageKey()) : '');
+            : (opts.network ? (nodeId ? nodeInterface(nodeId) : readStoredInterface(storageKey)) : '');
         const ctl = {
             range: findRange(opts.initialRange || readStored(storageKey) || DEFAULT_RANGE),
             points: [],
@@ -761,6 +810,12 @@
         /* ---------- public API ---------- */
         ctl.start = function () {
             if (ctl.destroyed) return ctl;
+            if (nodeId && !unsubscribe) {
+                unsubscribe = window.nodeNetwork.subscribe((id, name) => {
+                    if (id === nodeId) applyInterface(name);
+                });
+                if (opts.initialInterface === undefined) applyInterface(nodeInterface(nodeId));
+            }
             ctl.running = true;
             document.addEventListener('visibilitychange', onVisibility);
             openStream();
@@ -768,6 +823,8 @@
         };
 
         ctl.stop = function () {
+            unsubscribe?.();
+            unsubscribe = null;
             ctl.running = false;
             closeStream();
             document.removeEventListener('visibilitychange', onVisibility);
@@ -793,14 +850,20 @@
             return ctl;
         };
 
+        function applyInterface(name) {
+            if (ctl.interfaceName === name) return;
+            ctl.interfaceName = name;
+            syncInterfaces(ctl.interfaces);
+            reloadSeries();
+            if (typeof opts.onInterfaceChange === 'function') opts.onInterfaceChange(name);
+        }
+
         ctl.setInterface = function (name) {
             const safeName = normalizeInterface(name);
             if (ctl.interfaceName === safeName) return ctl;
-            ctl.interfaceName = safeName;
-            writeStoredInterface(getInterfaceStorageKey(), safeName);
-            syncInterfaces(ctl.interfaces);
-            reloadSeries();
-            if (typeof opts.onInterfaceChange === 'function') opts.onInterfaceChange(safeName);
+            writeStoredInterface(nodeId ? nodeKey(nodeId) : storageKey, safeName);
+            if (nodeId) publishInterface(nodeId, safeName);
+            applyInterface(safeName);
             return ctl;
         };
 

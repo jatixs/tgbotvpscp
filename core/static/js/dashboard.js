@@ -257,9 +257,6 @@ function startNodeChartRanges() {
         canvasId: 'nodeNetChart',
         getSource,
         network: true,
-        onInterfaceChange: () => {
-            renderNodeModalTraffic();
-        },
         getValues: point => [point.rx, point.tx, point.ping],
         render: renderNodeNetChart
     }).start();
@@ -408,8 +405,6 @@ function getNodeUiParams(node) {
 function updateNodesListUI(data) {
     try {
         allNodesData = (data.nodes || []).map(node => {
-            node.rxSpeed = node.net_rx_speed || 0;
-            node.txSpeed = node.net_tx_speed || 0;
             const decryptedPing = typeof window.decryptData === 'function' ? window.decryptData(node.ping) : node.ping;
             node.ping = decryptedPing !== '' && decryptedPing != null && !Number.isNaN(Number(decryptedPing)) ? Number(decryptedPing) : null;
             return node;
@@ -525,20 +520,7 @@ function updateVisibleNodes(elements, dataList) {
             diskEl.className = `text-xs font-mono font-bold ${ui.diskColor}`;
         }
         
-        const rxElVal = el.querySelector('[data-ref="rx-val"]');
-        const rxElUnit = el.querySelector('[data-ref="rx-unit"]');
-        if (rxElVal && rxElUnit) {
-            const rxP = formatSpeed(nodeData.rxSpeed).split(' ');
-            rxElVal.innerText = rxP[0] || '0.00';
-            rxElUnit.innerText = rxP[1] || 'Kbps';
-        }
-        const txElVal = el.querySelector('[data-ref="tx-val"]');
-        const txElUnit = el.querySelector('[data-ref="tx-unit"]');
-        if (txElVal && txElUnit) {
-            const txP = formatSpeed(nodeData.txSpeed).split(' ');
-            txElVal.innerText = txP[0] || '0.00';
-            txElUnit.innerText = txP[1] || 'Kbps';
-        }
+        renderNodeNetwork(el.querySelector('.node-network'), nodeData.id, nodeData);
 
         const stDot = el.querySelector('[data-ref="status-dot"]');
         if (stDot) {
@@ -730,13 +712,6 @@ function renderNextNodeBatch() {
 
     const html = batch.map(node => {
         const ui = getNodeUiParams(node);
-        const rxP = formatSpeed(node.rxSpeed).split(' ');
-        const rxVal = rxP[0] || '0.00';
-        const rxUnit = rxP[1] || 'Kbps';
-        const txP = formatSpeed(node.txSpeed).split(' ');
-        const txVal = txP[0] || '0.00';
-        const txUnit = txP[1] || 'Kbps';
-
         const pingVal = node.ping != null && node.ping !== '' && !isNaN(node.ping) ? parseFloat(node.ping) : null;
         let pingHtml = '';
         if (pingVal !== null) {
@@ -769,6 +744,7 @@ function renderNextNodeBatch() {
                             ${window.renderNodeIpBadge(node)}
                             ${pingHtml}
                         </div>
+                        <div class="node-network node-network-compact mt-1"></div>
                     </div>
                 </div>
 
@@ -792,17 +768,17 @@ function renderNextNodeBatch() {
                     <div class="node-stat-col-wide text-center flex-1 sm:flex-none">
                         <div class="flex items-center justify-center gap-0.5 mb-0.5">
                             <svg class="w-3 h-3 text-green-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 14l-7 7m0 0l-7-7m7 7V3"/></svg>
-                            <span data-ref="rx-unit" class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">${rxUnit}</span>
+                            <span data-ref="rx-unit" class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">—</span>
                         </div>
-                        <div data-ref="rx-val" class="text-xs font-mono font-bold text-green-500 dark:text-green-400" style="font-variant-numeric:tabular-nums">${rxVal}</div>
+                        <div data-ref="rx-val" class="text-xs font-mono font-bold text-green-500 dark:text-green-400" style="font-variant-numeric:tabular-nums">—</div>
                     </div>
 
                     <div class="node-stat-col-wide text-center flex-1 sm:flex-none">
                         <div class="flex items-center justify-center gap-0.5 mb-0.5">
                             <svg class="w-3 h-3 text-blue-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 10l7-7m0 0l7 7m-7-7v18"/></svg>
-                            <span data-ref="tx-unit" class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">${txUnit}</span>
+                            <span data-ref="tx-unit" class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">—</span>
                         </div>
-                        <div data-ref="tx-val" class="text-xs font-mono font-bold text-blue-500 dark:text-blue-400" style="font-variant-numeric:tabular-nums">${txVal}</div>
+                        <div data-ref="tx-val" class="text-xs font-mono font-bold text-blue-500 dark:text-blue-400" style="font-variant-numeric:tabular-nums">—</div>
                     </div>
                 </div>
             </div>
@@ -811,6 +787,8 @@ function renderNextNodeBatch() {
 
     container.insertAdjacentHTML('beforeend', html);
     window.initializeIpBadges(container);
+    const rows = container.querySelectorAll('.node-network');
+    batch.forEach((node, i) => renderNodeNetwork(rows[rows.length - batch.length + i], node.id, node));
     renderedCount += batch.length;
 }
 
@@ -2329,7 +2307,7 @@ function setModalLoading() {
     const modal = document.getElementById('nodeModal');
     if (!modal) return;
 
-    const fields = ['modalNodeName', 'modalNodeIp', 'modalNodeId', 'modalNodeUptime', 'modalNodeRam', 'modalNodeDisk', 'modalNodeTraffic', 'dashboardAvailabilityCurrentUptime', 'dashboardAvailabilityLastOutage', 'dashboardAvailabilityLastReboot', 'dashboardAvailabilityTotalUptime', 'dashboardAvailabilityTotalDowntime', 'dashboardAvailabilityInternetDowntime', 'dashboardAvailabilityPhysicalDowntime', 'dashboardAvailabilityNote'];
+    const fields = ['modalNodeName', 'modalNodeIp', 'modalNodeId', 'modalNodeUptime', 'modalNodeRam', 'modalNodeDisk', 'dashboardAvailabilityCurrentUptime', 'dashboardAvailabilityLastOutage', 'dashboardAvailabilityLastReboot', 'dashboardAvailabilityTotalUptime', 'dashboardAvailabilityTotalDowntime', 'dashboardAvailabilityInternetDowntime', 'dashboardAvailabilityPhysicalDowntime', 'dashboardAvailabilityNote'];
     fields.forEach(id => {
         const el = document.getElementById(id);
         if (el) el.innerText = '...';
@@ -2452,7 +2430,7 @@ function removeModalLoading() {
 }
 
 async function openNodeDetails(nodeId, color) {
-    lastNodeDetailsData = null;
+    renderNodeNetwork(document.getElementById("modalNodeTraffic"), nodeId, {});
     const modal = document.getElementById('nodeModal');
     if (modal) {
         setModalLoading();
@@ -2565,8 +2543,7 @@ function updateNodeDetailsUI(data) {
         document.getElementById('modalNodeDisk').innerText = "-";
     }
 
-    lastNodeDetailsData = data;
-    renderNodeModalTraffic(data);
+    renderNodeNetwork(document.getElementById('modalNodeTraffic'), data.id, stats);
 
     document.getElementById('dashboardAvailabilityLabelCurrentUptime').innerText = window.I18N?.web_nodes_monitor_current_uptime || 'Current uptime';
     document.getElementById('dashboardAvailabilityLabelLastOutage').innerText = window.I18N?.web_nodes_monitor_last_outage || 'Last outage';
@@ -2607,52 +2584,54 @@ function updateNodeDetailsUI(data) {
     }
 }
 
-let lastNodeDetailsData = null;
+// Bind each visible card or modal to its latest sample without retaining removed cards.
+const networkSamples = new WeakMap();
 
-function renderNodeModalTraffic(data) {
-    data = data || lastNodeDetailsData;
-    if (!data?.stats) return;
-    const stats = data.stats;
-    const name = nodeNetRangeCtl?.getInterface() || '';
-
-    let rx = stats.net_rx;
-    let tx = stats.net_tx;
-
-    if (name) {
-        const counters = stats.interfaces?.[name] || stats.interface_counters?.[name];
-        if (Array.isArray(counters)) {
-            rx = counters[0];
-            tx = counters[1];
-        } else if (counters && typeof counters === 'object') {
-            rx = counters.bytes_recv ?? counters.rx;
-            tx = counters.bytes_sent ?? counters.tx;
-        } else {
-            rx = undefined;
-            tx = undefined;
-        }
+function renderNodeNetwork(row, id, stats, animate = false) {
+    if (!row) return;
+    networkSamples.set(row, { id: String(id), stats });
+    const data = window.nodeNetwork.resolve(id, stats);
+    const card = row.closest('[data-action="open-node-details"]');
+    const motion = animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
+        !document.documentElement.classList.contains('perf-mode');
+    function reveal(el) {
+        if (motion) el?.animate?.([{ opacity: 0.45, transform: 'translateY(3px)' },
+            { opacity: 1, transform: 'translateY(0)' }], { duration: 240, easing: 'ease-out' });
     }
 
-    const badgeEl = document.getElementById('modalNodeTrafficInterface');
-    if (badgeEl) {
-        if (name) {
-            badgeEl.textContent = name;
-            badgeEl.classList.remove('hidden');
-        } else {
-            badgeEl.classList.add('hidden');
+    const labels = [];
+    if (data.name) labels.push(data.name);
+    for (const dir of ['rx', 'tx']) {
+        const bytes = data[dir];
+        const rate = data[`${dir}Speed`];
+        const speed = Number.isFinite(rate) ? formatSpeed(rate) : '—';
+        const volume = Number.isFinite(bytes) ? formatBytes(bytes) : '—';
+        const arrow = dir === 'rx' ? '↓' : '↑';
+        labels.push(`${arrow} ${volume}${card ? '' : ' · ' + speed}`);
+        if (card) {
+            const [value, unit = ''] = speed.split(' ');
+            const target = card.querySelector(`[data-ref="${dir}-val"]`);
+            target.textContent = value;
+            card.querySelector(`[data-ref="${dir}-unit"]`).textContent = unit;
+            reveal(target.parentElement);
         }
     }
-
-    const trafficEl = document.getElementById('modalNodeTraffic');
-    if (trafficEl) {
-        if (rx !== undefined && tx !== undefined && rx !== null && tx !== null) {
-            trafficEl.innerText = `↓ ${formatBytes(rx)}  ↑ ${formatBytes(tx)}`;
-        } else if (stats.net_rx !== undefined) {
-            trafficEl.innerText = `↓ ${formatBytes(stats.net_rx)}  ↑ ${formatBytes(stats.net_tx)}`;
-        } else {
-            trafficEl.innerText = "-";
-        }
+    if (row.children.length !== labels.length) {
+        row.replaceChildren(...labels.map(() => document.createElement('span')));
     }
+    row.classList.toggle('has-interface', !!data.name);
+    labels.forEach((label, index) => {
+        if (row.children[index].textContent !== label) row.children[index].textContent = label;
+    });
+    reveal(row);
 }
+
+window.nodeNetwork?.subscribe(id => {
+    document.querySelectorAll('.node-network').forEach(row => {
+        const sample = networkSamples.get(row);
+        if (sample?.id === id) renderNodeNetwork(row, id, sample.stats, true);
+    });
+});
 
 function closeNodeModal() {
     if (typeof window.collapseChartModal === 'function') window.collapseChartModal();
@@ -2662,9 +2641,6 @@ function closeNodeModal() {
     }
     removeModalLoading();
     stopNodeChartRanges();
-    lastNodeDetailsData = null;
-    const badgeEl = document.getElementById('modalNodeTrafficInterface');
-    if (badgeEl) badgeEl.classList.add('hidden');
     if (typeof window.hideDashboardAvailabilityPopover === 'function') window.hideDashboardAvailabilityPopover();
     if (nodeSSESource) {
         nodeSSESource.close();
