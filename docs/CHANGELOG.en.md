@@ -13,6 +13,7 @@
 ## [1.29.0] - Unreleased
 
 ### ✨ Changed
+* **Haptic feedback** — open More on mobile to adjust taps, switches and sliders separately. Choosing a level previews the feedback and saves it on this device.
 * **Traffic tooltips** — reduced the width from 264 to 224 pixels and moved direction labels closer to the values.
 * **Translations** — removed duplicate restart messages and added missing IP and server name labels. A regression test checks that the Russian and English catalogs have matching keys.
 * **Maintenance** — upgraded aiogram to 3.29.1. Split command, billing, notification and WebUI stream handlers into smaller functions. Added tests for reading historical and live bot, Docker and systemd logs.

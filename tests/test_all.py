@@ -6733,6 +6733,49 @@ _BUNDLED_CASES = {
         "    assert.equal(title.childNodes[0], symbol);\n"
         "});\n"
     ),
+    "test_haptics.cjs": r"""const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const source = fs.readFileSync('core/static/js/common.js', 'utf8');
+function fixture(settings, app) {
+    const pulses = [];
+    const context = {
+        window: { Telegram: { WebApp: app } },
+        navigator: { vibrate: ms => pulses.push(ms) },
+        localStorage: { getItem: key => settings[key] }
+    };
+    vm.runInNewContext(source.slice(source.indexOf('const HAPTIC_RANGE_INTERVAL_MS'),
+        source.indexOf('function initHapticsToggle')), context);
+    return { ...context, pulses };
+}
+
+test('haptics respect independent levels and preserve the master override', () => {
+    const settings = { haptics_range: 'off', haptics_press: 'strong', haptics_toggle: 'light' };
+    const { playHaptic, pulses } = fixture(settings);
+    for (const kind of ['press', 'dock', 'range', 'edge', 'toggle', 'release']) playHaptic(kind);
+    assert.deepEqual(pulses, [32, 24, 10, 6]);
+    settings.haptics_enabled = 'false';
+    assert.equal(playHaptic('press'), false);
+    settings.haptics_enabled = 'true';
+    settings.haptics_press = 'invalid';
+    playHaptic('press');
+    assert.deepEqual(pulses, [32, 24, 10, 6, 18]);
+});
+
+test('Mini App uses one native impact per toggle and older clients use browser feedback', () => {
+    const native = [];
+    const app = { initData: 'test', isVersionAtLeast: v => v === '6.1',
+        HapticFeedback: { impactOccurred: style => native.push(style) } };
+    const { playToggleHaptic, pulses } = fixture({}, app);
+    for (const checked of [true, false]) playToggleHaptic({ matches: () => checked });
+    assert.deepEqual(native, ['medium', 'light']);
+    assert.deepEqual(pulses, []);
+    app.isVersionAtLeast = () => false;
+    playToggleHaptic({ matches: () => true });
+    assert.deepEqual(pulses, [20]);
+});
+""",
     "test_ip_badges.cjs": (
         "const assert = require('node:assert/strict');\n"
         "const fs = require('node:fs');\n"
@@ -6972,6 +7015,7 @@ _JAVASCRIPT_FILES = [
     "tests/test_ping_notifications_ui.cjs",
     "tests/test_service_worker.cjs",
     "tests/test_twemoji.cjs",
+    "tests/test_haptics.cjs",
     "tests/test_ip_badges.cjs",
 ]
 

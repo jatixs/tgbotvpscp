@@ -982,12 +982,18 @@ document.addEventListener("DOMContentLoaded", () => {
 
 });
 
-const HAPTIC_PRESS_MS = 18;
-const HAPTIC_DOCK_MS = 12;
-const HAPTIC_RANGE_MS = 10;
-const HAPTIC_RANGE_EDGE_MS = 16;
 const HAPTIC_RANGE_INTERVAL_MS = 45;
-const HAPTIC_TOGGLE_MS = 16;
+const HAPTIC_LEVELS = ['off', 'light', 'normal', 'strong'];
+// Browser durations in ms. Telegram devices use their native impact styles.
+const HAPTIC_DURATIONS = {
+    press: [0, 9, 18, 32],
+    dock: [0, 7, 12, 24],
+    toggle: [0, 10, 20, 36],
+    release: [0, 6, 12, 24],
+    range: [0, 5, 10, 16],
+    edge: [0, 9, 16, 28]
+};
+
 const HAPTIC_CONTROL_SELECTOR = 'button, a[href], [role="button"], [role="switch"], .ip-copy-btn, input[type="checkbox"], input[type="radio"], input[type="range"]';
 
 function initHapticsFeedback() {
@@ -1001,7 +1007,7 @@ function initHapticsFeedback() {
 
     function resolve(target) {
         if (!(target instanceof Element)) return null;
-        const row = target.closest('[data-haptics-toggle]');
+        const row = target.closest('[data-haptics-toggle], [data-action="click-alert-toggle"]');
         const label = target.closest('label');
         const control = row?.querySelector('input[type="checkbox"]') ||
             label?.control || target.closest(HAPTIC_CONTROL_SELECTOR);
@@ -1088,11 +1094,11 @@ function initHapticsFeedback() {
             if (entry) entry.time = -Infinity;
         }
         if (active?.id !== e.pointerId) return;
-        if (active.kind !== 'range' && inside(e)) {
+        if (active.kind !== 'range' && inside(e) && !e.target.closest('.liquid-switch[data-dragging]')) {
             if (active.dockPressStart != null) {
                 // SPA links consume the click before the generic haptic handler.
                 clear(true);
-                if (e.isTrusted && e.pointerType === 'touch') playHaptic(HAPTIC_DOCK_MS);
+                if (e.isTrusted && e.pointerType === 'touch') playHaptic('dock');
                 return;
             }
             pending = active;
@@ -1130,7 +1136,7 @@ function initHapticsFeedback() {
         const edge = value === Number(control.min || 0) || value === Number(control.max || 100);
         if (!edge && prev && now - prev.time < HAPTIC_RANGE_INTERVAL_MS) return;
         lastRangeControl = control;
-        const vibrated = playHaptic(edge ? HAPTIC_RANGE_EDGE_MS : HAPTIC_RANGE_MS);
+        const vibrated = playHaptic(edge ? 'edge' : 'range');
         rangeState.set(control, {
             value,
             time: vibrated ? now : (prev ? prev.time : -Infinity),
@@ -1140,12 +1146,19 @@ function initHapticsFeedback() {
 
     document.addEventListener('change', e => {
         const control = e.target;
+        if (e.isTrusted && control.matches?.('[data-haptic-level]')) {
+            const group = control.dataset.hapticLevel;
+            if (!['press', 'toggle', 'range'].includes(group) || !HAPTIC_LEVELS.includes(control.value)) return;
+            localStorage.setItem('haptics_' + group, control.value);
+            playHaptic(group);
+            return;
+        }
         if (e.isTrusted && control instanceof Element && control.matches('input[type="range"]')) {
             const prev = rangeState.get(control);
             if (lastPointerWasTouch && prev?.pendingHaptic && !control.closest(':disabled, [aria-disabled="true"], [inert]')) {
                 const value = control.valueAsNumber;
                 const edge = value === Number(control.min || 0) || value === Number(control.max || 100);
-                const vibrated = playHaptic(edge ? HAPTIC_RANGE_EDGE_MS : HAPTIC_RANGE_MS);
+                const vibrated = playHaptic(edge ? 'edge' : 'range');
                 prev.pendingHaptic = !vibrated;
                 if (vibrated) prev.time = performance.now();
             }
@@ -1154,7 +1167,8 @@ function initHapticsFeedback() {
         if (pending?.kind !== 'toggle' || pending.control !== control ||
             state(control) === pending.before) return;
         pending = null;
-        playHaptic(HAPTIC_TOGGLE_MS);
+        // The master checkbox updates storage in its own change handler.
+        setTimeout(() => playToggleHaptic(control), 0);
     }, options);
 
     document.addEventListener('click', e => {
@@ -1164,25 +1178,52 @@ function initHapticsFeedback() {
         if (!item || item.control !== pressEntry.control) return;
         if (pressEntry.kind === 'button') {
             pending = null;
-            setTimeout(() => { if (!e.defaultPrevented) playHaptic(HAPTIC_PRESS_MS); }, 0);
+            setTimeout(() => { if (!e.defaultPrevented) playHaptic('press'); }, 0);
         } else {
             // Run after inline and delegated click handlers, including preventDefault switches.
             setTimeout(() => {
                 if (!Object.is(pending, pressEntry)) return;
                 if (state(pressEntry.control) !== pressEntry.before) {
                     pending = null;
-                    playHaptic(HAPTIC_TOGGLE_MS);
+                    playToggleHaptic(pressEntry.control);
                 }
             }, 0);
         }
     }, options);
 }
 
-function playHaptic(duration) {
-    if (typeof duration !== 'number' || typeof navigator.vibrate !== 'function') return false;
+function hapticLevel(group) {
+    const value = localStorage.getItem('haptics_' + group);
+    return HAPTIC_LEVELS.includes(value) ? value : 'normal';
+}
+
+function telegramHaptics() {
+    const app = window.Telegram?.WebApp;
+    return app?.initData && app.isVersionAtLeast?.('6.1') ? app.HapticFeedback : null;
+}
+
+function hapticsSupported() {
+    return Boolean(telegramHaptics()) || typeof navigator.vibrate === 'function';
+}
+
+function playToggleHaptic(control) {
+    playHaptic(control.matches(':checked, [aria-checked="true"]') ? 'toggle' : 'release');
+}
+
+function playHaptic(kind) {
+    const group = { dock: 'press', release: 'toggle', edge: 'range' }[kind] || kind;
     try {
         if (localStorage.getItem('haptics_enabled') === 'false') return false;
-        return navigator.vibrate(duration) !== false;
+        const level = HAPTIC_LEVELS.indexOf(hapticLevel(group));
+        if (!level) return false;
+        const native = telegramHaptics();
+        if (native) {
+            const subtle = kind === 'release' || kind === 'dock' || kind === 'range';
+            const styles = subtle ? ['soft', 'light', 'medium'] : ['light', 'medium', 'heavy'];
+            native.impactOccurred(styles[level - 1]);
+            return true;
+        }
+        return typeof navigator.vibrate === 'function' && navigator.vibrate(HAPTIC_DURATIONS[kind][level]) !== false;
     } catch (error) {
         console.debug('Haptic feedback unavailable:', error);
         return false;
@@ -1191,10 +1232,22 @@ function playHaptic(duration) {
 
 function initHapticsToggle() {
     updateHapticsUI();
+    // The login page loads the SDK. Restore it after navigation inside a Mini App only.
+    if (window.Telegram?.WebApp || document.querySelector('script[src*="telegram-web-app.js"]')) return;
+    try {
+        const params = JSON.parse(sessionStorage.getItem('__telegram__initParams'));
+        if (!params?.tgWebAppData && !location.hash.includes('tgWebAppData=')) return;
+        const sdk = document.createElement('script');
+        sdk.src = '/static/vendor/telegram-web-app.js';
+        sdk.onload = updateHapticsUI;
+        document.head.appendChild(sdk);
+    } catch (error) {
+        console.debug('Telegram haptics unavailable:', error);
+    }
 }
 
 function toggleHaptics() {
-    if (typeof navigator.vibrate !== 'function') {
+    if (!hapticsSupported()) {
         updateHapticsUI();
         if (window.showToast) window.showToast(window.I18N.web_haptics_unsupported);
         return;
@@ -1213,9 +1266,16 @@ function toggleHaptics() {
 }
 
 function updateHapticsUI() {
-    const isSupported = typeof navigator.vibrate === 'function';
+    const isSupported = hapticsSupported();
     const isEnabled = isSupported && localStorage.getItem('haptics_enabled') !== 'false';
     
+    document.querySelectorAll('[data-haptic-options]').forEach(options => {
+        options.hidden = !isEnabled;
+        options.querySelectorAll('[data-haptic-level]').forEach(select => {
+            select.value = hapticLevel(select.dataset.hapticLevel);
+        });
+    });
+
     document.querySelectorAll('#mHapticsCheckbox, .mHapticsCheckbox').forEach(checkbox => {
         checkbox.checked = isEnabled;
         checkbox.disabled = !isSupported;
@@ -3244,7 +3304,11 @@ window.toggleMobileSettings = toggleMobileSettings;
         if (event.type !== 'pointerup' || position === undefined) return;
 
         draggedTrack = track;
-        if ((position >= travel / 2) !== checked) control.click();
+        if ((position >= travel / 2) !== checked) {
+            control.click();
+            if (event.isTrusted && event.pointerType === 'touch' &&
+                control.matches(':checked, [aria-checked="true"]') !== checked) playToggleHaptic(control);
+        }
     }
 
     document.addEventListener('pointerup', finish);
