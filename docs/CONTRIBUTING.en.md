@@ -79,7 +79,7 @@ We follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)
 1. Fork the repo and create your branch from `main`.
 2. Name your branch logically: `feature/your-feature-name` or `bugfix/issue-number`.
 3. Run `python -m unittest discover -s tests -v` from the root of a clean checkout with project dependencies, Node.js 18+ and Bash installed. Append `-k test_02_javascript_and_spa` for JavaScript only. The runner in `tests/test_all.py` creates temporary test files and removes them after each run. Use separate checkouts for concurrent runs. Check both installers with `bash -n deploy.sh && bash -n deploy_en.sh`.
-4. Update `CHANGELOG.md`; for auth, node-protocol, or deployment changes, synchronize the Russian and English docs and security guidance.
+4. Keep `docs/CHANGELOG.md` and `docs/CHANGELOG.en.md` in sync. The bot reads the first `## [X.Y.Z]` section and displays up to 3,000 characters. Check both READMEs for the same version before release. Update both languages of the guides and security policy when changing authentication, the node protocol or deployment.
 5. Open a Pull Request!
 
 ## Translations (i18n)

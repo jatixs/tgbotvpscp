@@ -1,5 +1,7 @@
 # 📘 Project Architecture: VPS Manager Telegram Bot
 
+[Русский](ARCHITECTURE.md) · [Changelog](CHANGELOG.en.md) · [Operations Center](OPERATIONS.en.md)
+
 ## 🎯 System Overview
 
 **VPS Manager Telegram Bot** is a professional infrastructure management system built on modern asynchronous architecture. The project implements an **Agent-Client** pattern, where the central bot manages a network of remote servers through a unified API.
@@ -304,7 +306,7 @@ STRINGS = {
 #### **nodes_db.py** — Node Database
 **Purpose:** Remote server management via Tortoise ORM
 
-**ORM:** Tortoise ORM + SQLite (`config/nodes.db`)
+**ORM:** Tortoise ORM + SQLite (`config/node.db`, falling back to `config/nodes.db` if renaming fails)
 
 **Core Functions:**
 - `init_db()` — Initialize database and schema
@@ -1006,6 +1008,7 @@ The interface selection for each node is stored in `localStorage` under `chartIn
 - Custom `custom/` plugin management (modal, bot synchronization, instant WebUI mount/unmount via `panel:custom-plugin-toggle`)
 
 #### **common.js**
+- Touch feedback for taps, switches and sliders uses Telegram HapticFeedback in Mini Apps with API 6.1+ or `navigator.vibrate` in browsers. Levels are stored in `localStorage`.
 - `encrypt()` / `decrypt()` — AES-256-CBC encryption/decryption
 - `animateModalOpen()` / `animateModalClose()` — Modal animations
 - `showNotification()` — Toast notifications

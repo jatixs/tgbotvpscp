@@ -7,8 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/jatixs/tgbotvpscp/releases/latest"><img src="https://img.shields.io/badge/version-v1.28.2-blue?style=for-the-badge" alt="Version 1.28.2"/></a>
-  <a href="https://github.com/jatixs/tgbotvpscp/releases/latest"><img src="https://img.shields.io/badge/build-101-purple?style=for-the-badge" alt="Build 101"/></a>
+  <a href="CHANGELOG.en.md"><img src="https://img.shields.io/badge/version-v1.29.0-blue?style=for-the-badge" alt="Version 1.29.0"/></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-%233670A0.svg?style=for-the-badge&logo=python&logoColor=ffdd54" alt="Python"/></a>
   <a href="https://github.com/jatixs/tgbotvpscp/stargazers"><img src="https://img.shields.io/github/stars/jatixs/tgbotvpscp?style=for-the-badge&logo=github&color=gold" alt="GitHub Stars"/></a>
   <a href="https://github.com/jatixs/tgbotvpscp/releases"><img src="https://img.shields.io/github/downloads/jatixs/tgbotvpscp/total?style=for-the-badge&logo=github&color=blue" alt="Downloads"/></a>
@@ -20,9 +19,11 @@
 </p>
 
 <p align="center">
-  <b>v1.28.2</b> — a professional ecosystem for monitoring and managing server infrastructure<br>
+  <b>v1.29.0</b> — a professional ecosystem for monitoring and managing server infrastructure<br>
   (Systemd / Docker / API / WebUI / PWA / Multi-Node / Remote SSH / Backup Manager)
 </p>
+
+**[What’s new in v1.29.0](CHANGELOG.en.md)** · Manage plugins in Telegram and the web panel, select a network interface per node, customize navigation and adjust haptic feedback.
 
 <p align="center">
   <img src="../assets/asset_webUI.jpg" alt="VPS Manager Web UI & PWA Showcase" width="100%">
@@ -263,7 +264,7 @@ Agent routes: `GET /api/agent/https` advertises the HTTPS origin without a token
 - Real-time CPU/RAM/Disk charts
 - List of all nodes with statuses
 - Network traffic (current and historical)
-- In the 1.29.0 branch, node cards show transfer rates. Select ⓘ next to a node name to see totals. Node details show both totals on one line. Select Traffic to see current rates. ↓ means inbound and ↑ means outbound.
+- Node cards show transfer rates. Select ⓘ next to a node name to see totals. Node details show both totals on one line. Select Traffic to see current rates. ↓ means inbound and ↑ means outbound.
 - Chart period from 3 minutes to 7 days (agent and node windows); history is kept in the database as a sliding window
 - Quick actions (reboot, update)
 - Drag & Drop node sorting 
@@ -381,10 +382,10 @@ Agent routes: `GET /api/agent/https` advertises the HTTPS origin without a token
 3. Use as native app
 
 **PWA Benefits:**
-- Works offline (caching)
+- Only cached public assets are available offline. Managing servers requires a network connection.
 - Icon on desktop
 - Fullscreen mode
-- Push notifications (in development)
+- Web Push on supported devices. Subscribe and send a test notification in Settings.
 
 ---
 
@@ -506,6 +507,7 @@ Set `WEB_PUBLIC_URL` to an `https://` origin. With an external reverse proxy, th
 - 🛠️ [**CONTRIBUTING.en.md**](CONTRIBUTING.en.md) — Development and testing
 - 🧩 [**custom_module_en.md**](custom_module_en.md) — Creating a bot plugin (`custom/`) and core module
 - 💻 [**web_module_en.md**](web_module_en.md) — Creating a web plugin (`custom/web/`) and WebUI + Bot sync
+- 🕘 [Operations Center](OPERATIONS.en.md) — command history, statuses and recovery
 - 📝 [**CHANGELOG.en.md**](CHANGELOG.en.md) — Change history
 
 ### Useful Commands
@@ -547,15 +549,21 @@ sudo systemctl stop tg-bot
 
 #### Backup
 
+For a complete snapshot, stop the bot and any other processes writing to the database. Run these commands with read access to the installation and write access to a private backup directory. Restart the bot after verifying the archive.
+
+The archive includes the settings and the active database, normally `config/node.db` or the legacy `config/nodes.db` if renaming failed. The `.env` file contains secrets. Protect the archive and the encryption key.
+
 ```bash
-# Database
-cp /opt/tg-bot/config/nodes.db /backup/nodes.db.$(date +%F)
-
-# Configurations
-tar -czf /backup/tg-bot-config-$(date +%F).tar.gz /opt/tg-bot/config/
-
-# Logs
-tar -czf /backup/tg-bot-logs-$(date +%F).tar.gz /opt/tg-bot/logs/
+(
+  set -eu
+  umask 077
+  cd /opt/tg-bot
+  mkdir -p /backup
+  archive="/backup/tg-bot-$(date +%Y%m%d-%H%M%S).tar.gz"
+  tar -czf "$archive" .env config/
+  tar -tzf "$archive"
+  if [ -d logs ]; then tar -czf "${archive%.tar.gz}-logs.tar.gz" logs/; fi
+)
 ```
 
 #### Update
@@ -669,10 +677,8 @@ If you find this project useful, support it:
 ---
 
 <p align="center">
-  <b>Version:</b> 1.28.2 (Build 101)<br>
-  <b>Release Date:</b> December 7, 2026<br>
+  <b>Version:</b> v1.29.0<br>
   <b>License:</b> GPL-3.0 license<br>
-  <b>Status:</b> Release<br>
   <br>
   Made with ❤️ for the DevOps community
 </p>

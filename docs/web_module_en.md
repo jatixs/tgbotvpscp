@@ -1,7 +1,9 @@
 # 🌐 Guide to Creating Web Plugins and Web Modules
 
+[Русский](web_module.md) · [Changelog](CHANGELOG.en.md) · [Bot plugins](custom_module_en.md)
+
 This guide covers:
-1. **Isolated WebUI plugins in `custom/web/`** *(recommended)* — auto-discovered, safe across Git updates, and supporting **instant runtime enable/disable without page reload**, synchronized between WebUI (`/settings → Plugins`) and Telegram (`🔧 Bot Settings → 🧩 Plugins`).
+1. **Web plugins in `custom/web/`** are the recommended approach. The panel discovers them automatically. Manage them under Plugins in the web panel or bot settings.
 2. **Built-in core web modules (`core/web/`)** — for extending the core panel itself.
 
 ---

@@ -7,8 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/jatixs/tgbotvpscp/releases/latest"><img src="https://img.shields.io/badge/version-v1.28.2-blue?style=for-the-badge" alt="Version 1.28.2"/></a>
-  <a href="https://github.com/jatixs/tgbotvpscp/releases/latest"><img src="https://img.shields.io/badge/build-101-purple?style=for-the-badge" alt="Build 101"/></a>
+  <a href="docs/CHANGELOG.md"><img src="https://img.shields.io/badge/version-v1.29.0-blue?style=for-the-badge" alt="Version 1.29.0"/></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-%233670A0.svg?style=for-the-badge&logo=python&logoColor=ffdd54" alt="Python"/></a>
   <a href="https://github.com/jatixs/tgbotvpscp/stargazers"><img src="https://img.shields.io/github/stars/jatixs/tgbotvpscp?style=for-the-badge&logo=github&color=gold" alt="GitHub Stars"/></a>
   <a href="https://github.com/jatixs/tgbotvpscp/releases"><img src="https://img.shields.io/github/downloads/jatixs/tgbotvpscp/total?style=for-the-badge&logo=github&color=blue" alt="Downloads"/></a>
@@ -20,11 +19,11 @@
 </p>
 
 <p align="center">
-  <b>v1.28.2</b> — профессиональная экосистема для мониторинга и управления серверной инфраструктурой<br>
+  <b>v1.29.0</b> — профессиональная экосистема для мониторинга и управления серверной инфраструктурой<br>
   (Systemd / Docker / API / WebUI / PWA / Multi-Node / Remote SSH / Backup Manager)
 </p>
 
-
+**[Что нового в v1.29.0](docs/CHANGELOG.md)** · Управление плагинами из Telegram и WebUI, выбор интерфейса для каждой ноды, обновлённая навигация и настройка виброотклика.
 
 <p align="center">
   <img src="assets/asset_webUI.jpg" alt="VPS Manager Web UI & PWA Showcase" width="100%">
@@ -262,7 +261,7 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 - Графики CPU/RAM/Disk в реальном времени
 - Список всех нод с текущими статусами
 - Сетевой трафик (текущий и исторический)
-- В ветке 1.29.0 в списке нод показана скорость. Нажмите ⓘ рядом с именем ноды, чтобы увидеть объём трафика. В окне ноды оба объёма показаны в одну строку, а подсказка «Трафик» показывает текущую скорость. ↓ означает входящий трафик, ↑ — исходящий.
+- В списке нод показана скорость. Нажмите ⓘ рядом с именем ноды, чтобы увидеть объём трафика. В окне ноды оба объёма показаны в одну строку, а подсказка «Трафик» показывает текущую скорость. ↓ означает входящий трафик, ↑ — исходящий.
 - Выбор периода графиков от 3 минут до 7 дней (агент и окна нод), история хранится в базе скользящим окном
 - Быстрые действия (перезагрузка, обновление)
 - Перетаскивание (Drag & Drop) для сортировки нод
@@ -372,7 +371,7 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 - `GET /api/terminal/stats` — статистика сервера для web terminal
 - `GET /api/terminal/ws` — WebSocket endpoint терминала
 
-### 📱 PWA Features
+### 📱 Возможности PWA
 
 **Установка как приложение:**
 1. Откройте Dashboard в браузере
@@ -380,10 +379,10 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 3. Используйте как нативное приложение
 
 **Преимущества PWA:**
-- Работает офлайн (кэширование)
+- При потере сети из кэша доступны только сохранённые публичные ресурсы. Для работы с серверами нужно подключение.
 - Иконка на рабочем столе
 - Полноэкранный режим
-- Push-уведомления (в разработке)
+- Web Push на поддерживаемых устройствах. Подписку и тестовое уведомление можно настроить в панели.
 
 ---
 
@@ -505,6 +504,7 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 - 🛠️ [**CONTRIBUTING.md**](CONTRIBUTING.md) — Разработка и тестирование
 - 🧩 [**custom_module.md**](docs/custom_module.md) — Создание плагина (`custom/`) и модуля для бота
 - 💻 [**web_module.md**](docs/web_module.md) — Создание веб-плагина (`custom/web/`) и синхронизация WebUI + Бот
+- 🕘 [Центр операций](docs/OPERATIONS.md) — история команд, статусы и восстановление после сбоев
 - 📝 [**CHANGELOG.md**](docs/CHANGELOG.md) — История изменений
 
 ### Полезные команды
@@ -544,17 +544,23 @@ sudo journalctl -u tg-bot -f
 sudo systemctl stop tg-bot
 ```
 
-#### Бэкап
+#### Резервная копия
+
+Для полной копии остановите бота и другие процессы, которые пишут в базу. Выполните команды с правами на чтение каталога установки и запись в закрытый каталог резервных копий. После проверки архива снова запустите бота.
+
+В архив попадут настройки и действующая база `config/node.db` или прежняя `config/nodes.db`, если переименование не удалось. Файл `.env` содержит секреты. Храните архив и ключ шифрования в защищённом месте.
 
 ```bash
-# База данных
-cp /opt/tg-bot/config/nodes.db /backup/nodes.db.$(date +%F)
-
-# Конфигурации
-tar -czf /backup/tg-bot-config-$(date +%F).tar.gz /opt/tg-bot/config/
-
-# Логи
-tar -czf /backup/tg-bot-logs-$(date +%F).tar.gz /opt/tg-bot/logs/
+(
+  set -eu
+  umask 077
+  cd /opt/tg-bot
+  mkdir -p /backup
+  archive="/backup/tg-bot-$(date +%Y%m%d-%H%M%S).tar.gz"
+  tar -czf "$archive" .env config/
+  tar -tzf "$archive"
+  if [ -d logs ]; then tar -czf "${archive%.tar.gz}-logs.tar.gz" logs/; fi
+)
 ```
 
 #### Обновление
@@ -668,9 +674,8 @@ python -m unittest discover -s tests -v
 ---
 
 <p align="center">
-  <b>Версия:</b> 1.28.2 (Build 101)<br>
+  <b>Версия:</b> v1.29.0<br>
   <b>Лицензия:</b> GPL-3.0 license<br>
-  <b>Статус:</b> Релиз<br>
   <br>
   Сделано с ❤️ для сообщества DevOps
 </p>

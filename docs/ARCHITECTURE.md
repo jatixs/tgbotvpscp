@@ -1,5 +1,7 @@
 # 📘 Архитектура проекта: VPS Manager Telegram Bot
 
+[English](ARCHITECTURE.en.md) · [История изменений](CHANGELOG.md) · [Центр операций](OPERATIONS.md)
+
 ## 🎯 Обзор системы
 
 **VPS Manager Telegram Bot** — это профессиональная система управления инфраструктурой, построенная на современной асинхронной архитектуре. Проект реализует паттерн **Агент-Клиент**, где центральный бот управляет сетью удаленных серверов через унифицированный API.
@@ -305,7 +307,7 @@ STRINGS = {
 #### **nodes_db.py** — База данных нод
 **Назначение:** Управление удаленными серверами через Tortoise ORM
 
-**ORM:** Tortoise ORM + SQLite (`config/nodes.db`)
+**ORM:** Tortoise ORM + SQLite (`config/node.db`, при ошибке переименования используется `config/nodes.db`)
 
 **Основные функции:**
 - `init_db()` — Инициализация базы и схемы
@@ -1003,6 +1005,7 @@ decrypt() → AES-256-CBC + Base64
 - Управление плагинами `custom/` (модалка, синхронизация с ботом, мгновенное монтирование/снятие веб-плагинов через `panel:custom-plugin-toggle`)
 
 #### **common.js**
+- Виброотклик для нажатий, переключателей и ползунков использует Telegram HapticFeedback в Mini App с API 6.1+ или `navigator.vibrate` в браузере. Уровни хранятся в `localStorage`.
 - `encrypt()` / `decrypt()` — AES-256-CBC шифрование/дешифровка
 - `animateModalOpen()` / `animateModalClose()` — Анимации модалок
 - `showNotification()` — Toast уведомления

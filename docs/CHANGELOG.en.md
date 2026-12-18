@@ -4,30 +4,31 @@
 
 <h1 align="center">📝 Telegram VPS Management Bot — Changelog</h1>
 <p align="center">
-    <img src="https://img.shields.io/badge/version-v1.28.2-blue?style=for-the-badge" alt="Version 1.28.2"/>
-    <img src="https://img.shields.io/badge/build-101-purple?style=for-the-badge" alt="Build 101"/>
-    <img src="https://img.shields.io/badge/date-Dec%2007%202026-green?style=for-the-badge" alt="Date Dec 07 2026"/>
-    <img src="https://img.shields.io/badge/status-stable-green?style=for-the-badge" alt="Status Stable"/>
+    <img src="https://img.shields.io/badge/version-v1.29.0-blue?style=for-the-badge" alt="Version 1.29.0"/>
 </p>
 
-## [1.29.0] - Unreleased
+## [1.29.0]
 
-### ✨ Changed
-* **Haptic feedback** — open More on mobile to adjust taps, switches and sliders separately. Choosing a level previews the feedback and saves it on this device.
-* **Traffic tooltips** — reduced the width from 264 to 224 pixels and moved direction labels closer to the values.
-* **Translations** — removed duplicate restart messages and added missing IP and server name labels. A regression test checks that the Russian and English catalogs have matching keys.
-* **Maintenance** — upgraded aiogram to 3.29.1. Split command, billing, notification and WebUI stream handlers into smaller functions. Added tests for reading historical and live bot, Docker and systemd logs.
-* **Node traffic** — the card, chart and details share a saved interface selection per node. Both totals fit on one line. Tooltips identify inbound and outbound values for rates and totals.
-* **Plugins** — administrators can toggle extensions from Telegram and the WebUI without restarting. Icons use plugin metadata and colors from SVG and CSS.
-* **Updates** — local changes are compared against the installed revision. Installers handle APT lock checks when `fuser` is absent.
-* **Tests** — initializing plugin configuration before the async tests start resolves `init_bot_db() must be awaited in async code`.
-* **WebUI Redesign** — the dashboard, node monitor, Operations, Settings, Terminal, and sign-in screen now share the Cyber Glow Glass design. Cards, buttons, and dialogs use consistent styling across light, dark, and AMOLED themes. Performance Mode uses simpler visual effects.
-* **Desktop Navigation** — keep the sidebar expanded, collapse it to icons with expansion on hover, or show icons only. The panel remembers the selected mode.
-* **Mobile Navigation and Liquid Glass** — the header, bottom bar, and More menu blur and refract the content behind them. On phones and tablets, keep the bottom bar fixed, hide it when scrolling down, or show icons only. Swipe down to dismiss the More menu. The Online badge in the header shows connection retry attempts.
-* **Panel Search** — the wider search field (`Ctrl+K`) supports RU/EN keyboard layout mistakes, transliteration, similar pronunciations, typos, and swapped adjacent letters.
-* **Dashboard and Node Management** — the layout editor supports resizing the rental period card and uses animated save and reset buttons. Nodes can be created directly from the dashboard’s node manager. On tablets, network filters and Ping and IP badges move to a centered row when they no longer fit beside the heading.
-* **Traffic and Resource Charts** — new samples enter from the right as older readings move smoothly to the left on the dashboard and in node details. The interactive legend lets you hide individual lines without rescaling the axes and reset the zoom. Expanded charts stay in sync with the original charts.
-* **WebUI Assets** — the panel serves libraries, Telegram widgets, and the flag font locally. During updates, `deploy.sh` and `deploy_en.sh` download and validate fresh files first, then fall back to verified local copies if needed.
+### Added
+
+- **Plugins.** Administrators can enable or disable extensions from `custom/` in Telegram or the web panel without restarting the server. Both interfaces share the same settings. The panel chooses icons based on plugin function and reads colors from plugin metadata, SVG and CSS.
+- **Haptic feedback.** Open More to adjust taps, switches and sliders independently. Selecting a level triggers a preview pulse. The browser remembers each setting.
+- **Navigation.** Keep the desktop sidebar expanded, expand it on hover or show icons only. On phones and tablets, pin the bottom bar, hide it on scroll or switch to icons only.
+
+### Changed
+
+- **Node traffic.** The node card, chart and details now use the same network interface. The panel remembers the selection for each node. Cards show rates. Tap ⓘ for totals. Node details show both totals on one line, with inbound and outbound rates in the tooltip.
+- **Charts and dashboard.** New samples slide in from the right. Expanded charts stay in sync with the main view. Hide lines in the legend without rescaling the axes. Add nodes directly from the dashboard and resize the rental period card in the layout editor.
+- **Web panel.** Pages from login to terminal share a consistent design across light, dark and AMOLED themes. Swipe to dismiss More. Performance mode reduces visual effects. Availability and uptime tooltips, the bot module icon and the seasonal decorations from December 15 through January 15 have been updated.
+- **Search.** Ctrl+K handles Russian and English keyboard layouts, transliteration, typos and transposed letters.
+- **Web assets.** The panel serves libraries, Telegram widgets and the flag font locally. If a download fails during an update, the installers use verified local copies.
+- Updated aiogram to 3.29.1 and separated handlers for commands, payments, notifications and WebUI streams.
+
+### Fixed
+
+- Local changes are checked against the installed revision. The installers no longer report a false APT lock when `fuser` is missing.
+- Removed duplicate restart messages and restored missing IP and server name labels.
+- Fixed plugin configuration initialization in asynchronous tests. Added checks for translation coverage and log reading for the bot, Docker and systemd.
 
 ---
 
@@ -1136,7 +1137,7 @@ Into the core of the web server (`core/server.py `) added a number of new APIs a
 * Restored the GitHub Actions (Security Scan) pipeline, which was previously blocked due to Bandit false positives.
 ---
 
-## [1.11.1] - 2025-11-22
+## [1.11.0] - 2025-11-22
 
 ### 🚀 Added:
 

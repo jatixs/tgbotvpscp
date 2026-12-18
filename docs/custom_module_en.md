@@ -1,5 +1,7 @@
 # 🧩 Guide to Creating Plugins and Modules
 
+[Русский](custom_module.md) · [Changelog](CHANGELOG.en.md) · [Web plugins](web_module_en.md)
+
 The project supports two extension models:
 1. **Isolated plugins in `custom/`** *(recommended)* — keep core files untouched, survive Git updates and SHA-256 integrity checks, and support **instant runtime enable/disable without restarting**, synchronized between WebUI (`/settings → Plugins`) and Telegram (`🔧 Bot Settings → 🧩 Plugins`).
 2. **Built-in core modules in `modules/`** — for contributing first-party features to the core repository.
