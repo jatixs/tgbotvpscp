@@ -81,7 +81,12 @@ class ClientUpdater:
         if type(expires) not in (int, float) or not expires > time.time():
             return
         with self.lock:
-            if self.restarting or job_id == self.failed or commit == self.commit or (self.worker and self.worker.is_alive()):
+            if (
+                self.restarting
+                or job_id == self.failed
+                or commit == self.commit
+                or (self.worker and self.worker.is_alive())
+            ):
                 return
             self.worker = threading.Thread(target=self._update, args=(job_id, branch, commit, expires), daemon=True)
             self.worker.start()
@@ -94,7 +99,12 @@ class ClientUpdater:
             self._git("check-ref-format", ref)
             self._git("fetch", "--no-tags", "--no-recurse-submodules", "--depth=32", REPOSITORY, ref, timeout=240)
             self._git("merge-base", "--is-ancestor", commit, "FETCH_HEAD")
-            for file in ("node/node.py", "node/software_update.py", "node/endpoint_migration.py", "network_validation.py"):
+            for file in (
+                "node/node.py",
+                "node/software_update.py",
+                "node/endpoint_migration.py",
+                "network_validation.py",
+            ):
                 compile(self._git("show", f"{commit}:{file}"), file, "exec")
             if time.time() >= expires:
                 return

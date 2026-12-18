@@ -7,8 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/jatixs/tgbotvpscp/releases/latest"><img src="https://img.shields.io/badge/version-v1.28.2-blue?style=for-the-badge" alt="Version 1.28.2"/></a>
-  <a href="https://github.com/jatixs/tgbotvpscp/releases/latest"><img src="https://img.shields.io/badge/build-101-purple?style=for-the-badge" alt="Build 101"/></a>
+  <a href="CHANGELOG.en.md"><img src="https://img.shields.io/badge/version-v1.29.0-blue?style=for-the-badge" alt="Version 1.29.0"/></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-%233670A0.svg?style=for-the-badge&logo=python&logoColor=ffdd54" alt="Python"/></a>
   <a href="https://github.com/jatixs/tgbotvpscp/stargazers"><img src="https://img.shields.io/github/stars/jatixs/tgbotvpscp?style=for-the-badge&logo=github&color=gold" alt="GitHub Stars"/></a>
   <a href="https://github.com/jatixs/tgbotvpscp/releases"><img src="https://img.shields.io/github/downloads/jatixs/tgbotvpscp/total?style=for-the-badge&logo=github&color=blue" alt="Downloads"/></a>
@@ -20,9 +19,11 @@
 </p>
 
 <p align="center">
-  <b>v1.28.2</b> — a professional ecosystem for monitoring and managing server infrastructure<br>
+  <b>v1.29.0</b> — a professional ecosystem for monitoring and managing server infrastructure<br>
   (Systemd / Docker / API / WebUI / PWA / Multi-Node / Remote SSH / Backup Manager)
 </p>
+
+**[What’s new in v1.29.0](CHANGELOG.en.md)** · Manage plugins in Telegram and the web panel, select a network interface per node, customize navigation and adjust haptic feedback.
 
 <p align="center">
   <img src="../assets/asset_webUI.jpg" alt="VPS Manager Web UI & PWA Showcase" width="100%">
@@ -162,7 +163,7 @@
 ```
 
 **Technology Stack:**
-- **Backend:** Python 3.10+, Aiogram 3.x, Aiohttp, Tortoise ORM
+- **Backend:** Python 3.11+, Aiogram 3.x, Aiohttp, Tortoise ORM
 - **Database:** SQLite (aiosqlite)
 - **Frontend:** Tailwind CSS, Vanilla JavaScript, Chart.js
 - **Real-time:** Server-Sent Events (SSE)
@@ -179,7 +180,7 @@
 
 **Minimum:**
 - Ubuntu 20.04+ / Debian 11+
-- Python 3.10+
+- Python 3.11+
 - 1 GB RAM
 - 10 GB Disk
 
@@ -263,6 +264,7 @@ Agent routes: `GET /api/agent/https` advertises the HTTPS origin without a token
 - Real-time CPU/RAM/Disk charts
 - List of all nodes with statuses
 - Network traffic (current and historical)
+- Node cards show transfer rates. Select ⓘ next to a node name to see totals. Node details show both totals on one line. Select Traffic to see current rates. ↓ means inbound and ↑ means outbound.
 - Chart period from 3 minutes to 7 days (agent and node windows); history is kept in the database as a sliding window
 - Quick actions (reboot, update)
 - Drag & Drop node sorting 
@@ -271,6 +273,7 @@ Agent routes: `GET /api/agent/https` advertises the HTTPS origin without a token
 #### ⚙️ Settings
 - **Alerts Config** — notification thresholds (CPU 80%, RAM 90%, Disk 85%)
 - **Keyboard Config** — button visibility in Telegram
+- **Plugin Management** — synchronized runtime enable/disable for `custom/` extensions in WebUI and Telegram without restart
 - **User Management** — add/remove users
 - **Language** — change interface language
 
@@ -332,6 +335,8 @@ Agent routes: `GET /api/agent/https` advertises the HTTPS origin without a token
 - `POST /api/settings/save` — save alert settings
 - `POST /api/settings/system` — save system thresholds
 - `POST /api/settings/keyboard` — save keyboard configuration
+- `GET /api/settings/plugins` — list `custom/` plugins, states, and WebUI assets (admin/root)
+- `POST /api/settings/plugins` — toggle `custom/` plugins at runtime (admin/root)
 - `POST /api/settings/metadata` — save web metadata
 - `POST /api/settings/language` — switch WebUI language
 - `POST /api/users/action` — manage users
@@ -377,10 +382,10 @@ Agent routes: `GET /api/agent/https` advertises the HTTPS origin without a token
 3. Use as native app
 
 **PWA Benefits:**
-- Works offline (caching)
+- Only cached public assets are available offline. Managing servers requires a network connection.
 - Icon on desktop
 - Fullscreen mode
-- Push notifications (in development)
+- Web Push on supported devices. Subscribe and send a test notification in Settings.
 
 ---
 
@@ -486,7 +491,7 @@ Set `WEB_PUBLIC_URL` to an `https://` origin. With an external reverse proxy, th
 │   └── endpoint_migration.py # Same-host HTTPS migration validation
 ├── scripts/                 # Host-side installer and CLI helpers
 │   └── tls_finalize.py      # Close the legacy bridge, including Docker
-└── tests/                   # TLS and agent-migration unit tests
+└── tests/test_all.py        # Python, integration and JavaScript tests
 ```
 
 📖 Detailed documentation: [ARCHITECTURE.en.md](ARCHITECTURE.en.md)
@@ -500,8 +505,9 @@ Set `WEB_PUBLIC_URL` to an `https://` origin. With an external reverse proxy, th
 - 📖 [**ARCHITECTURE.en.md**](ARCHITECTURE.en.md) — Complete project architecture
 - 🛡️ [**SECURITY.en.md**](SECURITY.en.md) — Secure deployment, HTTPS, and agent migration
 - 🛠️ [**CONTRIBUTING.en.md**](CONTRIBUTING.en.md) — Development and testing
-- 🧩 [**custom_module_en.md**](custom_module_en.md) — Creating your own module
-- 💻 [**web_module_en.md**](web_module_en.md) — Creating a web module (WebUI + Bot)
+- 🧩 [**custom_module_en.md**](custom_module_en.md) — Creating a bot plugin (`custom/`) and core module
+- 💻 [**web_module_en.md**](web_module_en.md) — Creating a web plugin (`custom/web/`) and WebUI + Bot sync
+- 🕘 [Operations Center](OPERATIONS.en.md) — command history, statuses and recovery
 - 📝 [**CHANGELOG.en.md**](CHANGELOG.en.md) — Change history
 
 ### Useful Commands
@@ -543,15 +549,21 @@ sudo systemctl stop tg-bot
 
 #### Backup
 
+For a complete snapshot, stop the bot and any other processes writing to the database. Run these commands with read access to the installation and write access to a private backup directory. Restart the bot after verifying the archive.
+
+The archive includes the settings and the active database, normally `config/node.db` or the legacy `config/nodes.db` if renaming failed. The `.env` file contains secrets. Protect the archive and the encryption key.
+
 ```bash
-# Database
-cp /opt/tg-bot/config/nodes.db /backup/nodes.db.$(date +%F)
-
-# Configurations
-tar -czf /backup/tg-bot-config-$(date +%F).tar.gz /opt/tg-bot/config/
-
-# Logs
-tar -czf /backup/tg-bot-logs-$(date +%F).tar.gz /opt/tg-bot/logs/
+(
+  set -eu
+  umask 077
+  cd /opt/tg-bot
+  mkdir -p /backup
+  archive="/backup/tg-bot-$(date +%Y%m%d-%H%M%S).tar.gz"
+  tar -czf "$archive" .env config/
+  tar -tzf "$archive"
+  if [ -d logs ]; then tar -czf "${archive%.tar.gz}-logs.tar.gz" logs/; fi
+)
 ```
 
 #### Update
@@ -630,13 +642,11 @@ source venv/bin/activate
 # Install dependencies
 pip install -r requirements.txt
 
-# Configure .env
-cp .env.example .env
-nano .env
-
-# Run
-python bot.py
+# Run checks in a clean checkout (Node.js 18+ and Bash)
+python -m unittest discover -s tests -v
 ```
+
+See [development setup](CONTRIBUTING.en.md) to run the bot with test data.
 
 ---
 
@@ -667,10 +677,8 @@ If you find this project useful, support it:
 ---
 
 <p align="center">
-  <b>Version:</b> 1.28.2 (Build 101)<br>
-  <b>Release Date:</b> December 7, 2026<br>
+  <b>Version:</b> v1.29.0<br>
   <b>License:</b> GPL-3.0 license<br>
-  <b>Status:</b> Release<br>
   <br>
   Made with ❤️ for the DevOps community
 </p>

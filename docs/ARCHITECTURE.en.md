@@ -1,5 +1,7 @@
 # 📘 Project Architecture: VPS Manager Telegram Bot
 
+[Русский](ARCHITECTURE.md) · [Changelog](CHANGELOG.en.md) · [Operations Center](OPERATIONS.en.md)
+
 ## 🎯 System Overview
 
 **VPS Manager Telegram Bot** is a professional infrastructure management system built on modern asynchronous architecture. The project implements an **Agent-Client** pattern, where the central bot manages a network of remote servers through a unified API.
@@ -100,7 +102,8 @@ core/
 ├── nodes_db.py             # Node database (Tortoise ORM)
 ├── metrics_history.py      # Chart metrics history (3 min … 7 days)
 ├── models.py               # ORM models
-├── orchestrator.py         # Memory Orchestrator (Lazy Loading / GC)
+├── orchestrator.py         # Memory Orchestrator (Lazy Loading / GC / hot plugins)
+├── plugins.py              # Custom plugin registry (custom/) & synchronized toggling
 ├── shared_state.py         # Global state (in-memory)
 ├── tasks.py                # Background tasks (monitoring, cleanup)
 ├── web/                    # 🌐 Web server (details below)
@@ -157,6 +160,7 @@ core/
 - `save_encrypted_json()` — Save with Fernet encryption
 - `save_system_config()` — Write system settings
 - `save_keyboard_config()` — Keyboard configuration
+- `save_plugins_config()` / `is_plugin_enabled()` — Custom plugins state (`plugins_config` in `bot.db`)
 - `setup_logging()` — Logging setup (Debug/Release)
 
 ---
@@ -219,6 +223,7 @@ STRINGS = {
 - `get_subcategory_keyboard(category, user_id)` — Category submenu
 - `get_manage_users_keyboard()` — User management
 - `get_keyboard_settings_inline()` — Button visibility settings
+- `get_plugins_settings_inline()` — Enable/disable `custom/` plugins (admin/root)
 
 **Adaptivity:** Buttons automatically hide/show based on:
 - User role (Root/Admin/User)
@@ -301,7 +306,7 @@ STRINGS = {
 #### **nodes_db.py** — Node Database
 **Purpose:** Remote server management via Tortoise ORM
 
-**ORM:** Tortoise ORM + SQLite (`config/nodes.db`)
+**ORM:** Tortoise ORM + SQLite (`config/node.db`, falling back to `config/nodes.db` if renaming fails)
 
 **Core Functions:**
 - `init_db()` — Initialize database and schema
@@ -358,6 +363,7 @@ Every heartbeat also feeds a sample into `metrics_history` (network speed is der
 - Unloading modules from memory after 5 minutes of inactivity (Garbage Collection)
 - Protection against RAM exhaustion on low-end VPS
 - Management of dependencies and handler registration (aiogram)
+- Runtime enable/disable for `custom/modules/` plugins (`set_module_enabled`), live handler and keyboard hook guards, background task cancellation/restart without restarting the bot
 
 ---
 
@@ -562,6 +568,8 @@ POST /api/logs/clear           — Clear logs
 POST /api/settings/save        — Save notifications (alerts)
 POST /api/settings/system      — Global resource thresholds and system intervals
 POST /api/settings/keyboard    — Bot button visibility
+GET  /api/settings/plugins     — List custom/ plugins, states, and WebUI assets (admin/root)
+POST /api/settings/plugins     — Enable/disable custom/ plugins at runtime (admin/root)
 POST /api/settings/metadata    — Favicon, Title, Description (SEO)
 POST /api/settings/language    — Switch WebUI language
 
@@ -790,7 +798,7 @@ node/
 - Service management on node (on request from WebUI)
 
 **Requirements:**
-- Python 3.10+
+- Python 3.10+ for the agent. The main server requires Python 3.11+ because it uses Pillow 13.
 - Libraries: requests, psutil
 - Reachable public HTTPS origin on the master; managed TLS also needs inbound TCP/80
 
@@ -980,6 +988,8 @@ Update DOM in real-time
 - Passes a normalized `series` to `render` (`labels`, `cpu`, `ram`, `disk`, `rx`/`tx` in Kbps, `null` on gaps)
 - Remembers the choice in `localStorage` (`chartRange:<key>`), shows a “Live” indicator for periods ≤ 1 h, resets zoom on period change, stops when the modal closes or on SPA navigation
 
+The interface selection for each node is stored in `localStorage` under `chartInterface:node_<id>`. The card and chart share this selection. The `storage` event synchronizes tabs on the same origin. If the selected interface has no sample, `renderNodeNetwork()` displays “—”. Choose All interfaces to restore aggregate counters.
+
 #### **nodes_monitor.js**
 - `loadNodes()` — Load nodes via API
 - Filtering: by status (online/offline), by CPU load
@@ -995,8 +1005,10 @@ Update DOM in real-time
 - Password change with validation
 - Favicon upload (resize → 512x512 → base64 PNG)
 - User management, sessions, updates
+- Custom `custom/` plugin management (modal, bot synchronization, instant WebUI mount/unmount via `panel:custom-plugin-toggle`)
 
 #### **common.js**
+- Touch feedback for taps, switches and sliders uses Telegram HapticFeedback in Mini Apps with API 6.1+ or `navigator.vibrate` in browsers. Levels are stored in `localStorage`.
 - `encrypt()` / `decrypt()` — AES-256-CBC encryption/decryption
 - `animateModalOpen()` / `animateModalClose()` — Modal animations
 - `showNotification()` — Toast notifications
@@ -1108,14 +1120,13 @@ Sliding window: raw samples are kept ~1 h, minute buckets 25 h, five-minute buck
 ## 📚 Dependencies
 
 ### Python Packages (Core)
-- `aiogram==3.x` — Telegram Bot API
+- `aiogram 3.x` — Telegram Bot API
 - `aiohttp` — Async HTTP server
 - `tortoise-orm` — SQLite ORM
 - `cryptography` — Fernet encryption
 - `argon2-cffi` — Password hashing (OWASP)
 - `psutil` — System metrics
 - `aiosqlite` — Async SQLite
-- `python-dotenv` — Load .env
 - `jinja2` — HTML template engine
 - `sentry-sdk` — Error monitoring (optional)
 - `aerich` — DB migrations

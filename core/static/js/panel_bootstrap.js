@@ -43,6 +43,8 @@ window.applyPanelBootstrap = function (root = document) {
         window.USERS_DATA = readPanelJson(page, 'data-panel-users');
         window.NODES_DATA = readPanelJson(page, 'data-panel-nodes');
         window.KEYBOARD_CONFIG = readPanelJson(page, 'data-panel-keyboard', {});
+        window.PLUGINS_LIST = readPanelJson(page, 'data-panel-plugins', []);
+        window.PLUGINS_CONFIG = readPanelJson(page, 'data-panel-plugins-config', {});
         window.USER_ALERTS = readPanelJson(page, 'data-panel-user-alerts', {});
         window.HAS_ACTIVE_NODES = page.dataset.panelHasActiveNodes === 'true';
     } else if (page.dataset.panelPage === 'dashboard') {

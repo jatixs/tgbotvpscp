@@ -130,7 +130,17 @@ async def _run_deploy_action(
     else:
         if use_v2:
             proc = await asyncio.create_subprocess_exec(
-                "docker", "compose", "--profile", profile, "exec", "-T", container, "python", "manage.py", "tls", "check",
+                "docker",
+                "compose",
+                "--profile",
+                profile,
+                "exec",
+                "-T",
+                container,
+                "python",
+                "manage.py",
+                "tls",
+                "check",
                 cwd=INSTALL_DIR,
             )
             label = f"docker compose --profile {profile} exec -T {container} python manage.py tls check"

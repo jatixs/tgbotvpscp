@@ -351,6 +351,32 @@ async def fetch_telegram_jwks(force_refresh: bool = False) -> dict[str, dict[str
         return TELEGRAM_JWKS_CACHE.get("keys", {})
 
 
+def _validate_telegram_claims(claims, expected_client_id):
+    if claims.get("iss") != "https://oauth.telegram.org":
+        logging.warning("Invalid Telegram issuer: %s", claims.get("iss"))
+        return None
+
+    client_id_to_check = expected_client_id or current_config.get_telegram_client_id()
+    if client_id_to_check:
+        claim_aud = str(claims.get("aud", ""))
+        if claim_aud != str(client_id_to_check):
+            logging.warning("Telegram audience mismatch: %s != %s", claim_aud, client_id_to_check)
+            return None
+
+    now = time.time()
+    exp = claims.get("exp", 0)
+    if now > exp + 60:
+        logging.warning("Telegram claims expired (exp: %s, now: %s)", exp, now)
+        return None
+
+    iat = claims.get("iat", 0)
+    if iat > now + 60:
+        logging.warning("Telegram claims issued in the future (iat: %s, now: %s)", iat, now)
+        return None
+
+    return claims
+
+
 async def verify_telegram_id_token(
     id_token: str,
     expected_client_id: str | None = None,
@@ -418,29 +444,7 @@ async def verify_telegram_id_token(
         payload_bytes = _b64url_decode(parts[1])
         claims = json.loads(payload_bytes.decode("utf-8"))
 
-        if claims.get("iss") != "https://oauth.telegram.org":
-            logging.warning("Invalid Telegram issuer: %s", claims.get("iss"))
-            return None
-
-        client_id_to_check = expected_client_id or current_config.get_telegram_client_id()
-        if client_id_to_check:
-            claim_aud = str(claims.get("aud", ""))
-            if claim_aud != str(client_id_to_check):
-                logging.warning("Telegram audience mismatch: %s != %s", claim_aud, client_id_to_check)
-                return None
-
-        now = time.time()
-        exp = claims.get("exp", 0)
-        if now > exp + 60:
-            logging.warning("Telegram claims expired (exp: %s, now: %s)", exp, now)
-            return None
-
-        iat = claims.get("iat", 0)
-        if iat > now + 60:
-            logging.warning("Telegram claims issued in the future (iat: %s, now: %s)", iat, now)
-            return None
-
-        return claims
+        return _validate_telegram_claims(claims, expected_client_id)
     except Exception as exc:
         logging.warning("Telegram signature verification failed: %s", exc)
         return None
@@ -502,7 +506,7 @@ def check_webapp_auth(init_data: str, bot_token: str) -> dict[str, Any] | None:
         user_json = parsed_data.get("user")
         if not user_json:
             return None
-            
+
         return json.loads(user_json)
     except Exception:
         logging.exception("Web App auth validation failed")
@@ -915,7 +919,7 @@ async def handle_get_telegram_only_mode(request: web.Request) -> web.StreamRespo
         await response.write(event_str.encode("utf-8"))
     except Exception:
         logging.exception("Failed to read telegram_only_mode")
-        
+
     return response
 
 
@@ -949,7 +953,7 @@ async def api_get_sessions(request: web.Request) -> web.StreamResponse:
     user = get_current_user(request)
     if not user:
         return web.Response(status=401)
-        
+
     response = await prepare_event_stream(request)
 
     current_token = request.cookies.get(COOKIE_NAME)
@@ -989,7 +993,7 @@ async def api_get_sessions(request: web.Request) -> web.StreamResponse:
     payload = json.dumps({"sessions": user_sessions})
     event_str = f"event: sessions_list\ndata: {payload}\n\n"
     await response.write(event_str.encode("utf-8"))
-    
+
     return response
 
 

@@ -10,8 +10,12 @@ We strongly encourage all users to run the latest version of the bot to ensure s
 
 | Version  | Supported          | Note                       |
 | -------- | ------------------ | -------------------------- |
-| 1.27.x   | :white_check_mark: | Latest Stable Branch       |
+| 1.29.x   | :white_check_mark: | Current series |
+| 1.28.x   | :white_check_mark: | Previous series |
+| 1.27.x   | :white_check_mark: | Supported series |
 | < 1.27.x | :x:                | End of Life (Unsupported)  |
+
+Back up the database and configuration before upgrading. Test restoration with a separate database and test credentials.
 
 ## Reporting a Vulnerability
 

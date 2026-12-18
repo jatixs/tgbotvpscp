@@ -47,18 +47,20 @@ async def uptime_handler(message: types.Message):
         physical_downtime = max(0.0, total_downtime - internet_downtime)
 
         response_text = _("agent_uptime_report", lang,
-            os_uptime=format_uptime(uptime_seconds, lang),
-            last_downtime=format_node_event_time(avail.get("last_downtime_at"), lang),
-            last_reboot=format_node_event_time(avail.get("last_reboot_at"), lang),
-            total_uptime=format_uptime(total_online, lang),
-            total_downtime=format_uptime(total_downtime, lang),
-            internet_downtime=format_uptime(internet_downtime, lang),
-            physical_downtime=format_uptime(physical_downtime, lang),
-        )
-        
+                          os_uptime=format_uptime(uptime_seconds, lang),
+                          last_downtime=format_node_event_time(avail.get("last_downtime_at"), lang),
+                          last_reboot=format_node_event_time(avail.get("last_reboot_at"), lang),
+                          total_uptime=format_uptime(total_online, lang),
+                          total_downtime=format_uptime(total_downtime, lang),
+                          internet_downtime=format_uptime(internet_downtime, lang),
+                          physical_downtime=format_uptime(physical_downtime, lang),
+                          )
+
         inline_kb = []
         if total_downtime > 0:
-            inline_kb.append([InlineKeyboardButton(text=_( "btn_reset_uptime", lang), callback_data="reset_main_uptime")])
+            inline_kb.append(
+                [InlineKeyboardButton(text=_("btn_reset_uptime", lang), callback_data="reset_main_uptime")]
+            )
         kb = InlineKeyboardMarkup(inline_keyboard=inline_kb) if inline_kb else None
     except Exception as e:
         logging.error(f"Uptime error: {e}")
@@ -76,14 +78,14 @@ async def uptime_reset_callback(callback: types.CallbackQuery):
         return
 
     await reset_agent_availability_async()
-    
+
     await callback.answer(_("uptime_reset_success", lang), show_alert=True)
-    
+
     # Refresh uptime view
     try:
         with open(get_host_path("/proc/uptime"), "r") as f:
             uptime_seconds = float(f.readline().split()[0])
-            
+
         avail = shared_state.AGENT_AVAILABILITY
         total_online = float(avail.get("total_online_seconds", 0))
         total_downtime = float(avail.get("total_downtime_seconds", 0))
@@ -91,20 +93,22 @@ async def uptime_reset_callback(callback: types.CallbackQuery):
         physical_downtime = max(0.0, total_downtime - internet_downtime)
 
         response_text = _("agent_uptime_report", lang,
-            os_uptime=format_uptime(uptime_seconds, lang),
-            last_downtime=format_node_event_time(avail.get("last_downtime_at"), lang),
-            last_reboot=format_node_event_time(avail.get("last_reboot_at"), lang),
-            total_uptime=format_uptime(total_online, lang),
-            total_downtime=format_uptime(total_downtime, lang),
-            internet_downtime=format_uptime(internet_downtime, lang),
-            physical_downtime=format_uptime(physical_downtime, lang),
-        )
-        
+                          os_uptime=format_uptime(uptime_seconds, lang),
+                          last_downtime=format_node_event_time(avail.get("last_downtime_at"), lang),
+                          last_reboot=format_node_event_time(avail.get("last_reboot_at"), lang),
+                          total_uptime=format_uptime(total_online, lang),
+                          total_downtime=format_uptime(total_downtime, lang),
+                          internet_downtime=format_uptime(internet_downtime, lang),
+                          physical_downtime=format_uptime(physical_downtime, lang),
+                          )
+
         inline_kb = []
         if total_downtime > 0:
-            inline_kb.append([InlineKeyboardButton(text=_( "btn_reset_uptime", lang), callback_data="reset_main_uptime")])
+            inline_kb.append(
+                [InlineKeyboardButton(text=_("btn_reset_uptime", lang), callback_data="reset_main_uptime")]
+            )
         kb = InlineKeyboardMarkup(inline_keyboard=inline_kb) if inline_kb else None
-        
+
         await callback.message.edit_text(response_text, parse_mode="HTML", reply_markup=kb)
     except Exception as e:
         logging.error(f"Uptime error: {e}")

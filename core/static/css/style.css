@@ -649,6 +649,7 @@ html.perf-mode .holiday-btn-active .icon {
 #systemModal>div,
 #addNodeModal>div,
 #keyboardModal>div,
+#pluginsModal>div,
 #sessionsModal>div,
 #genericHintModal>div,
 #nodeModal>div,
@@ -876,6 +877,7 @@ main {
 #systemModal,
 #addNodeModal,
 #keyboardModal,
+#pluginsModal,
 #sessionsModal,
 #genericHintModal,
 #nodeModal,
@@ -2238,8 +2240,11 @@ html.amoled #node-modal-loader {
     backdrop-filter: blur(18px) saturate(145%);
 }
 .network-hint, .availability-hint {
-    width: min(224px, calc(100vw - 24px));
     transition: opacity .15s ease;
+}
+.network-hint {
+    width: min(224px, calc(100vw - 24px));
+    padding: 10px 12px;
 }
 .availability-hint {
     width: min(340px, calc(100vw - 24px));
@@ -2255,6 +2260,7 @@ html.amoled #node-modal-loader {
     overflow-wrap: anywhere;
 }
 .network-hint [data-interface-name] { color: var(--accent-cyan); }
+.network-hint > div > span { white-space: nowrap; }
 .network-hint > div { color: var(--accent-emerald); }
 .network-hint > div:last-child { color: var(--accent-cyan); }
 html.perf-mode :is(.network-hint, .availability-hint, .uptime-pill-tooltip) {
@@ -2288,6 +2294,24 @@ html.perf-mode :is(.network-hint, .availability-hint, .uptime-pill-tooltip) {
 }
 
 .node-network span { overflow-wrap: anywhere; }
+
+#dashboardTrafficTrigger {
+    container-type: inline-size;
+    padding-inline: 4px;
+}
+#modalNodeTraffic {
+    flex-flow: column nowrap;
+}
+#modalNodeTraffic.has-interface span:first-child {
+    max-width: 100%;
+    white-space: normal;
+}
+#modalNodeTraffic span:last-child {
+    white-space: nowrap;
+    /* A monospace glyph occupies about 0.6em. Reserve a little room for rounding. */
+    font-size: min(13px, calc(100cqi / (0.63 * var(--volume-chars))));
+}
+
 .node-network.has-interface span:first-child {
     padding: 1px 6px;
     border-radius: 6px;
@@ -5254,6 +5278,25 @@ nav[data-active-page="dashboard"] #headerBillingContainer {
         transition: background 0.16s ease;
     }
 
+    [data-haptic-options] summary {
+        padding: 13px 14px;
+        cursor: pointer;
+        color: var(--text-primary);
+        font-size: 13px;
+        font-weight: 600;
+    }
+
+    [data-haptic-options] select {
+        width: auto;
+        min-width: 0;
+        padding: 7px 8px;
+        border: 1px solid var(--border-strong);
+        border-radius: 10px;
+        background: var(--surface-card-solid);
+        color: var(--text-primary);
+        font-size: 14px;
+    }
+
     .more-row-interactive {
         cursor: pointer;
     }
@@ -7251,4 +7294,64 @@ html.perf-mode #mobileSettingsDropdown .more-sheet-card {
     #mobileSettingsDropdown .more-sheet-card {
         transition: none !important;
     }
+}
+
+.settings-bot-pair-wrap {
+    container-type: inline-size;
+}
+
+.settings-bot-pair {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem;
+    align-items: stretch;
+}
+
+@container (min-width: 600px) {
+    .settings-bot-pair.has-plugins {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@supports not (container-type: inline-size) {
+    @media (min-width: 1280px) {
+        .settings-bot-pair.has-plugins {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+}
+
+.plugin-card-full {
+    grid-column: 1 / -1;
+}
+
+.plugins-accent-icon {
+    color: #c026d3;
+}
+
+html.dark .plugins-accent-icon,
+.dark .plugins-accent-icon {
+    color: #e879f9;
+}
+
+.plugins-config-btn {
+    background-color: #fdf4ff;
+    border: 1px solid #f5d0fe;
+    color: #a21caf;
+}
+
+.plugins-config-btn:hover {
+    background-color: #fae8ff;
+}
+
+html.dark .plugins-config-btn,
+.dark .plugins-config-btn {
+    background-color: rgba(112, 26, 117, 0.22);
+    border-color: rgba(192, 38, 211, 0.55);
+    color: #e879f9;
+}
+
+html.dark .plugins-config-btn:hover,
+.dark .plugins-config-btn:hover {
+    background-color: rgba(112, 26, 117, 0.4);
 }

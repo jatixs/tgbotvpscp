@@ -454,6 +454,21 @@
                     </label>
                 </div>
 
+                <details data-haptic-options hidden>
+                    <summary>{{ 'Настроить отклик' if _lang == 'ru' else 'Customize feedback' }}</summary>
+                    {% for group, ru, en in [('press', 'Нажатия', 'Taps'), ('toggle', 'Переключатели', 'Switches'), ('range', 'Ползунки', 'Sliders')] %}
+                    <label class="more-row">
+                        <span>{{ ru if _lang == 'ru' else en }}</span>
+                        <select data-haptic-level="{{ group }}">
+                            <option value="off">{{ 'Выкл' if _lang == 'ru' else 'Off' }}</option>
+                            <option value="light">{{ 'Лёгкий' if _lang == 'ru' else 'Light' }}</option>
+                            <option value="normal">{{ 'Обычный' if _lang == 'ru' else 'Normal' }}</option>
+                            <option value="strong">{{ 'Сильный' if _lang == 'ru' else 'Strong' }}</option>
+                        </select>
+                    </label>
+                    {% endfor %}
+                </details>
+
                 <!-- Screenshot Privacy Mode -->
                 <button type="button" class="more-row more-row-interactive screenshot-toggle screenshot-toggle-menu" data-screenshot-toggle data-enabled-message="{{ web_screenshot_mode_enabled | default('Screenshot mode enabled') }}" data-disabled-message="{{ web_screenshot_mode_disabled | default('Screenshot mode disabled') }}" role="switch" aria-checked="false" title="{{ web_screenshot_mode_hint | default('') }}">
                     <span class="more-row-label">{{ web_screenshot_mode | default('Screenshot mode') }}</span>

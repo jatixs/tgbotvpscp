@@ -348,7 +348,9 @@ def _resolve_alert_title(alert_type: str, lang: str) -> str:
     elif alert_type == "bans":
         return f"🛡️ {_('notifications_alert_name_bans', lang)}"
     elif alert_type == "node_offline":
-        return f"🔌 {_('notifications_alert_name_downtime', lang) if 'notifications_alert_name_downtime' in STRINGS.get(lang, {}) else 'Node Offline'}"
+        if 'notifications_alert_name_downtime' in STRINGS.get(lang, {}):
+            return f"🔌 {_('notifications_alert_name_downtime', lang)}"
+        return "🔌 Node Offline"
     elif alert_type == "node_online":
         return "🟢 Node Online"
     elif alert_type == "updates":

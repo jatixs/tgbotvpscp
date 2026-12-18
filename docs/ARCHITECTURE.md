@@ -1,5 +1,7 @@
 # 📘 Архитектура проекта: VPS Manager Telegram Bot
 
+[English](ARCHITECTURE.en.md) · [История изменений](CHANGELOG.md) · [Центр операций](OPERATIONS.md)
+
 ## 🎯 Обзор системы
 
 **VPS Manager Telegram Bot** — это профессиональная система управления инфраструктурой, построенная на современной асинхронной архитектуре. Проект реализует паттерн **Агент-Клиент**, где центральный бот управляет сетью удаленных серверов через унифицированный API.
@@ -100,7 +102,8 @@ core/
 ├── nodes_db.py             # База данных нод (Tortoise ORM)
 ├── metrics_history.py      # История метрик для графиков (3 мин … 7 дней)
 ├── models.py               # ORM модели
-├── orchestrator.py         # Memory Orchestrator (Lazy Loading / GC)
+├── orchestrator.py         # Memory Orchestrator (Lazy Loading / GC / горячие плагины)
+├── plugins.py              # Реестр плагинов custom/ и синхронное переключение
 ├── shared_state.py         # Глобальное состояние (in-memory)
 ├── tasks.py                # Фоновые задачи (мониторинг, очистка)
 ├── web/                    # 🌐 Веб-сервер (подробнее ниже)
@@ -157,6 +160,7 @@ core/
 - `save_encrypted_json()` — Сохранение с Fernet шифрованием
 - `save_system_config()` — Запись системных настроек
 - `save_keyboard_config()` — Конфигурация клавиатуры
+- `save_plugins_config()` / `is_plugin_enabled()` — Состояние кастомных плагинов (`plugins_config` в `bot.db`)
 - `setup_logging()` — Настройка логирования (Debug/Release)
 
 ---
@@ -219,6 +223,7 @@ STRINGS = {
 - `get_subcategory_keyboard(category, user_id)` — Подменю категории
 - `get_manage_users_keyboard()` — Управление пользователями
 - `get_keyboard_settings_inline()` — Настройка видимости кнопок
+- `get_plugins_settings_inline()` — Включение/отключение плагинов из `custom/` (admin/root)
 
 **Адаптивность:** Кнопки автоматически скрываются/показываются в зависимости от:
 - Роли пользователя (Root/Admin/User)
@@ -302,7 +307,7 @@ STRINGS = {
 #### **nodes_db.py** — База данных нод
 **Назначение:** Управление удаленными серверами через Tortoise ORM
 
-**ORM:** Tortoise ORM + SQLite (`config/nodes.db`)
+**ORM:** Tortoise ORM + SQLite (`config/node.db`, при ошибке переименования используется `config/nodes.db`)
 
 **Основные функции:**
 - `init_db()` — Инициализация базы и схемы
@@ -359,6 +364,7 @@ STRINGS = {
 - Выгрузка модулей из памяти после 5 минут неактивности (Garbage Collection)
 - Защита от перегрузки оперативной памяти на слабых VPS
 - Управление зависимостями и регистрацией обработчиков (aiogram)
+- Горячее включение и отключение плагинов `custom/modules/` (`set_module_enabled`), живой фильтр хендлеров и хуков клавиатуры, остановка и перезапуск фоновых задач без перезапуска бота
 
 ---
 
@@ -563,6 +569,8 @@ POST /api/logs/clear           — Очистить логи
 POST /api/settings/save        — Сохранить уведомления (алерты)
 POST /api/settings/system      — Глобальные пороги ресурсов и системные интервалы
 POST /api/settings/keyboard    — Видимость кнопок бота
+GET  /api/settings/plugins     — Список плагинов custom/, состояния и WebUI-ассеты (admin/root)
+POST /api/settings/plugins     — Включение/отключение плагинов custom/ без перезапуска (admin/root)
 POST /api/settings/metadata    — Favicon, Title, Description (SEO)
 POST /api/settings/language    — Смена языка WebUI
 
@@ -791,7 +799,7 @@ node/
 - Управление сервисами на ноде (по запросу из WebUI)
 
 **Требования:**
-- Python 3.10+
+- Python 3.10+ для агента. Для основного сервера нужен Python 3.11+ из-за требований Pillow 13.
 - Библиотеки: requests, psutil; PyYAML для дополнительных YAML-based checks
 - Доступный публичный HTTPS origin master; managed TLS дополнительно требует inbound TCP/80
 
@@ -977,6 +985,8 @@ decrypt() → AES-256-CBC + Base64
 - Передаёт в `render` нормализованный `series` (`labels`, `cpu`, `ram`, `disk`, `rx`/`tx` в Kbps, `null` на разрывах)
 - Запоминает выбор в `localStorage` (`chartRange:<key>`), показывает индикатор «Live» для периодов ≤ 1 ч, сбрасывает зум при смене периода, останавливается при закрытии модалки или SPA-переходе
 
+Выбор интерфейса сохраняется для каждой ноды в `localStorage` по ключу `chartInterface:node_<id>`. Карточка и график используют общий выбор. Событие `storage` синхронизирует вкладки одного источника. Если замер выбранного интерфейса отсутствует, `renderNodeNetwork()` показывает «—». Выберите «Все интерфейсы», чтобы вернуться к общим счётчикам.
+
 #### **nodes_monitor.js**
 - `loadNodes()` — Загрузка нод через API
 - Фильтрация: по статусу (online/offline), по CPU нагрузке
@@ -992,8 +1002,10 @@ decrypt() → AES-256-CBC + Base64
 - Смена пароля с валидацией
 - Загрузка favicon (resize → 512x512 → base64 PNG)
 - Управление пользователями, сессиями, обновлениями
+- Управление плагинами `custom/` (модалка, синхронизация с ботом, мгновенное монтирование/снятие веб-плагинов через `panel:custom-plugin-toggle`)
 
 #### **common.js**
+- Виброотклик для нажатий, переключателей и ползунков использует Telegram HapticFeedback в Mini App с API 6.1+ или `navigator.vibrate` в браузере. Уровни хранятся в `localStorage`.
 - `encrypt()` / `decrypt()` — AES-256-CBC шифрование/дешифровка
 - `animateModalOpen()` / `animateModalClose()` — Анимации модалок
 - `showNotification()` — Toast уведомления
@@ -1105,14 +1117,13 @@ CREATE INDEX idx_metric_samples_source_res_t ON metric_samples (source, res, t);
 ## 📚 Зависимости
 
 ### Python Packages (Core)
-- `aiogram==3.x` — Telegram Bot API
+- `aiogram 3.x` — Telegram Bot API
 - `aiohttp` — Async HTTP сервер
 - `tortoise-orm` — ORM для SQLite
 - `cryptography` — Fernet шифрование
 - `argon2-cffi` — Хеширование паролей (OWASP)
 - `psutil` — Системные метрики
 - `aiosqlite` — Async SQLite
-- `python-dotenv` — Загрузка .env
 - `jinja2` — HTML шаблонизатор
 - `sentry-sdk` — Мониторинг ошибок (опционально)
 - `aerich` — Миграции БД

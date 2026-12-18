@@ -230,6 +230,7 @@ def discover_custom_modules(repo_root: Path | str = ".") -> Dict[str, Dict[str, 
         from core.orchestrator import ModuleTier
     except ImportError:
         from enum import Enum
+
         class ModuleTier(Enum):  # type: ignore
             ALWAYS_ON = 0
             ON_DEMAND = 1
@@ -274,6 +275,17 @@ def discover_custom_modules(repo_root: Path | str = ".") -> Dict[str, Dict[str, 
     return discovered
 
 
+def _incoming_system_files(root, upstream, remote, baseline):
+    incoming = []
+    # A local audit also works offline, without a remote-tracking branch.
+    if not upstream and _has_ref(root, remote):
+        target = _resolve_commit(root, remote)
+        if baseline != target:
+            changes = _git(root, "diff", "--name-only", "-z", baseline, target, "--")
+            incoming = [path for path in changes.decode().split("\0") if is_system_file(path)]
+    return incoming
+
+
 def check_project_integrity(
     branch: str = "main",
     repo_root: Path | str = ".",
@@ -294,18 +306,12 @@ def check_project_integrity(
         return failure("Git repository (.git) not found in project directory.")
 
     remote = f"refs/remotes/origin/{branch}"
-    incoming = []
     try:
         if fetch:
             _git(root, "fetch", "origin", branch)
         baseline = _resolve_commit(root, remote) if upstream else _installed_commit(root)
         tracked_files = _git(root, "ls-tree", "-rz", "--name-only", baseline).decode().split("\0")
-        # A local audit also works offline, without a remote-tracking branch.
-        if not upstream and _has_ref(root, remote):
-            target = _resolve_commit(root, remote)
-            if baseline != target:
-                changes = _git(root, "diff", "--name-only", "-z", baseline, target, "--")
-                incoming = [path for path in changes.decode().split("\0") if is_system_file(path)]
+        incoming = _incoming_system_files(root, upstream, remote, baseline)
     except (OSError, subprocess.CalledProcessError, UnicodeError) as exc:
         return failure(f"Cannot resolve integrity revisions: {exc}")
 
@@ -476,7 +482,8 @@ def register_handlers(dp: Dispatcher):
             ]
         )
         await message.answer(
-            "<b>🧩 Кастомный модуль: {clean_name[:-3]}</b>\\n\\nМодуль успешно подключен и изолирован от обновлений main!",
+            "<b>🧩 Кастомный модуль: {clean_name[:-3]}</b>\\n\\n"
+            "Модуль успешно подключен и изолирован от обновлений main!",
             reply_markup=keyboard,
             parse_mode="HTML"
         )
@@ -558,6 +565,70 @@ async def custom_page_view(request: web.Request) -> web.Response:
     return str(route_file), str(template_file)
 
 
+def _check_integrity_command(args, repo_root):
+    report = check_project_integrity(
+        branch=args.branch, repo_root=repo_root, fetch=args.fetch, upstream=args.upstream
+    )
+    if args.json:
+        print(json.dumps(report.to_dict(), indent=2, ensure_ascii=False))
+        return 0 if report.status in ("OK", "CUSTOM_ACTIVE") else 1
+
+    print(f"\n🔍 Проверка целостности проекта (SHA-256 vs {report.baseline or args.branch})")
+    print(f"   Проверено системных файлов: {report.total_checked}")
+    print(f"   Совпадений SHA-256: {report.matches_count}")
+
+    if report.incoming_files:
+        print(f"   Изменений в origin/{report.branch}: {len(report.incoming_files)}")
+
+    if report.status == "OK":
+        print("   ✅ Целостность подтверждена: системный код совпадает с проверяемой ревизией.")
+    elif report.status == "CUSTOM_ACTIVE":
+        print("   ✅ Системные файлы чисты. Активны кастомные дополнения (изолированы от Git):")
+        for cf in report.custom_files:
+            print(f"      🧩 [{cf.category}] {cf.rel_path}")
+    elif report.status == "MODIFIED":
+        label = (
+            "Расхождения с удалённой веткой"
+            if getattr(args, "upstream", False)
+            else "Локальные изменения системных файлов"
+        )
+        print(f"   ⚠️ {label} ({len(report.modified_files)}):")
+        for mf in report.modified_files:
+            if args.verbose:
+                print(
+                    f"      • {mf.rel_path} (Локальный: {mf.local_sha256[:10]}..., "
+                    f"Эталон: {mf.remote_sha256[:10]}...)"
+                )
+            else:
+                print(f"      • {mf.rel_path} [{mf.status}]")
+        if not getattr(args, "upstream", False):
+            print("   💡 Используйте 'integrity backup' для сохранения копии перед обновлением.")
+    elif report.status == "ERROR":
+        print(f"   ❌ Ошибка: {report.error_message}")
+        return 1
+
+    if report.custom_files and report.status == "MODIFIED":
+        print(f"\n   🧩 Также обнаружены кастомные дополнения ({len(report.custom_files)}):")
+        for cf in report.custom_files:
+            print(f"      • [{cf.category}] {cf.rel_path}")
+
+    return 0 if report.status in ("OK", "CUSTOM_ACTIVE") else 1
+
+
+def _new_module_command(args, repo_root):
+    name = args.name
+    if not name:
+        print("❌ Укажите имя модуля: integrity new-module <имя>")
+        return 1
+    try:
+        path = create_custom_module_template(name, repo_root=repo_root)
+        print(f"✨ Создан шаблон кастомного модуля: {path}")
+        return 0
+    except Exception as e:
+        print(f"❌ Ошибка создания модуля: {e}")
+        return 1
+
+
 def main(argv=None):
     import argparse
 
@@ -578,50 +649,15 @@ def main(argv=None):
     parser.add_argument("--fetch", action="store_true", help="Сделать git fetch origin перед проверкой")
     parser.add_argument("--json", action="store_true", help="Вывод в формате JSON")
     parser.add_argument("--verbose", "-v", action="store_true", help="Подробный вывод")
-    parser.add_argument("--repo-root", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))), help="Корень репозитория")
+    parser.add_argument(
+        "--repo-root", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))), help="Корень репозитория"
+    )
 
     args = parser.parse_args(argv)
     repo_root = Path(args.repo_root).resolve()
 
     if args.action == "check":
-        report = check_project_integrity(branch=args.branch, repo_root=repo_root, fetch=args.fetch, upstream=args.upstream)
-        if args.json:
-            print(json.dumps(report.to_dict(), indent=2, ensure_ascii=False))
-            return 0 if report.status in ("OK", "CUSTOM_ACTIVE") else 1
-
-        print(f"\n🔍 Проверка целостности проекта (SHA-256 vs {report.baseline or args.branch})")
-        print(f"   Проверено системных файлов: {report.total_checked}")
-        print(f"   Совпадений SHA-256: {report.matches_count}")
-
-        if report.incoming_files:
-            print(f"   Изменений в origin/{report.branch}: {len(report.incoming_files)}")
-
-        if report.status == "OK":
-            print("   ✅ Целостность подтверждена: системный код совпадает с проверяемой ревизией.")
-        elif report.status == "CUSTOM_ACTIVE":
-            print("   ✅ Системные файлы чисты. Активны кастомные дополнения (изолированы от Git):")
-            for cf in report.custom_files:
-                print(f"      🧩 [{cf.category}] {cf.rel_path}")
-        elif report.status == "MODIFIED":
-            label = "Расхождения с удалённой веткой" if getattr(args, "upstream", False) else "Локальные изменения системных файлов"
-            print(f"   ⚠️ {label} ({len(report.modified_files)}):")
-            for mf in report.modified_files:
-                if args.verbose:
-                    print(f"      • {mf.rel_path} (Локальный: {mf.local_sha256[:10]}..., Эталон: {mf.remote_sha256[:10]}...)")
-                else:
-                    print(f"      • {mf.rel_path} [{mf.status}]")
-            if not getattr(args, "upstream", False):
-                print("   💡 Используйте 'integrity backup' для сохранения копии перед обновлением.")
-        elif report.status == "ERROR":
-            print(f"   ❌ Ошибка: {report.error_message}")
-            return 1
-
-        if report.custom_files and report.status == "MODIFIED":
-            print(f"\n   🧩 Также обнаружены кастомные дополнения ({len(report.custom_files)}):")
-            for cf in report.custom_files:
-                print(f"      • [{cf.category}] {cf.rel_path}")
-
-        return 0 if report.status in ("OK", "CUSTOM_ACTIVE") else 1
+        return _check_integrity_command(args, repo_root)
 
     elif args.action == "backup":
         success, backup_dir, backed_up = backup_modified_files(repo_root=repo_root, branch=args.branch)
@@ -638,17 +674,7 @@ def main(argv=None):
         return 0
 
     elif args.action == "new-module":
-        name = args.name
-        if not name:
-            print("❌ Укажите имя модуля: integrity new-module <имя>")
-            return 1
-        try:
-            path = create_custom_module_template(name, repo_root=repo_root)
-            print(f"✨ Создан шаблон кастомного модуля: {path}")
-            return 0
-        except Exception as e:
-            print(f"❌ Ошибка создания модуля: {e}")
-            return 1
+        return _new_module_command(args, repo_root)
 
     elif args.action == "new-page":
         name = args.name

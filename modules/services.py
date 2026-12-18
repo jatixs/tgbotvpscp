@@ -32,9 +32,11 @@ def _cache_docker_description(image_name: str, description: str | None) -> None:
         oldest_key = next(iter(_docker_descriptions_cache))
         _docker_descriptions_cache.pop(oldest_key, None)
 
+
 # Regex for valid service/container names: alphanumeric, hyphens, underscores, dots, @, /
 _VALID_NAME_RE = re.compile(r'^[a-zA-Z0-9._@/:-]+$')
 _DISPLAYABLE_SERVICE_STATUSES = {"running", "stopped", "active"}
+
 
 def _validate_name(name: str) -> str:
     """Validate a service or container name to prevent command injection."""
@@ -44,6 +46,7 @@ def _validate_name(name: str) -> str:
     if not match or name.startswith("-"):
         raise ValueError(f"Invalid service/container name: {name!r}")
     return match.group(0)
+
 
 def _validate_managed_target(name: str, s_type: str) -> str:
     """Allow command execution only for targets explicitly listed in MANAGED_SERVICES."""
@@ -109,32 +112,35 @@ def get_systemd_status(service_name):
         )
         if returncode != 0:
             combined_output = f"{stdout_text}\n{stderr_text}".lower()
-            if any(marker in combined_output for marker in ["not-found", "not found", "could not be found", "no such file"]):
+            if any(
+                marker in combined_output for marker in ["not-found", "not found", "could not be found", "no such file"]
+            ):
                 return "not_found"
             return "unknown"
-        
+
         props = {}
         for line in stdout_text.splitlines():
             if "=" in line:
                 k, v = line.split("=", 1)
                 props[k] = v.strip()
-        
+
         load_state = props.get("LoadState", "unknown")
         if load_state == "not-found":
             return "not_found"
-            
+
         active = props.get("ActiveState", "unknown")
         sub = props.get("SubState", "unknown")
-        
+
         if active == "active" and sub == "running":
             return "running"
-        elif active == "active": # exited but considered active sometimes?
+        elif active == "active":  # exited but considered active sometimes?
             return active
         else:
-            return "stopped" # inactive, failed, etc
+            return "stopped"  # inactive, failed, etc
     except Exception as e:
         logging.error(f"Error checking systemd service {service_name}: {e}")
         return "error"
+
 
 def get_docker_status(container_name):
     try:
@@ -150,7 +156,7 @@ def get_docker_status(container_name):
         except Exception:
             return "not_found"
     except ImportError:
-         # Fallback to CLI
+        # Fallback to CLI
         try:
             container_name = _validate_name(container_name)
             returncode, stdout_text, _stderr_text = _run_exec_sync(
@@ -170,6 +176,7 @@ def get_docker_status(container_name):
     except Exception:
         # Docker not available or connection error - treat as not found
         return "not_found"
+
 
 def _bulk_systemd_statuses() -> dict[str, str]:
     """Status of every systemd service in a single `systemctl` round-trip.
@@ -310,6 +317,7 @@ def _with_managed_flags(discovered: list[dict]) -> list[dict]:
     result.sort(key=lambda x: (not x["managed"], x["name"].lower()))
     return result
 
+
 def add_managed_service(name, sType):
     """Add only actually existing service/container to MANAGED_SERVICES."""
     try:
@@ -333,6 +341,7 @@ def add_managed_service(name, sType):
     save_managed_services()
     return True, "Added"
 
+
 def remove_managed_service(name):
     """Remove a service from MANAGED_SERVICES config"""
     for i, s in enumerate(config.MANAGED_SERVICES):
@@ -341,6 +350,7 @@ def remove_managed_service(name):
             save_managed_services()
             return True, "Removed"
     return False, "Not found"
+
 
 def save_managed_services():
     """Save MANAGED_SERVICES to encrypted config file"""
@@ -381,6 +391,7 @@ async def remove_managed_service_async(name):
             return True, "Removed"
     return False, "Not found"
 
+
 def get_all_services_status():
     try:
         services = MANAGED_SERVICES
@@ -407,6 +418,7 @@ def get_all_services_status():
         return []
     return results
 
+
 async def perform_service_action(name, sType, action):
     # action: start, stop, restart
     if action not in ["start", "stop", "restart"]:
@@ -417,25 +429,23 @@ async def perform_service_action(name, sType, action):
         and config.INSTALL_MODE == "secure"
     ):
         return False, "Docker container control is disabled in secure deployment mode"
-    
+
     try:
         name = _validate_name(name)
     except ValueError:
         return False, "Invalid service name"
-    
+
     if sType not in {"systemd", "docker"}:
         return False, "Unknown type"
 
     try:
         if sType == "systemd":
-            # nosemgrep: python.lang.security.audit.dangerous-asyncio-create-exec-audit.dangerous-asyncio-create-exec-audit
             proc = await asyncio.create_subprocess_exec(
                 "sudo", "systemctl", action, "--", name,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
         else:
-            # nosemgrep: python.lang.security.audit.dangerous-asyncio-create-exec-audit.dangerous-asyncio-create-exec-audit
             proc = await asyncio.create_subprocess_exec(
                 "docker", action, "--", name,
                 stdout=asyncio.subprocess.PIPE,
@@ -452,6 +462,7 @@ async def perform_service_action(name, sType, action):
             return False, err_msg
     except Exception as e:
         return False, str(e)
+
 
 def get_systemd_service_info(service_name):
     """Get detailed information about a systemd service"""
@@ -484,11 +495,11 @@ def get_systemd_service_info(service_name):
                 if "=" in line:
                     k, v = line.split("=", 1)
                     props[k] = v.strip()
-            
+
             info["description"] = props.get("Description")
             info["load_state"] = props.get("LoadState")
             info["active_state"] = props.get("ActiveState")
-            
+
             # Determine status
             active = props.get("ActiveState", "unknown")
             sub = props.get("SubState", "unknown")
@@ -498,12 +509,12 @@ def get_systemd_service_info(service_name):
                 info["status"] = "active"
             else:
                 info["status"] = "stopped"
-            
+
             # PID and memory
             pid = props.get("MainPID", "0")
             if pid and pid != "0":
                 info["main_pid"] = pid
-            
+
             mem = props.get("MemoryCurrent")
             if mem and mem != "[not set]":
                 try:
@@ -516,24 +527,25 @@ def get_systemd_service_info(service_name):
                         info["memory"] = f"{mem_bytes / 1024:.1f} KB"
                 except ValueError as exc:
                     logging.debug("Invalid systemd memory value %r: %s", mem, exc)
-            
+
             # Uptime from ActiveEnterTimestamp
             timestamp = props.get("ActiveEnterTimestamp")
             if timestamp and timestamp != "n/a":
                 info["uptime"] = timestamp
-                
+
     except Exception as e:
         logging.debug(f"Error getting systemd info for {service_name}: {e}")
-    
+
     return info
+
 
 async def get_docker_hub_description(image_name):
     """Get description from Docker Hub API"""
-    
+
     # Check cache first
     if image_name in _docker_descriptions_cache:
         return _docker_descriptions_cache[image_name]
-    
+
     try:
         # Parse image name (handle namespace/repo:tag format)
         image_parts = image_name.split(":")[0]  # Remove tag
@@ -549,9 +561,9 @@ async def get_docker_hub_description(image_name):
                 # registry/namespace/repo format
                 namespace = parts[-2]
                 repo = parts[-1]
-        
+
         url = f"https://hub.docker.com/v2/repositories/{namespace}/{repo}/"
-        
+
         async with aiohttp.ClientSession() as session:
             async with session.get(url, timeout=aiohttp.ClientTimeout(total=5)) as resp:
                 if resp.status == 200:
@@ -564,9 +576,10 @@ async def get_docker_hub_description(image_name):
                     return description
     except Exception as e:
         logging.debug(f"Error fetching Docker Hub description for {image_name}: {e}")
-    
+
     _cache_docker_description(image_name, None)
     return None
+
 
 async def get_docker_container_info(container_name):
     """Get detailed information about a Docker container"""
@@ -594,20 +607,20 @@ async def get_docker_container_info(container_name):
             data = json.loads(stdout_text)
             if data and len(data) > 0:
                 container = data[0]
-                
+
                 # Status
                 state = container.get("State", {})
                 if state.get("Running"):
                     info["status"] = "running"
                 else:
                     info["status"] = "stopped"
-                
+
                 # Image
                 info["image"] = container.get("Config", {}).get("Image")
-                
+
                 # Created
                 info["created"] = container.get("Created", "")[:19].replace("T", " ")
-                
+
                 # Ports
                 ports = container.get("NetworkSettings", {}).get("Ports", {})
                 if ports:
@@ -620,21 +633,22 @@ async def get_docker_container_info(container_name):
                             port_list.append(container_port)
                     if port_list:
                         info["ports"] = ", ".join(port_list[:3])  # Limit to 3 ports
-                
+
                 # Uptime
                 if state.get("Running"):
                     started_at = state.get("StartedAt", "")
                     if started_at:
                         info["uptime"] = started_at[:19].replace("T", " ")
-                
+
                 # Try to get description from Docker Hub
                 if info["image"]:
                     info["description"] = await get_docker_hub_description(info["image"])
-                    
+
     except Exception as e:
         logging.debug(f"Error getting docker info for {container_name}: {e}")
-    
+
     return info
+
 
 async def get_service_info(name, sType):
     """Get detailed service information"""
@@ -648,58 +662,59 @@ async def get_service_info(name, sType):
 
 SERVICES_PER_PAGE = 5  # Number of services per page
 
+
 def get_services_keyboard(user_id, page=0):
     lang = get_user_lang(user_id)
     kb = InlineKeyboardMarkup(inline_keyboard=[])
-    
+
     services = get_all_services_status()
     level = get_user_role_level(user_id)
-    
+
     if not services:
         return None, 0, 0  # Indicate empty state
-    
+
     total_services = len(services)
     total_pages = (total_services + SERVICES_PER_PAGE - 1) // SERVICES_PER_PAGE
-    
+
     # Clamp page
     page = max(page, 0)
     if page >= total_pages:
         page = total_pages - 1
-    
+
     start_idx = page * SERVICES_PER_PAGE
     end_idx = min(start_idx + SERVICES_PER_PAGE, total_services)
     page_services = services[start_idx:end_idx]
-    
+
     for s in page_services:
         name = s["name"]
         sType = s["type"]
         status = s["status"]
-        
+
         is_running = status == "running"
         icon = "🟢" if is_running else "🔴"
-        
+
         # Row 1: Status (Always visible)
         kb.inline_keyboard.append([
             InlineKeyboardButton(text=f"{icon} {name} ({sType})", callback_data="noop")
         ])
-        
+
         # Row 2: Controls (Depending on permissions and status)
         controls = []
-        
-        if level >= 1: # Admins and Main Admin
+
+        if level >= 1:  # Admins and Main Admin
             if not is_running:
                 # Show Start only if NOT running
                 controls.append(InlineKeyboardButton(text="▶️", callback_data=f"srv_start_{name}"))
             else:
                 # Show Restart only if running
                 controls.append(InlineKeyboardButton(text="🔄", callback_data=f"srv_restart_{name}"))
-        
-        if level >= 2 and is_running: # Only Main Admin can Stop, and only if running
-             controls.append(InlineKeyboardButton(text="⏹", callback_data=f"srv_stop_{name}"))
-             
+
+        if level >= 2 and is_running:  # Only Main Admin can Stop, and only if running
+            controls.append(InlineKeyboardButton(text="⏹", callback_data=f"srv_stop_{name}"))
+
         if controls:
             kb.inline_keyboard.append(controls)
-    
+
     # Navigation row
     nav_row = []
     if total_pages > 1:
@@ -708,65 +723,67 @@ def get_services_keyboard(user_id, page=0):
         nav_row.append(InlineKeyboardButton(text=f"{page + 1}/{total_pages}", callback_data="noop"))
         if page < total_pages - 1:
             nav_row.append(InlineKeyboardButton(text="➡️", callback_data=f"srv_page_{page + 1}"))
-    
+
     if nav_row:
         kb.inline_keyboard.append(nav_row)
-        
+
     kb.inline_keyboard.append([
         InlineKeyboardButton(text=_("btn_refresh", lang), callback_data=f"srv_refresh_{page}"),
     ])
-    
+
     # Add "Manage" button for Main Admin only (level >= 2)
     if level >= 2:
         kb.inline_keyboard.append([
             InlineKeyboardButton(text=_("services_btn_manage", lang), callback_data="srv_manage_menu")
         ])
-    
+
     return kb, page, total_pages
+
 
 async def services_handler(message: types.Message):
     user_id = message.from_user.id
     lang = get_user_lang(user_id)
     command = "services"
-    
+
     if not is_allowed(user_id, "enable_services"):
         await send_access_denied_message(message.bot, user_id, message.chat.id, command)
         return
 
     await delete_previous_message(user_id, command, message.chat.id, message.bot)
-    
+
     result = get_services_keyboard(user_id, page=0)
-    
+
     if result[0] is None:
-         text = _("services_empty", lang)
-         sent = await message.answer(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-             [InlineKeyboardButton(text=_("btn_refresh", lang), callback_data="srv_refresh_0")]
-         ]))
+        text = _("services_empty", lang)
+        sent = await message.answer(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=_("btn_refresh", lang), callback_data="srv_refresh_0")]
+        ]))
     else:
         kb, page, total_pages = result
         text = _("services_title", lang)
         sent = await message.answer(text, reply_markup=kb, parse_mode="HTML")
-        
+
     LAST_MESSAGE_IDS.setdefault(user_id, {})[command] = sent.message_id
+
 
 async def cq_services_page(callback: types.CallbackQuery):
     """Handle pagination"""
     user_id = callback.from_user.id
     lang = get_user_lang(user_id)
-    
+
     # Extract page number from callback data: srv_page_N
     try:
         page = int(callback.data.split("_")[2])
     except (IndexError, ValueError):
         page = 0
-    
+
     result = get_services_keyboard(user_id, page=page)
-    
+
     try:
         if result[0] is None:
             text = _("services_empty", lang)
             await callback.message.edit_text(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-             [InlineKeyboardButton(text=_("btn_refresh", lang), callback_data="srv_refresh_0")]
+                [InlineKeyboardButton(text=_("btn_refresh", lang), callback_data="srv_refresh_0")]
             ]))
         else:
             kb, page, total_pages = result
@@ -776,46 +793,48 @@ async def cq_services_page(callback: types.CallbackQuery):
         logging.debug("Unable to refresh services keyboard: %s", exc)
     await callback.answer()
 
+
 async def cq_services_refresh(callback: types.CallbackQuery):
     user_id = callback.from_user.id
     lang = get_user_lang(user_id)
-    
+
     # Extract page number from callback data: srv_refresh_N
     try:
         page = int(callback.data.split("_")[2])
     except (IndexError, ValueError):
         page = 0
-    
+
     result = get_services_keyboard(user_id, page=page)
-    
+
     try:
         if result[0] is None:
             text = _("services_empty", lang)
             await callback.message.edit_text(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-             [InlineKeyboardButton(text=_("btn_refresh", lang), callback_data="srv_refresh_0")]
+                [InlineKeyboardButton(text=_("btn_refresh", lang), callback_data="srv_refresh_0")]
             ]))
         else:
             kb, page, total_pages = result
-            text = _("services_title", lang) 
+            text = _("services_title", lang)
             await callback.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
     except Exception as exc:
         logging.debug("Unable to refresh services keyboard: %s", exc)
     await callback.answer(_("btn_refresh", lang))
 
+
 async def cq_service_action(callback: types.CallbackQuery):
     user_id = callback.from_user.id
     lang = get_user_lang(user_id)
     level = get_user_role_level(user_id)
-    
+
     if not is_allowed(user_id, "enable_services"):
         await callback.answer(_("access_denied", lang), show_alert=True)
         return
-        
-    data = callback.data # srv_start_name
+
+    data = callback.data  # srv_start_name
     parts = data.split("_", 2)
     action = parts[1]
     name = parts[2]
-    
+
     # Permission Check
     if level == 0:
         await callback.answer(_("access_denied", lang), show_alert=True)
@@ -823,7 +842,7 @@ async def cq_service_action(callback: types.CallbackQuery):
     if action == "stop" and level < 2:
         await callback.answer(_("access_denied", lang), show_alert=True)
         return
-    
+
     # Find service type
     sType = "systemd"
     found = False
@@ -832,25 +851,28 @@ async def cq_service_action(callback: types.CallbackQuery):
             sType = s.get("type", "systemd")
             found = True
             break
-    
+
     if not found:
-         await callback.answer("Service not found config", show_alert=True)
-         return
-    
+        await callback.answer("Service not found config", show_alert=True)
+        return
+
     # Get localized action name
     action_key = f"service_action_{action}"
     localized_action = _(action_key, lang)
-            
+
     await callback.answer(_("services_action_started", lang, action=localized_action, name=name), show_alert=False)
-    
+
     success, msg = await perform_service_action(name, sType, action)
-    
+
     if success:
         # success message map?
-        if action == "start": key = "services_started"
-        elif action == "stop": key = "services_stopped"
-        else: key = "services_restarted"
-        
+        if action == "start":
+            key = "services_started"
+        elif action == "stop":
+            key = "services_stopped"
+        else:
+            key = "services_restarted"
+
         await callback.answer(_(key, lang, name=name), show_alert=True)
         # Refresh keyboard after action (stay on page 0 since we don't track current page)
         await asyncio.sleep(1.5)
@@ -860,22 +882,23 @@ async def cq_service_action(callback: types.CallbackQuery):
     else:
         await callback.answer(_("services_error", lang, action=action, name=name, error=msg), show_alert=True)
 
+
 async def cq_services_manage_menu(callback: types.CallbackQuery):
     """Show services management menu"""
     user_id = callback.from_user.id
     lang = get_user_lang(user_id)
     level = get_user_role_level(user_id)
-    
+
     if level < 2:
         await callback.answer(_("access_denied", lang), show_alert=True)
         return
-    
+
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=_("services_btn_add_service", lang), callback_data="srv_add_list_0")],
         [InlineKeyboardButton(text=_("services_btn_remove_service", lang), callback_data="srv_remove_list_0")],
         [InlineKeyboardButton(text=_("btn_back", lang), callback_data="srv_refresh_0", style="primary")]
     ])
-    
+
     await callback.message.edit_text(
         _("services_manage_title", lang),
         reply_markup=kb,
@@ -883,49 +906,50 @@ async def cq_services_manage_menu(callback: types.CallbackQuery):
     )
     await callback.answer()
 
+
 async def cq_services_add_list(callback: types.CallbackQuery):
     """Show list of available services to add"""
     user_id = callback.from_user.id
     lang = get_user_lang(user_id)
     level = get_user_role_level(user_id)
-    
+
     if level < 2:
         await callback.answer(_("access_denied", lang), show_alert=True)
         return
-    
+
     # Get page
     try:
         page = int(callback.data.split("_")[3])
     except Exception:
         page = 0
-    
+
     # Get all available services that are not yet managed
     all_services = get_all_available_services()
     available = [s for s in all_services if not s["managed"]]
-    
+
     if not available:
         await callback.answer(_("services_no_available", lang), show_alert=True)
         return
-    
+
     # Pagination
     per_page = 8
     total_pages = (len(available) + per_page - 1) // per_page
     page = max(0, min(page, total_pages - 1))
     start = page * per_page
     end = min(start + per_page, len(available))
-    
+
     kb = InlineKeyboardMarkup(inline_keyboard=[])
-    
+
     for s in available[start:end]:
         icon = "🟢" if s["status"] == "running" else "🔴"
         type_icon = "🐳" if s["type"] == "docker" else "⚙️"
         kb.inline_keyboard.append([
             InlineKeyboardButton(
-                text=f"{icon} {type_icon} {s['name']}", 
+                text=f"{icon} {type_icon} {s['name']}",
                 callback_data=f"srv_add_{s['type']}_{s['name']}"
             )
         ])
-    
+
     # Navigation
     nav_row = []
     if total_pages > 1:
@@ -936,11 +960,11 @@ async def cq_services_add_list(callback: types.CallbackQuery):
             nav_row.append(InlineKeyboardButton(text="➡️", callback_data=f"srv_add_list_{page+1}"))
     if nav_row:
         kb.inline_keyboard.append(nav_row)
-    
+
     kb.inline_keyboard.append([
         InlineKeyboardButton(text=_("btn_back", lang), callback_data="srv_manage_menu", style="primary")
     ])
-    
+
     await callback.message.edit_text(
         _("services_select_to_add", lang),
         reply_markup=kb,
@@ -948,27 +972,28 @@ async def cq_services_add_list(callback: types.CallbackQuery):
     )
     await callback.answer()
 
+
 async def cq_service_add(callback: types.CallbackQuery):
     """Add a service to managed list"""
     user_id = callback.from_user.id
     lang = get_user_lang(user_id)
     level = get_user_role_level(user_id)
-    
+
     if level < 2:
         await callback.answer(_("access_denied", lang), show_alert=True)
         return
-    
+
     # Parse: srv_add_type_name
     parts = callback.data.split("_", 3)
     if len(parts) < 4:
         await callback.answer("Invalid data", show_alert=True)
         return
-    
+
     sType = parts[2]
     name = parts[3]
-    
+
     success, msg = await add_managed_service_async(name, sType)
-    
+
     if success:
         await callback.answer(_("services_added", lang, name=name), show_alert=True)
         # Return to services list
@@ -977,58 +1002,59 @@ async def cq_service_add(callback: types.CallbackQuery):
     else:
         await callback.answer(_("services_add_error", lang, error=msg), show_alert=True)
 
+
 async def cq_services_remove_list(callback: types.CallbackQuery):
     """Show list of managed services to remove"""
     user_id = callback.from_user.id
     lang = get_user_lang(user_id)
     level = get_user_role_level(user_id)
-    
+
     if level < 2:
         await callback.answer(_("access_denied", lang), show_alert=True)
         return
-    
+
     # Get page
     try:
         page = int(callback.data.split("_")[3])
     except Exception:
         page = 0
-    
+
     # Get all managed services
     managed = config.MANAGED_SERVICES
-    
+
     if not managed:
         await callback.answer(_("services_no_managed", lang), show_alert=True)
         return
-    
+
     # Pagination
     per_page = 8
     total_pages = (len(managed) + per_page - 1) // per_page
     page = max(0, min(page, total_pages - 1))
     start = page * per_page
     end = min(start + per_page, len(managed))
-    
+
     kb = InlineKeyboardMarkup(inline_keyboard=[])
-    
+
     for s in managed[start:end]:
         name = s["name"]
         sType = s.get("type", "systemd")
-        
+
         # Get current status
         status = "unknown"
         if sType == "systemd":
             status = get_systemd_status(name)
         elif sType == "docker":
             status = get_docker_status(name)
-        
+
         icon = "🟢" if status == "running" else "🔴"
         type_icon = "🐳" if sType == "docker" else "⚙️"
         kb.inline_keyboard.append([
             InlineKeyboardButton(
-                text=f"{icon} {type_icon} {name}", 
+                text=f"{icon} {type_icon} {name}",
                 callback_data=f"srv_remove_{name}"
             )
         ])
-    
+
     # Navigation
     nav_row = []
     if total_pages > 1:
@@ -1039,11 +1065,11 @@ async def cq_services_remove_list(callback: types.CallbackQuery):
             nav_row.append(InlineKeyboardButton(text="➡️", callback_data=f"srv_remove_list_{page+1}"))
     if nav_row:
         kb.inline_keyboard.append(nav_row)
-    
+
     kb.inline_keyboard.append([
         InlineKeyboardButton(text=_("btn_back", lang), callback_data="srv_manage_menu", style="primary")
     ])
-    
+
     await callback.message.edit_text(
         _("services_select_to_remove", lang),
         reply_markup=kb,
@@ -1051,26 +1077,27 @@ async def cq_services_remove_list(callback: types.CallbackQuery):
     )
     await callback.answer()
 
+
 async def cq_service_remove(callback: types.CallbackQuery):
     """Remove a service from managed list"""
     user_id = callback.from_user.id
     lang = get_user_lang(user_id)
     level = get_user_role_level(user_id)
-    
+
     if level < 2:
         await callback.answer(_("access_denied", lang), show_alert=True)
         return
-    
+
     # Parse: srv_remove_name
     parts = callback.data.split("_", 2)
     if len(parts) < 3:
         await callback.answer("Invalid data", show_alert=True)
         return
-    
+
     name = parts[2]
-    
+
     success, msg = await remove_managed_service_async(name)
-    
+
     if success:
         await callback.answer(_("services_removed", lang, name=name), show_alert=True)
         # Return to services list
@@ -1082,9 +1109,10 @@ async def cq_service_remove(callback: types.CallbackQuery):
 
 BUTTON_KEY = "btn_services"
 
+
 def register_handlers(dp: Dispatcher):
     dp.message(I18nFilter(BUTTON_KEY))(services_handler)
-    
+
     dp.callback_query.register(cq_services_page, F.data.startswith("srv_page_"))
     dp.callback_query.register(cq_services_refresh, F.data.startswith("srv_refresh_"))
     dp.callback_query.register(cq_services_manage_menu, F.data == "srv_manage_menu")

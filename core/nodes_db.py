@@ -362,7 +362,9 @@ async def update_node_heartbeat(token: str, ip: str, stats: dict):
             availability["total_online_seconds"] += max(0.0, prev_last_seen - status_since)
         downtime_started_at = (
             _coerce_float(availability.get("current_downtime_started_at"), 0.0)
-            or (_coerce_float(availability.get("status_since"), 0.0) if availability.get("status") == "offline" else 0.0)
+            or (
+                _coerce_float(availability.get("status_since"), 0.0) if availability.get("status") == "offline" else 0.0
+            )
             or prev_last_seen
             or now
         )
@@ -380,7 +382,7 @@ async def update_node_heartbeat(token: str, ip: str, stats: dict):
                 availability["last_internet_downtime_at"] = downtime_started_at
 
             availability["last_downtime_at"] = downtime_started_at
-        
+
         availability["last_downtime_recovered_at"] = now
         availability["current_downtime_started_at"] = 0.0
         availability["current_downtime_kind"] = downtime_kind
@@ -421,22 +423,22 @@ async def reset_node_availability(token: str) -> bool:
 
     now = time.time()
     extra = node.extra_state or {}
-    
+
     # Reset all counters but maintain current status
     availability = extra.get("availability", {})
     current_status = availability.get("status", "unknown")
-    
+
     new_availability = _build_default_availability_state(now)
     new_availability["status"] = current_status
     if current_status != "unknown":
         new_availability["status_since"] = now
-    
+
     if node.stats:
         current_boot_time = _coerce_float(node.stats.get("boot_time"), 0.0)
         if current_boot_time:
             new_availability["last_boot_time"] = current_boot_time
             new_availability["last_reboot_at"] = current_boot_time
-            
+
     extra["availability"] = new_availability
     node.extra_state = extra
     await node.save(update_fields=["extra_state"])

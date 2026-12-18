@@ -24,11 +24,13 @@ FILES_TO_MIGRATE = [
     "services.json"
 ]
 
+
 def save_encrypted(path: str, data: dict):
     json_bytes = json.dumps(data, ensure_ascii=False).encode('utf-8')
     encrypted_data = CIPHER_SUITE.encrypt(json_bytes)
     with open(path, 'wb') as f:
         f.write(encrypted_data)
+
 
 def cleanup_backups():
     """
@@ -46,11 +48,12 @@ def cleanup_backups():
                 count += 1
             except OSError as e:
                 logger.error(f"❌ Error removing {filename}.bak: {e}")
-    
+
     if count == 0:
         logger.info("No backups found or already removed.")
     else:
         logger.info(f"Cleanup complete. Files removed: {count}")
+
 
 def migrate_file(filename: str):
     file_path = os.path.join(CONFIG_DIR, filename)
@@ -96,16 +99,16 @@ def ensure_env_variables():
     Adds missing variables with default values.
     """
     env_file = os.path.join(config.BASE_DIR, ".env")
-    
+
     if not os.path.exists(env_file):
         logger.warning(".env file not found, skipping variable check.")
         return
-    
+
     logger.info("🔍 Checking environment variables in .env...")
 
     default_web_host = "127.0.0.1"
     # Docker Compose overrides this inside the container; keep the persisted host default private.
-    
+
     required_vars = {
         "WEB_SERVER_HOST": default_web_host,
         "WEB_SERVER_PORT": "8080",
@@ -115,7 +118,7 @@ def ensure_env_variables():
         "DEBUG": "false",
         "TG_BOT_NAME": "VPS Bot",
     }
-    
+
     optional_vars = [
         "SENTRY_DSN",
         "TG_ADMIN_USERNAME",
@@ -130,11 +133,11 @@ def ensure_env_variables():
         "TG_CLIENT_ID",
         "TG_CLIENT_SECRET",
     ]
-    
+
     try:
         with open(env_file, 'r', encoding='utf-8') as f:
             content = f.read()
-        
+
         existing_vars = set()
         lines_to_add = []
         for line in content.split('\n'):
@@ -142,23 +145,23 @@ def ensure_env_variables():
             if line and not line.startswith('#') and '=' in line:
                 var_name = line.split('=')[0].strip()
                 existing_vars.add(var_name)
-        
+
         for var_name, default_val in required_vars.items():
             if var_name not in existing_vars:
                 lines_to_add.append(f'{var_name}="{default_val}"')
                 logger.info(f"  + Added variable: {var_name}={default_val}")
-        
+
         for var_name in optional_vars:
             if var_name not in existing_vars:
                 lines_to_add.append(f'{var_name}=""')
-        
+
         if lines_to_add:
             with open(env_file, 'a', encoding='utf-8') as f:
                 f.write('\n' + '\n'.join(lines_to_add) + '\n')
             logger.info(f"✅ Added {len(lines_to_add)} variables to .env")
         else:
             logger.info("✅ All environment variables are up to date.")
-            
+
     except Exception as e:
         logger.error(f"❌ Error checking .env: {e}")
 
@@ -179,19 +182,19 @@ def migrate_metadata():
         "keywords": "",
         "locked": False
     }
-    
+
     modified = False
 
     if force_reset:
         logger.warning("⚠️ FORCE RESET: Resetting WebUI Metadata to defaults by user request.")
         current_meta = defaults.copy()
         modified = True
-        
+
     elif not isinstance(current_meta, dict):
         logger.warning("WEB_METADATA is corrupted (not a dict). Resetting to defaults.")
         current_meta = defaults.copy()
         modified = True
-        
+
     else:
         for key, default_val in defaults.items():
             if key not in current_meta:
@@ -209,7 +212,7 @@ def migrate_metadata():
                             current_meta[key] = str(val)
                         elif expected_type == int:
                             current_meta[key] = int(val)
-                        
+
                         modified = True
                         logger.warning(f"Fixed type for key '{key}': {val} -> {current_meta[key]}")
                     except Exception:
@@ -224,21 +227,23 @@ def migrate_metadata():
     else:
         logger.info("WebUI Metadata is valid. No changes needed.")
 
+
 def main():
     logger.info("🚀 Starting configuration migration...")
-    
+
     try:
         ensure_env_variables()
-        
+
         for filename in FILES_TO_MIGRATE:
             migrate_file(filename)
         migrate_metadata()
         logger.info("✅ All migrations completed successfully.")
         cleanup_backups()
-        
+
     except Exception as e:
         logger.critical(f"⛔ Critical error during migration: {e}")
         exit(1)
+
 
 if __name__ == "__main__":
     main()
