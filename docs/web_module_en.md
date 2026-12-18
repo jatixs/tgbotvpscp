@@ -28,6 +28,10 @@ custom/
 > Scaffold a starter page with `tgcp-bot integrity new-page my_plugin`.
 > Standalone templates placed in `custom/web/templates/` without a matching file in `custom/web/routes/` (e.g., core template overrides) appear under **WebUI Templates** (`tpl:<path>`) and are toggled via `_PluginAwareTemplateLoader`.
 
+### Appearance in the plugin list
+
+For `my_plugin.py`, the registry looks for an accent color in `custom/web/static/my_plugin.svg`, then in `my_plugin.css` and the matching HTML template. Use CSS selectors with `.dark` or `.amoled` for dark themes. An explicit `PLUGIN_COLOR` takes precedence. Accepted formats are `#RGB` and `#RRGGBB`. Set `PLUGIN_ICON` to select a built-in icon. See the [metadata example](custom_module_en.md).
+
 ### Step 1: Routes & Widget Hook (`custom/web/routes/my_plugin.py`)
 
 ```python

@@ -152,6 +152,10 @@ def start_background_tasks(bot) -> list[asyncio.Task]:
     return [asyncio.create_task(_worker(), name="custom_my_plugin")]
 ```
 
+### Значок и цвет плагина
+
+Задайте `PLUGIN_ICON` именем из `PLUGIN_ICON_HEX` в `core/plugins.py`, например `"shield"`. Без явного имени панель выбирает значок по названию и описанию. Для разных тем укажите `PLUGIN_COLOR = {"light": "#2563eb", "dark": "#93c5fd"}`. Реестр читает литералы через AST, поэтому задавайте значения прямо в файле модуля.
+
 ### Как работает управление жизненным циклом плагинов
 
 - **Обнаружение и названия (`core/plugins.py`)**: сканируются `custom/modules/*.py`, `custom/web/routes/*.py` и автономные шаблоны `custom/web/templates/**/*.html`. Задайте `PLUGIN_TITLE` (строку или словарь `{"ru": ..., "en": ...}`) либо `BUTTON_KEY` + `_CUSTOM_STRINGS` — иначе имя автоматически преобразуется из имени файла (`my_plugin` → `My Plugin`). Если веб-плагин `custom/web/routes/my_plugin.py` не задаёт свой `PLUGIN_TITLE`, он автоматически наследует локализованное название от `custom/modules/my_plugin.py`.

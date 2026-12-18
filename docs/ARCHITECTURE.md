@@ -797,7 +797,7 @@ node/
 - Управление сервисами на ноде (по запросу из WebUI)
 
 **Требования:**
-- Python 3.10+
+- Python 3.10+ для агента. Для основного сервера нужен Python 3.11+ из-за требований Pillow 13.
 - Библиотеки: requests, psutil; PyYAML для дополнительных YAML-based checks
 - Доступный публичный HTTPS origin master; managed TLS дополнительно требует inbound TCP/80
 
@@ -983,6 +983,8 @@ decrypt() → AES-256-CBC + Base64
 - Передаёт в `render` нормализованный `series` (`labels`, `cpu`, `ram`, `disk`, `rx`/`tx` в Kbps, `null` на разрывах)
 - Запоминает выбор в `localStorage` (`chartRange:<key>`), показывает индикатор «Live» для периодов ≤ 1 ч, сбрасывает зум при смене периода, останавливается при закрытии модалки или SPA-переходе
 
+Выбор интерфейса сохраняется для каждой ноды в `localStorage` по ключу `chartInterface:node_<id>`. Карточка и график используют общий выбор. Событие `storage` синхронизирует вкладки одного источника. Если замер выбранного интерфейса отсутствует, `renderNodeNetwork()` показывает «—». Выберите «Все интерфейсы», чтобы вернуться к общим счётчикам.
+
 #### **nodes_monitor.js**
 - `loadNodes()` — Загрузка нод через API
 - Фильтрация: по статусу (online/offline), по CPU нагрузке
@@ -1112,14 +1114,13 @@ CREATE INDEX idx_metric_samples_source_res_t ON metric_samples (source, res, t);
 ## 📚 Зависимости
 
 ### Python Packages (Core)
-- `aiogram==3.x` — Telegram Bot API
+- `aiogram 3.x` — Telegram Bot API
 - `aiohttp` — Async HTTP сервер
 - `tortoise-orm` — ORM для SQLite
 - `cryptography` — Fernet шифрование
 - `argon2-cffi` — Хеширование паролей (OWASP)
 - `psutil` — Системные метрики
 - `aiosqlite` — Async SQLite
-- `python-dotenv` — Загрузка .env
 - `jinja2` — HTML шаблонизатор
 - `sentry-sdk` — Мониторинг ошибок (опционально)
 - `aerich` — Миграции БД

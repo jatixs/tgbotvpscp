@@ -10,6 +10,7 @@ from core.config import CIPHER_SUITE
 class EncryptionOperationError(ValueError):
     """Errors that occur during encryption/decryption of database data."""
 
+
 class EncryptedTextField(fields.TextField):
     """
     Tortoise ORM custom field for transparent encryption of text data.
@@ -155,4 +156,3 @@ class WebPushSubscription(models.Model):
 
     class Meta:
         table = "web_push_subscriptions"
-

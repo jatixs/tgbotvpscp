@@ -2621,7 +2621,8 @@ function renderNodeNetwork(row, id, stats, animate = false) {
             { opacity: 1, transform: 'translateY(0)' }], { duration: 240, easing: 'ease-out' });
     }
 
-    const hint = row.id === 'modalNodeTraffic' ? document.getElementById('dashboardSpeedHint') : null;
+    const isModal = row.id === 'modalNodeTraffic';
+    const hint = isModal ? document.getElementById('dashboardSpeedHint') : null;
     const volumeHint = card && row.getAttribute('aria-expanded') === 'true'
         ? document.getElementById('nodeVolumeHint') : null;
     if (volumeHint) volumeHint.querySelector('[data-interface-name]').textContent = data.name;
@@ -2633,7 +2634,7 @@ function renderNodeNetwork(row, id, stats, animate = false) {
         const speed = Number.isFinite(rate) ? formatSpeed(rate) : '—';
         const volume = Number.isFinite(bytes) ? formatBytes(bytes) : '—';
         const arrow = dir === 'rx' ? '↓' : '↑';
-        labels.push(`${arrow} ${volume}${card || hint ? '' : ' · ' + speed}`);
+        if (!card) labels.push(isModal ? arrow + volume : `${arrow} ${volume} · ${speed}`);
         if (hint) {
             const target = hint.querySelector(`[data-rate="${dir}"]`);
             target.textContent = speed;
@@ -2649,6 +2650,11 @@ function renderNodeNetwork(row, id, stats, animate = false) {
         }
     }
     if (card) return;
+    if (isModal) {
+        const volumes = labels.splice(-2).join(' ');
+        labels.push(volumes);
+        row.style.setProperty('--volume-chars', volumes.length);
+    }
     if (row.children.length !== labels.length) {
         row.replaceChildren(...labels.map(() => document.createElement('span')));
     }

@@ -152,6 +152,10 @@ def start_background_tasks(bot) -> list[asyncio.Task]:
     return [asyncio.create_task(_worker(), name="custom_my_plugin")]
 ```
 
+### Plugin icon and color
+
+Set `PLUGIN_ICON` to a name from `PLUGIN_ICON_HEX` in `core/plugins.py`, for example `"shield"`. Otherwise the panel chooses an icon based on the title and description. To set theme colors, use `PLUGIN_COLOR = {"light": "#2563eb", "dark": "#93c5fd"}`. The registry reads literals through the AST, so define the values directly in the module.
+
 ### How Plugin Lifecycle Management Works
 
 - **Discovery & readable titles (`core/plugins.py`)**: discovers `custom/modules/*.py`, `custom/web/routes/*.py`, and standalone `custom/web/templates/**/*.html` overrides. Define `PLUGIN_TITLE` (string or `{"ru": ..., "en": ...}` dict) or `BUTTON_KEY` + `_CUSTOM_STRINGS`; otherwise the filename stem is humanized (`my_plugin` → `My Plugin`). A web plugin `custom/web/routes/my_plugin.py` without its own `PLUGIN_TITLE` automatically inherits the localized title from a sibling `custom/modules/my_plugin.py`.

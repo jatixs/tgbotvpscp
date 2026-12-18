@@ -269,10 +269,16 @@ def _get_backup_delete_menu_keyboard(lang: str) -> InlineKeyboardMarkup:
                 InlineKeyboardButton(text=get_text("btn_backup_nodes", lang), callback_data="open_nodes_backups"),
             ],
             [
-                InlineKeyboardButton(text=get_text("btn_backup_delete_all", lang), callback_data="confirm_delete_all_backups", style="danger"),
+                InlineKeyboardButton(
+                    text=get_text("btn_backup_delete_all", lang),
+                    callback_data="confirm_delete_all_backups",
+                    style="danger",
+                ),
             ],
             [
-                InlineKeyboardButton(text=get_text("btn_back", lang), callback_data="back_to_backups_main", style="primary"),
+                InlineKeyboardButton(
+                    text=get_text("btn_back", lang), callback_data="back_to_backups_main", style="primary"
+                ),
             ],
         ]
     )
@@ -286,7 +292,9 @@ def _get_delete_all_confirm_keyboard(lang: str) -> InlineKeyboardMarkup:
                 InlineKeyboardButton(text=get_text("btn_cancel", lang), callback_data="open_backup_delete_menu"),
             ],
             [
-                InlineKeyboardButton(text=get_text("btn_back", lang), callback_data="open_backup_delete_menu", style="primary"),
+                InlineKeyboardButton(
+                    text=get_text("btn_back", lang), callback_data="open_backup_delete_menu", style="primary"
+                ),
             ],
         ]
     )
@@ -413,8 +421,10 @@ async def periodic_backups_task():
                 except Exception as exc:
                     logging.error(f"Auto-backup failed for {backup_type}: {exc}")
 
+
 def get_button() -> KeyboardButton:
     return KeyboardButton(text=get_text(BUTTON_KEY, config.DEFAULT_LANGUAGE))
+
 
 def register_handlers(dp: Dispatcher):
     dp.message(I18nFilter(BUTTON_KEY))(backups_main_menu_handler)
@@ -446,14 +456,14 @@ async def backups_main_menu_handler(message: types.Message):
     user_id = message.from_user.id
     chat_id = message.chat.id
     lang = get_user_lang(user_id)
-    
+
     if not _is_settings_allowed(user_id):
         await send_access_denied_message(message.bot, user_id, chat_id, "manage_users")
         return
 
     text = _get_backups_menu_text(lang)
     kb = get_backups_menu_keyboard(lang, get_text("backup_interval_value", lang, value=_get_auto_interval_label(lang)))
-    
+
     sent_msg = await message.answer(text, reply_markup=kb, parse_mode="HTML")
     LAST_MESSAGE_IDS.setdefault(user_id, {})["backups_menu"] = sent_msg.message_id
 
@@ -553,7 +563,9 @@ async def backup_interval_reset_handler(callback: types.CallbackQuery):
     payload: dict = {"BACKUP_LAST_INTERVAL": default_interval}
     payload["BACKUP_INTERVAL"] = default_interval if was_enabled else 0
     await config.save_system_config_async(payload)
-    await callback.answer(get_text("backup_interval_reset_done", lang, value=_format_interval_human(default_interval, lang)))
+    await callback.answer(
+        get_text("backup_interval_reset_done", lang, value=_format_interval_human(default_interval, lang))
+    )
     await _refresh_timer_settings(callback)
 
 
@@ -645,9 +657,17 @@ async def _show_backup_ui(callback: types.CallbackQuery, backup_type: str):
             )
         ],
     )
-    buttons.append([InlineKeyboardButton(text=f"{get_text('btn_back', lang)}", callback_data="back_to_backups_main", style="primary")])
+    buttons.append(
+        [
+            InlineKeyboardButton(
+                text=f"{get_text('btn_back', lang)}", callback_data="back_to_backups_main", style="primary"
+            )
+        ]
+    )
 
-    await callback.message.edit_text(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons), parse_mode="HTML")
+    await callback.message.edit_text(
+        text, reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons), parse_mode="HTML"
+    )
 
 
 async def traffic_backup_ui_handler(callback: types.CallbackQuery):
@@ -756,6 +776,7 @@ async def restore_backup_handler(callback: types.CallbackQuery):
         await callback.answer(get_text("backup_restore_failed", lang), show_alert=True)
 
     await _show_backup_ui(callback, backup_type)
+
 
 async def close_menu_handler(callback: types.CallbackQuery):
     await callback.answer()

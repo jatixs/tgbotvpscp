@@ -463,20 +463,20 @@ def get_notifications_start_keyboard(user_id: int):
 def get_notifications_global_keyboard(user_id: int, master_billing_enabled: bool = False):
     lang = get_user_lang(user_id)
     user_config = ALERTS_CONFIG.get(user_id, {})
-    
+
     # Agent settings
     res_enabled = user_config.get("resources", False)
     logins_enabled = user_config.get("logins", False)
     bans_enabled = user_config.get("bans", False)
-    
+
     # Global Node Settings
     nodes_down_enabled = user_config.get("downtime", False)
     nodes_res_enabled = user_config.get("node_resources", False)
     nodes_ssh_enabled = user_config.get("node_logins", False)
-        
+
     status_yes = _("status_enabled", lang)
     status_no = _("status_disabled", lang)
-    
+
     return InlineKeyboardMarkup(
         inline_keyboard=[
             # Agent Section
@@ -513,7 +513,10 @@ def get_notifications_global_keyboard(user_id: int, master_billing_enabled: bool
             ],
             [
                 InlineKeyboardButton(
-                    text=f"{status_yes if master_billing_enabled else status_no} 💳 {_('billing_toggle_reminder', lang)}",
+                    text=(
+                        f"{status_yes if master_billing_enabled else status_no} 💳 "
+                        f"{_('billing_toggle_reminder', lang)}"
+                    ),
                     callback_data="master_billing_toggle_reminder",
                 )
             ],
@@ -549,11 +552,7 @@ def get_notifications_global_keyboard(user_id: int, master_billing_enabled: bool
                     callback_data="toggle_alert_node_logins",
                 )
             ],
-            [
-                InlineKeyboardButton(
-                    text=_("btn_back", lang), callback_data="back_to_notif_menu", style="primary"
-                )
-            ],
+            [InlineKeyboardButton(text=_("btn_back", lang), callback_data="back_to_notif_menu", style="primary")],
         ]
     )
 
@@ -582,7 +581,7 @@ def get_notifications_nodes_list_keyboard(nodes_dict: dict, lang: str):
 def get_notifications_node_settings_keyboard(token: str, node: dict, user_id: int):
     lang = get_user_lang(user_id)
     user_config = ALERTS_CONFIG.get(user_id, {})
-    
+
     # Downtime
     key_down = f"node_{token}_downtime"
     if key_down in user_config:
@@ -635,15 +634,14 @@ def get_notifications_node_settings_keyboard(token: str, node: dict, user_id: in
             ],
             [
                 InlineKeyboardButton(
-                    text=f"💳 {_('billing_toggle_reminder', lang)} : {_('status_enabled', lang) if node.get('reminder_enabled', False) else _('status_disabled', lang)}",
+                    text=(
+                        f"💳 {_('billing_toggle_reminder', lang)} : "
+                        + _("status_enabled" if node.get("reminder_enabled", False) else "status_disabled", lang)
+                    ),
                     callback_data=f"billing_toggle_reminder_{token}",
                 )
             ],
-            [
-                InlineKeyboardButton(
-                    text=_("btn_back", lang), callback_data="notif_menu_nodes_list", style="primary"
-                )
-            ],
+            [InlineKeyboardButton(text=_("btn_back", lang), callback_data="notif_menu_nodes_list", style="primary")],
         ]
     )
 
@@ -705,7 +703,7 @@ def get_node_management_keyboard(
     token: str, lang: str, user_id: int, is_globally_muted: bool = False, page: int = 1
 ) -> InlineKeyboardMarkup:
     layout = []
-    
+
     if page == 1:
         layout.append([
             InlineKeyboardButton(text=_("btn_selftest", lang), callback_data=f"node_cmd_{token}_selftest"),
@@ -723,14 +721,18 @@ def get_node_management_keyboard(
             layout.append([
                 InlineKeyboardButton(text=_("node_page_next", lang), callback_data=f"node_page_2_{token}")
             ])
-            
+
     elif page == 2 and user_id == ADMIN_USER_ID:
         is_muted_icon = "🔕" if is_globally_muted else "🔔"
-        layout.append([
-            InlineKeyboardButton(text=_("node_btn_rename", lang), callback_data=f"node_rename_{token}"),
-            InlineKeyboardButton(text=f"{is_muted_icon} " + _("node_btn_alert_bot", lang), callback_data=f"node_global_mute_{token}"),
-            InlineKeyboardButton(text=_("btn_node_update_system", lang), callback_data=f"node_cmd_{token}_update")
-        ])
+        layout.append(
+            [
+                InlineKeyboardButton(text=_("node_btn_rename", lang), callback_data=f"node_rename_{token}"),
+                InlineKeyboardButton(
+                    text=f"{is_muted_icon} " + _("node_btn_alert_bot", lang), callback_data=f"node_global_mute_{token}"
+                ),
+                InlineKeyboardButton(text=_("btn_node_update_system", lang), callback_data=f"node_cmd_{token}_update"),
+            ]
+        )
         if KEYBOARD_CONFIG.get("enable_billing", True):
             layout.append([
                 InlineKeyboardButton(text=_("btn_billing", lang), callback_data=f"node_billing_{token}")
@@ -745,12 +747,12 @@ def get_node_management_keyboard(
     layout.append([
         InlineKeyboardButton(text=_("btn_back", lang), callback_data="nodes_list_refresh")
     ])
-    
+
     return InlineKeyboardMarkup(inline_keyboard=layout)
 
 
 def get_node_billing_keyboard(token: str, node: dict, lang: str) -> InlineKeyboardMarkup:
-    
+
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
@@ -842,7 +844,7 @@ def get_node_services_keyboard(token: str, services: list, lang: str) -> InlineK
         icon = "🟢" if status == "running" else "🔴"
         buttons.append([
             InlineKeyboardButton(
-                text=f"{icon} {name}", 
+                text=f"{icon} {name}",
                 callback_data=f"nsd_{token}_{name}"
             )
         ])
@@ -854,7 +856,9 @@ def get_node_services_keyboard(token: str, services: list, lang: str) -> InlineK
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
-def get_node_service_actions_keyboard(token: str, service: str, status: str, lang: str, svc_type: str = "systemd") -> InlineKeyboardMarkup:
+def get_node_service_actions_keyboard(
+    token: str, service: str, status: str, lang: str, svc_type: str = "systemd"
+) -> InlineKeyboardMarkup:
     """Keyboard for service actions (start/stop/restart)"""
     # Use short type code: d=docker, s=systemd (to fit 64 byte limit)
     t = "d" if svc_type == "docker" else "s"
@@ -862,20 +866,20 @@ def get_node_service_actions_keyboard(token: str, service: str, status: str, lan
     if status == "running":
         actions.append(
             InlineKeyboardButton(
-                text=_("web_services_btn_stop", lang), 
+                text=_("web_services_btn_stop", lang),
                 callback_data=f"nsa_{token}_{service}_{t}_stop"
             )
         )
     else:
         actions.append(
             InlineKeyboardButton(
-                text=_("web_services_btn_start", lang), 
+                text=_("web_services_btn_start", lang),
                 callback_data=f"nsa_{token}_{service}_{t}_start"
             )
         )
     actions.append(
         InlineKeyboardButton(
-            text=_("web_services_btn_restart", lang), 
+            text=_("web_services_btn_restart", lang),
             callback_data=f"nsa_{token}_{service}_{t}_restart"
         )
     )
@@ -884,7 +888,7 @@ def get_node_service_actions_keyboard(token: str, service: str, status: str, lan
         [InlineKeyboardButton(text=_("btn_back", lang), callback_data=f"node_services_{token}", style="primary")]
     ])
 
-    
+
 def get_backups_menu_keyboard(lang: str, interval_label: str) -> InlineKeyboardMarkup:
     """Backups main menu keyboard"""
     return InlineKeyboardMarkup(
@@ -898,15 +902,15 @@ def get_backups_menu_keyboard(lang: str, interval_label: str) -> InlineKeyboardM
                 InlineKeyboardButton(text=_("btn_backup_nodes", lang), callback_data="open_nodes_backups"),
             ],
             [
-                InlineKeyboardButton(text=_("btn_backup_timer_settings", lang), callback_data="open_backup_timer_settings"),
+                InlineKeyboardButton(
+                    text=_("btn_backup_timer_settings", lang), callback_data="open_backup_timer_settings"
+                ),
                 InlineKeyboardButton(text=interval_label, callback_data="backup_interval_noop"),
             ],
             [
                 InlineKeyboardButton(text=_("btn_backup_delete_menu", lang), callback_data="open_backup_delete_menu"),
             ],
-            [
-                InlineKeyboardButton(text=_("btn_close", lang), callback_data="close_backups_menu", style="danger")
-            ]
+            [InlineKeyboardButton(text=_("btn_close", lang), callback_data="close_backups_menu", style="danger")],
         ]
     )
 

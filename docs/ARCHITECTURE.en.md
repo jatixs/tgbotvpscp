@@ -796,7 +796,7 @@ node/
 - Service management on node (on request from WebUI)
 
 **Requirements:**
-- Python 3.10+
+- Python 3.10+ for the agent. The main server requires Python 3.11+ because it uses Pillow 13.
 - Libraries: requests, psutil
 - Reachable public HTTPS origin on the master; managed TLS also needs inbound TCP/80
 
@@ -986,6 +986,8 @@ Update DOM in real-time
 - Passes a normalized `series` to `render` (`labels`, `cpu`, `ram`, `disk`, `rx`/`tx` in Kbps, `null` on gaps)
 - Remembers the choice in `localStorage` (`chartRange:<key>`), shows a “Live” indicator for periods ≤ 1 h, resets zoom on period change, stops when the modal closes or on SPA navigation
 
+The interface selection for each node is stored in `localStorage` under `chartInterface:node_<id>`. The card and chart share this selection. The `storage` event synchronizes tabs on the same origin. If the selected interface has no sample, `renderNodeNetwork()` displays “—”. Choose All interfaces to restore aggregate counters.
+
 #### **nodes_monitor.js**
 - `loadNodes()` — Load nodes via API
 - Filtering: by status (online/offline), by CPU load
@@ -1115,14 +1117,13 @@ Sliding window: raw samples are kept ~1 h, minute buckets 25 h, five-minute buck
 ## 📚 Dependencies
 
 ### Python Packages (Core)
-- `aiogram==3.x` — Telegram Bot API
+- `aiogram 3.x` — Telegram Bot API
 - `aiohttp` — Async HTTP server
 - `tortoise-orm` — SQLite ORM
 - `cryptography` — Fernet encryption
 - `argon2-cffi` — Password hashing (OWASP)
 - `psutil` — System metrics
 - `aiosqlite` — Async SQLite
-- `python-dotenv` — Load .env
 - `jinja2` — HTML template engine
 - `sentry-sdk` — Error monitoring (optional)
 - `aerich` — DB migrations

@@ -38,13 +38,7 @@ def _exec_watchdog_cmd(
     return asyncio.run(_run())
 
 
-def run_crash_alert_oneshot():
-    """
-    Ultra-lightweight oneshot handler for systemd OnFailure=tg-watchdog.service.
-    Uses only standard library (http.client, json, os, asyncio) for instant
-    startup and near-zero memory footprint (~7MB for ~1s, then exits).
-    """
-    base_dir = os.path.dirname(os.path.abspath(__file__))
+def _read_watchdog_env(base_dir):
     env_file = os.path.join(base_dir, ".env")
     env = {}
     if os.path.exists(env_file):
@@ -58,26 +52,10 @@ def run_crash_alert_oneshot():
                         env[k.strip()] = v
         except (OSError, UnicodeError):
             logging.warning("Unable to read watchdog environment file")
+    return env
 
-    token = env.get("TG_BOT_TOKEN")
-    admin_id = env.get("TG_ADMIN_ID")
-    bot_name = env.get("TG_BOT_NAME", "VPS Bot")
-    lang = env.get("DEFAULT_LANGUAGE", "ru").lower()
-    raw_service = env.get("TG_BOT_SERVICE_NAME", "tg-bot.service").strip()
-    bot_service = raw_service if re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", raw_service) else "tg-bot.service"
 
-    if not token or not admin_id:
-        sys.exit(0)
-
-    config_dir = os.path.join(base_dir, "config")
-    restart_flag = os.path.join(config_dir, "restart_flag.txt")
-    reboot_flag = os.path.join(config_dir, "reboot_flag.txt")
-
-    # If restart or reboot flag exists, this was an intentional restart, NOT an unexpected crash!
-    if os.path.exists(restart_flag) or os.path.exists(reboot_flag):
-        sys.exit(0)
-
-    # Read error from logs/bot/bot.log or journalctl
+def _crash_log_tail(base_dir, bot_service):
     error_tail = ""
     bot_log_path = os.path.join(base_dir, "logs", "bot", "bot.log")
     if os.path.exists(bot_log_path):
@@ -109,6 +87,38 @@ def run_crash_alert_oneshot():
         .replace("<", "&lt;")
         .replace(">", "&gt;")
     )
+    return safe_tail
+
+
+def run_crash_alert_oneshot():
+    """
+    Ultra-lightweight oneshot handler for systemd OnFailure=tg-watchdog.service.
+    Uses only standard library (http.client, json, os, asyncio) for instant
+    startup and near-zero memory footprint (~7MB for ~1s, then exits).
+    """
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    env = _read_watchdog_env(base_dir)
+
+    token = env.get("TG_BOT_TOKEN")
+    admin_id = env.get("TG_ADMIN_ID")
+    bot_name = env.get("TG_BOT_NAME", "VPS Bot")
+    lang = env.get("DEFAULT_LANGUAGE", "ru").lower()
+    raw_service = env.get("TG_BOT_SERVICE_NAME", "tg-bot.service").strip()
+    bot_service = raw_service if re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", raw_service) else "tg-bot.service"
+
+    if not token or not admin_id:
+        sys.exit(0)
+
+    config_dir = os.path.join(base_dir, "config")
+    restart_flag = os.path.join(config_dir, "restart_flag.txt")
+    reboot_flag = os.path.join(config_dir, "reboot_flag.txt")
+
+    # If restart or reboot flag exists, this was an intentional restart, NOT an unexpected crash!
+    if os.path.exists(restart_flag) or os.path.exists(reboot_flag):
+        sys.exit(0)
+
+    # Read error from logs/bot/bot.log or journalctl
+    safe_tail = _crash_log_tail(base_dir, bot_service)
 
     if lang == "ru":
         text = (
@@ -163,8 +173,6 @@ def run_crash_alert_oneshot():
 if __name__ == "__main__" and ("--crash-alert" in sys.argv or "--oneshot" in sys.argv):
     run_crash_alert_oneshot()
 
-
-import requests
 
 try:
     import docker
@@ -256,54 +264,62 @@ def get_system_uptime_seconds() -> int:
     except Exception:
         return 0
 
+
 def format_time_watchdog(seconds: int, lang_id: int) -> str:
     """Formats seconds into human readable string localized"""
     if seconds <= 0:
         return "N/A"
-    
+
     lang = getattr(config, "DEFAULT_LANGUAGE", "ru")
     try:
         from core.i18n import get_user_lang
         lang = get_user_lang(lang_id)
     except Exception as exc:
         logging.debug("Could not resolve language for watchdog timing message: %s", exc)
-        
+
     days = seconds // 86400
     hours = (seconds % 86400) // 3600
     minutes = (seconds % 3600) // 60
     secs = seconds % 60
-    
+
     parts = []
     if lang == "ru":
-        if days > 0: parts.append(f"{days} дн.")
-        if hours > 0: parts.append(f"{hours} ч.")
-        if minutes > 0: parts.append(f"{minutes} мин.")
+        if days > 0:
+            parts.append(f"{days} дн.")
+        if hours > 0:
+            parts.append(f"{hours} ч.")
+        if minutes > 0:
+            parts.append(f"{minutes} мин.")
         parts.append(f"{secs} сек.")
     else:
-        if days > 0: parts.append(f"{days}d")
-        if hours > 0: parts.append(f"{hours}h")
-        if minutes > 0: parts.append(f"{minutes}m")
+        if days > 0:
+            parts.append(f"{days}d")
+        if hours > 0:
+            parts.append(f"{hours}h")
+        if minutes > 0:
+            parts.append(f"{minutes}m")
         parts.append(f"{secs}s")
-        
+
     return " ".join(parts)
 
 
 def process_startup_flags():
     """Checks reboot/restart flags and notifies users"""
-    
-    load_user_settings() 
-    
+    import requests
+
+    load_user_settings()
+
     if os.path.exists(RESTART_FLAG_FILE):
         try:
             with open(RESTART_FLAG_FILE, "r") as f:
                 content = f.read().strip()
-            
+
             if ":" in content:
                 chat_id_str, message_id_str = content.split(":", 1)
                 chat_id = int(chat_id_str)
                 message_id = int(message_id_str)
                 text = f"✅ {get_text('utils_bot_restarted', chat_id)}"
-                
+
                 url = f"https://api.telegram.org/bot{ALERT_BOT_TOKEN}/editMessageText"
                 payload = {
                     "chat_id": chat_id,
@@ -325,11 +341,11 @@ def process_startup_flags():
         try:
             with open(REBOOT_FLAG_FILE, "r") as f:
                 uid_str = f.read().strip()
-            
+
             if uid_str.isdigit():
                 chat_id = int(uid_str)
                 text = f"✅ {get_text('utils_server_rebooted', chat_id)}"
-                
+
                 url = f"https://api.telegram.org/bot{ALERT_BOT_TOKEN}/sendMessage"
                 payload = {
                     "chat_id": chat_id,
@@ -347,12 +363,36 @@ def process_startup_flags():
                 logging.debug(f"Failed to remove reboot flag file: {exc}")
 
 
+def _format_watchdog_alert(message_key, alert_type, alert_prefix, kwargs):
+    if not message_key:
+        logging.error(
+            f"send_or_edit_telegram_alert called with empty message_key for alert_type '{alert_type}'"
+        )
+        message_body = get_text("error_internal", ALERT_ADMIN_ID)
+    else:
+        message_body = get_text(message_key, ALERT_ADMIN_ID, **kwargs)
+
+    text_to_send = f"{alert_prefix}{message_body}"
+
+    extra_info = []
+    if kwargs.get("downtime") and kwargs.get("downtime") != "N/A":
+        extra_info.append(get_text("wd_downtime", ALERT_ADMIN_ID, value=kwargs['downtime']))
+    if kwargs.get("uptime") and kwargs.get("uptime") != "N/A":
+        extra_info.append(get_text("wd_uptime", ALERT_ADMIN_ID, value=kwargs['uptime']))
+
+    if extra_info:
+        text_to_send += "\n\n" + "\n".join(extra_info)
+    return text_to_send
+
+
 def send_or_edit_telegram_alert(
     message_key: str, alert_type: str, message_id_to_edit=None, **kwargs
 ):
+    import requests
+
     global status_alert_message_id
     load_user_settings()
-    
+
     current_time = time.time()
     apply_cooldown = alert_type in [
         "bot_restart_fail",
@@ -366,30 +406,13 @@ def send_or_edit_telegram_alert(
     ):
         logging.warning(f"Cooldown active for '{alert_type}', skipping notification.")
         return message_id_to_edit
-    
+
     if alert_type in ["bot_service_up_ok", "watchdog_start"]:
         alert_prefix = ""
     else:
         alert_prefix = get_text("watchdog_alert_prefix", ALERT_ADMIN_ID) + "\n\n"
 
-    if not message_key:
-        logging.error(
-            f"send_or_edit_telegram_alert called with empty message_key for alert_type '{alert_type}'"
-        )
-        message_body = get_text("error_internal", ALERT_ADMIN_ID)
-    else:
-        message_body = get_text(message_key, ALERT_ADMIN_ID, **kwargs)
-    
-    text_to_send = f"{alert_prefix}{message_body}"
-
-    extra_info = []
-    if kwargs.get("downtime") and kwargs.get("downtime") != "N/A":
-        extra_info.append(get_text("wd_downtime", ALERT_ADMIN_ID, value=kwargs['downtime']))
-    if kwargs.get("uptime") and kwargs.get("uptime") != "N/A":
-        extra_info.append(get_text("wd_uptime", ALERT_ADMIN_ID, value=kwargs['uptime']))
-    
-    if extra_info:
-        text_to_send += "\n\n" + "\n".join(extra_info)
+    text_to_send = _format_watchdog_alert(message_key, alert_type, alert_prefix, kwargs)
 
     message_sent_or_edited = False
     new_message_id = message_id_to_edit
@@ -402,7 +425,7 @@ def send_or_edit_telegram_alert(
             "message_id": message_id_to_edit,
             "text": text_to_send,
             "parse_mode": "HTML",
-            "reply_markup": empty_kb 
+            "reply_markup": empty_kb
         }
         try:
             response = requests.post(url, data=payload, timeout=10)
@@ -422,7 +445,7 @@ def send_or_edit_telegram_alert(
             logging.error(f"Error while editing: {e}")
             status_alert_message_id = None
             new_message_id = None
-            
+
     if not message_sent_or_edited:
         url = f"https://api.telegram.org/bot{ALERT_BOT_TOKEN}/sendMessage"
         payload = {
@@ -445,7 +468,7 @@ def send_or_edit_telegram_alert(
         except Exception as e:
             logging.error(f"Error while sending '{alert_type}': {e}")
             new_message_id = None
-            
+
     return new_message_id
 
 
@@ -476,6 +499,7 @@ def check_bot_log_for_errors():
     except Exception as e:
         return ("watchdog_log_exception", {"error": escape_html(str(e))})
 
+
 def parse_docker_timestamp(ts_str):
     try:
         ts = ts_str.replace("Z", "")
@@ -485,6 +509,7 @@ def parse_docker_timestamp(ts_str):
         return datetime.fromisoformat(ts)
     except Exception:
         return None
+
 
 def parse_systemd_timestamp(ts_str):
     try:
@@ -502,7 +527,7 @@ def check_bot_service_systemd():
     status_output_full = "N/A"
     current_start_dt = None
     is_utc = False
-    
+
     try:
         _rc, stdout_text, _stderr = _exec_watchdog_cmd(
             asyncio.create_subprocess_exec(
@@ -517,11 +542,11 @@ def check_bot_service_systemd():
             if "=" in line:
                 k, v = line.split("=", 1)
                 props[k] = v.strip()
-        
+
         active_state = props.get("ActiveState", "unknown")
         sub_state = props.get("SubState", "unknown")
         timestamp_str = props.get("ActiveEnterTimestamp", "")
-        
+
         if active_state == "active" and sub_state == "running":
             actual_state = "active"
             current_start_dt = parse_systemd_timestamp(timestamp_str)
@@ -537,7 +562,7 @@ def check_bot_service_systemd():
                 )
             )
             status_output_full = status_stdout.strip()
-            
+
     except Exception as e:
         logging.error(f"Systemd check error: {e}")
         time.sleep(CHECK_INTERVAL_SECONDS)
@@ -554,7 +579,9 @@ def check_bot_service_systemd():
                 check=True,
             )
         except Exception as e:
-            send_or_edit_telegram_alert("watchdog_restart_fail", "bot_restart_fail", None, service_name=BOT_SERVICE_NAME, error=str(e))
+            send_or_edit_telegram_alert(
+                "watchdog_restart_fail", "bot_restart_fail", None, service_name=BOT_SERVICE_NAME, error=str(e)
+            )
 
     process_service_state(actual_state, status_output_full, restart_service_systemd, current_start_dt, is_utc)
 
@@ -565,9 +592,9 @@ def check_bot_service_docker():
     actual_state = "unknown"
     container_status = "not_found"
     current_start_dt = None
-    is_utc = True 
+    is_utc = True
     container = None
-    
+
     try:
         container = docker_client.containers.get(BOT_SERVICE_NAME)
         container_status = container.status
@@ -593,26 +620,19 @@ def check_bot_service_docker():
             try:
                 container.restart(timeout=10)
             except Exception as e:
-                send_or_edit_telegram_alert("watchdog_restart_fail", "bot_restart_fail", None, service_name=BOT_SERVICE_NAME, error=str(e))
+                send_or_edit_telegram_alert(
+                    "watchdog_restart_fail", "bot_restart_fail", None, service_name=BOT_SERVICE_NAME, error=str(e)
+                )
 
-    process_service_state(actual_state, f"Docker status: {container_status}", restart_service_docker, current_start_dt, is_utc)
+    process_service_state(
+        actual_state, f"Docker status: {container_status}", restart_service_docker, current_start_dt, is_utc
+    )
 
 
-def process_service_state(
-    actual_state: str, 
-    status_output_full: str, 
-    restart_function: Callable[[], None],
-    current_start_dt: datetime | None = None,
-    is_utc: bool = False
-):
-    global bot_service_was_down_or_activating, status_alert_message_id, current_reported_state, down_time_start, last_service_start_dt
-    state_to_report = None
-    alert_type = None
-    message_key = None
-    message_kwargs = {"bot_name": BOT_NAME}
-    
+def _detect_service_restart(actual_state, current_start_dt, is_utc):
+    global last_service_start_dt, bot_service_was_down_or_activating, down_time_start
     is_restart_detected = False
-    
+
     if actual_state == "active" and current_start_dt:
         if last_service_start_dt is None:
             last_service_start_dt = current_start_dt
@@ -623,7 +643,7 @@ def process_service_state(
                     is_restart_detected = True
             except Exception as e:
                 logging.warning(f"Error comparing time: {e}")
-                
+
         elif current_start_dt != last_service_start_dt:
             logging.info("Startup time change detected.")
             last_service_start_dt = current_start_dt
@@ -632,76 +652,47 @@ def process_service_state(
     if is_restart_detected:
         bot_service_was_down_or_activating = True
         if down_time_start is None:
-             down_time_start = time.time()
+            down_time_start = time.time()
 
-    restart_flag_exists = os.path.exists(RESTART_FLAG_FILE)
 
-    if restart_flag_exists and actual_state != "active":
-        state_to_report = "restarting"
-        alert_type = "bot_service_restarting"
-        message_key = "watchdog_status_restarting_bot"
-        bot_service_was_down_or_activating = True
-        if down_time_start is None: down_time_start = time.time()
-            
-    elif restart_flag_exists and actual_state == "active":
-        pass
-    
-    elif actual_state == "active":
-        if bot_service_was_down_or_activating:
-            time.sleep(2)
-            log_status_key, log_kwargs = check_bot_log_for_errors()
-            
-            if log_status_key == "OK":
-                state_to_report = "active_ok"
-                alert_type = "bot_service_up_ok"
-                message_key = "watchdog_status_active_ok"
-                
-                downtime_str = "N/A"
-                if down_time_start:
-                    d_seconds = int(time.time() - down_time_start)
-                    downtime_str = format_time_watchdog(d_seconds, ALERT_ADMIN_ID)
-                    down_time_start = None
-                
-                message_kwargs["downtime"] = downtime_str
-                message_kwargs["uptime"] = format_time_watchdog(get_system_uptime_seconds(), ALERT_ADMIN_ID)
-                process_startup_flags()
-                
-            elif log_status_key:
-                state_to_report = "active_error"
-                alert_type = "bot_service_up_error"
-                message_key = "watchdog_status_active_error"
-                message_kwargs["details"] = get_text(log_status_key, ALERT_ADMIN_ID, **log_kwargs)
-                process_startup_flags()
-            else:
-                state_to_report = "active_ok"
-                alert_type = "bot_service_up_no_log_file"
-                message_key = "watchdog_status_active_log_fail"
-                process_startup_flags()
+def _service_recovery(message_kwargs):
+    global down_time_start, bot_service_was_down_or_activating
+    time.sleep(2)
+    log_status_key, log_kwargs = check_bot_log_for_errors()
 
-            bot_service_was_down_or_activating = False
+    if log_status_key == "OK":
+        state_to_report = "active_ok"
+        alert_type = "bot_service_up_ok"
+        message_key = "watchdog_status_active_ok"
 
-    elif actual_state == "activating" and (not restart_flag_exists):
-        state_to_report = "activating"
-        alert_type = "bot_service_activating"
-        message_key = "watchdog_status_activating"
-        bot_service_was_down_or_activating = True
-        if down_time_start is None: down_time_start = time.time()
-            
-    elif actual_state in ["inactive", "failed", "unknown"] and (not restart_flag_exists):
-        state_to_report = "down"
-        alert_type = "bot_service_down"
-        message_key = "watchdog_status_down"
-        if down_time_start is None: down_time_start = time.time()
-        
-        if actual_state == "failed":
-            message_kwargs["reason"] = f" ({get_text('watchdog_status_down_failed', ALERT_ADMIN_ID)})"
-        else:
-            message_kwargs["reason"] = ""
-            
-        if not bot_service_was_down_or_activating:
-            restart_function()
-        bot_service_was_down_or_activating = True
+        downtime_str = "N/A"
+        if down_time_start:
+            d_seconds = int(time.time() - down_time_start)
+            downtime_str = format_time_watchdog(d_seconds, ALERT_ADMIN_ID)
+            down_time_start = None
 
+        message_kwargs["downtime"] = downtime_str
+        message_kwargs["uptime"] = format_time_watchdog(get_system_uptime_seconds(), ALERT_ADMIN_ID)
+        process_startup_flags()
+
+    elif log_status_key:
+        state_to_report = "active_error"
+        alert_type = "bot_service_up_error"
+        message_key = "watchdog_status_active_error"
+        message_kwargs["details"] = get_text(log_status_key, ALERT_ADMIN_ID, **log_kwargs)
+        process_startup_flags()
+    else:
+        state_to_report = "active_ok"
+        alert_type = "bot_service_up_no_log_file"
+        message_key = "watchdog_status_active_log_fail"
+        process_startup_flags()
+
+    bot_service_was_down_or_activating = False
+    return state_to_report, alert_type, message_key
+
+
+def _report_service_state(state_to_report, message_key, alert_type, message_kwargs):
+    global status_alert_message_id, current_reported_state
     try:
         if state_to_report and state_to_report != current_reported_state:
             msg_id = status_alert_message_id if state_to_report not in ["down", "restarting"] else None
@@ -711,6 +702,67 @@ def process_service_state(
                 current_reported_state = state_to_report
     except Exception as e:
         logging.error(f"Alert error: {e}")
+
+
+def process_service_state(
+    actual_state: str,
+    status_output_full: str,
+    restart_function: Callable[[], None],
+    current_start_dt: datetime | None = None,
+    is_utc: bool = False
+):
+    global \
+        bot_service_was_down_or_activating, \
+        down_time_start
+    state_to_report = None
+    alert_type = None
+    message_key = None
+    message_kwargs = {"bot_name": BOT_NAME}
+
+    _detect_service_restart(actual_state, current_start_dt, is_utc)
+
+    restart_flag_exists = os.path.exists(RESTART_FLAG_FILE)
+
+    if restart_flag_exists and actual_state != "active":
+        state_to_report = "restarting"
+        alert_type = "bot_service_restarting"
+        message_key = "watchdog_status_restarting_bot"
+        bot_service_was_down_or_activating = True
+        if down_time_start is None:
+            down_time_start = time.time()
+
+    elif restart_flag_exists and actual_state == "active":
+        pass
+
+    elif actual_state == "active":
+        if bot_service_was_down_or_activating:
+            state_to_report, alert_type, message_key = _service_recovery(message_kwargs)
+
+    elif actual_state == "activating" and (not restart_flag_exists):
+        state_to_report = "activating"
+        alert_type = "bot_service_activating"
+        message_key = "watchdog_status_activating"
+        bot_service_was_down_or_activating = True
+        if down_time_start is None:
+            down_time_start = time.time()
+
+    elif actual_state in ["inactive", "failed", "unknown"] and (not restart_flag_exists):
+        state_to_report = "down"
+        alert_type = "bot_service_down"
+        message_key = "watchdog_status_down"
+        if down_time_start is None:
+            down_time_start = time.time()
+
+        if actual_state == "failed":
+            message_kwargs["reason"] = f" ({get_text('watchdog_status_down_failed', ALERT_ADMIN_ID)})"
+        else:
+            message_kwargs["reason"] = ""
+
+        if not bot_service_was_down_or_activating:
+            restart_function()
+        bot_service_was_down_or_activating = True
+
+    _report_service_state(state_to_report, message_key, alert_type, message_kwargs)
 
 
 def run_docker_events_listener():
@@ -769,10 +821,10 @@ if __name__ == "__main__":
     if not ALERT_BOT_TOKEN or not ALERT_ADMIN_ID:
         sys.exit(1)
     load_user_settings()
-    
+
     logging.info(f"Watchdog started. Mode: {DEPLOY_MODE}. Service: {BOT_SERVICE_NAME}")
     send_or_edit_telegram_alert("watchdog_status_restarting_wd", "watchdog_start", None, bot_name=BOT_NAME)
-    
+
     while True:
         if DEPLOY_MODE == "docker":
             if DOCKER_AVAILABLE and docker_client:

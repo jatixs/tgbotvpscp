@@ -205,4 +205,3 @@ def _install_shutdown_signal_handlers(loop: asyncio.AbstractEventLoop, main_task
             loop.add_signal_handler(sig, _on_signal, sig)
         except NotImplementedError:
             pass  # Not supported on Windows event loops; rely on KeyboardInterrupt instead.
-

@@ -84,7 +84,10 @@ STRINGS = {
         "error_unexpected_json_parsing": "❌ Неожиданная ошибка при обработке результатов: {error}",
         "throttle_message": "⏳ Пожалуйста, подождите {seconds} сек. перед следующим действием.",
         "login_cookie_title": "Приватность и данные",
-        "login_cookie_text": "🍪 Мы используем кэш и куки <b>только для сохранения настроек</b> интерфейса. Никакие данные не отслеживаются и не передаются третьим лицам.",
+        "login_cookie_text": (
+            "🍪 Мы используем кэш и куки <b>только для сохранения настроек</b> интерфейса. Никакие данные не "
+            "отслеживаются и не передаются третьим лицам."
+        ),
         "login_cookie_btn": "Понятно",
         "login_telegram_id_label": "Telegram ID",
         "login_via_telegram_btn": "Войти через Telegram",
@@ -106,7 +109,9 @@ STRINGS = {
         "login_support_btn_pay": "Перейти к поддержке (YooMoney)",
         "main_menu_welcome": "👋 Приветствуем! Выберите категорию в меню.",
         "main_menu_return": "📂 Главное меню:",
-        "main_menu_settings_text": "⚙️ <b>Настройка меню</b>\n\nНажмите на кнопки, чтобы включить или выключить отображение команд в боте.",
+        "main_menu_settings_text": (
+            "⚙️ <b>Настройка меню</b>\n\nНажмите на кнопки, чтобы включить или выключить отображение команд в боте."
+        ),
         "cat_monitoring": "📊 Мониторинг",
         "cat_management": "⚙️ Управление",
         "cat_security": "🛡️ Безопасность",
@@ -115,8 +120,13 @@ STRINGS = {
         "cat_choose_action": "📂 Категория: <b>{category}</b>\nВыберите действие:",
         "btn_configure_menu": "🎛 Настроить кнопки",
         "btn_configure_plugins": "🧩 Плагины",
-        "plugins_settings_text": "🧩 <b>Управление плагинами</b>\n\nНажмите на плагин или категорию, чтобы включить или выключить расширения из папки <code>custom/</code>.",
-        "plugins_empty_text": "🧩 <b>Управление плагинами</b>\n\nВ папке <code>custom/</code> пока нет установленных плагинов.",
+        "plugins_settings_text": (
+            "🧩 <b>Управление плагинами</b>\n\nНажмите на плагин или категорию, чтобы включить или выключить расширения "
+            "из папки <code>custom/</code>."
+        ),
+        "plugins_empty_text": (
+            "🧩 <b>Управление плагинами</b>\n\nВ папке <code>custom/</code> пока нет установленных плагинов."
+        ),
         "plugins_cat_bot_modules": "🤖 Модули бота",
         "plugins_cat_web_routes": "🌐 Веб-плагины",
         "plugins_cat_web_templates": "🎨 Шаблоны WebUI",
@@ -126,7 +136,10 @@ STRINGS = {
         "language_selected": "✅ Язык успешно изменен на русский.",
         "btn_language": "🇷🇺 Язык",
         "main_menu_placeholder": "Выберите опцию в меню...",
-        "access_denied_message": "⛔ Вы не являетесь пользователем бота. Ваш ID: <code>{user_id}</code>.\nК командам нет доступа, обратитесь к администратору.",
+        "access_denied_message": (
+            "⛔ Вы не являетесь пользователем бота. Ваш ID: <code>{user_id}</code>.\nК командам нет доступа, "
+            "обратитесь к администратору."
+        ),
         "access_denied_button": "📤 Отправить свой ID администратору",
         "access_denied_generic": "⛔ Доступ запрещен.",
         "access_denied_not_root": "⛔ Эта функция доступна только в режиме 'root'.",
@@ -158,7 +171,9 @@ STRINGS = {
         "btn_delete_user": "➖ Удалить пользователя",
         "btn_change_group": "🔄 Изменить группу",
         "unrecognized_command": "🤖 <b>Неизвестная команда или текст.</b>",
-        "unrecognized_command_fact": "🤖 <b>Неизвестная команда!</b> Но раз уж вы здесь, вот интересный факт:\n\n<i>{fact}</i>",
+        "unrecognized_command_fact": (
+            "🤖 <b>Неизвестная команда!</b> Но раз уж вы здесь, вот интересный факт:\n\n<i>{fact}</i>"
+        ),
         "btn_selftest_refresh": "🔄 Обновить состояние",
         "selftest_refreshed_alert": "Состояние обновлено!",
         "btn_my_id": "🆔 Мой ID",
@@ -168,7 +183,10 @@ STRINGS = {
         "btn_group_users": "👤 Пользователи",
         "users_menu_header": "👤 <b>Управление пользователями</b>:\n\n{user_list}\n\nВыберите действие:",
         "users_list_empty": "Других пользователей нет.",
-        "my_id_text": "Ваш ID: <code>{user_id}</code>\n\n<i>(Эта кнопка удалена из главного меню, но вы можете найти ее в меню '👤 Пользователи')</i>",
+        "my_id_text": (
+            "Ваш ID: <code>{user_id}</code>\n\n<i>(Эта кнопка удалена из главного меню, но вы можете найти ее в меню "
+            "'👤 Пользователи')</i>"
+        ),
         "my_id_inline_text": "Ваш ID: <code>{user_id}</code>",
         "users_already_here": "Вы уже здесь.",
         "users_add_title": "➕ <b>Добавление пользователя</b>\n\nВведите Telegram ID пользователя:",
@@ -176,23 +194,34 @@ STRINGS = {
         "users_add_group_prompt": "Отлично. Теперь выберите группу для нового пользователя:",
         "users_add_invalid_id": "⛔ Неверный ID. Пожалуйста, введите числовой Telegram ID.",
         "users_add_fsm_error": "⚠️ Ошибка: Не найден ID пользователя в состоянии FSM.",
-        "users_add_success": "✅ Пользователь <b>{user_name}</b> (<code>{user_id}</code>) успешно добавлен в группу <b>{group}</b>.",
+        "users_add_success": (
+            "✅ Пользователь <b>{user_name}</b> (<code>{user_id}</code>) успешно добавлен в группу <b>{group}</b>."
+        ),
         "users_delete_title": "➖ <b>Удаление пользователя</b>\n\nВыберите пользователя для удаления:",
         "users_delete_cant_admin": "⛔ Нельзя удалить главного админа.",
         "users_delete_not_found": "⚠️ Пользователь не найден.",
         "users_delete_success_text": "✅ Пользователь <b>{user_name}</b> удален.\n\nВыберите пользователя для удаления:",
         "users_delete_success_alert": "Пользователь {user_name} удален.",
-        "users_delete_self_prompt": "⚠️ <b>Вы уверены, что хотите удалить себя из списка пользователей бота?</b>\nВы потеряете доступ ко всем командам.",
+        "users_delete_self_prompt": (
+            "⚠️ <b>Вы уверены, что хотите удалить себя из списка пользователей бота?</b>\nВы потеряете доступ ко всем "
+            "командам."
+        ),
         "users_delete_self_id_mismatch": "⛔ Ошибка: ID не совпадают.",
         "users_delete_self_success": "✅ Вы успешно удалены из пользователей бота.",
         "users_change_group_title": "🔄 <b>Изменение группы</b>\n\nВыберите пользователя:",
         "users_change_group_invalid": "⚠️ Неверный пользователь или главный админ.",
-        "users_change_group_prompt": "Выбран пользователь: <b>{user_name}</b>\nТекущая группа: <b>{group}</b>\n\nВыберите новую группу:",
-        "users_change_group_success_text": "✅ Группа для <b>{user_name}</b> изменена на <b>{group}</b>.\n\nВыберите пользователя:",
+        "users_change_group_prompt": (
+            "Выбран пользователь: <b>{user_name}</b>\nТекущая группа: <b>{group}</b>\n\nВыберите новую группу:"
+        ),
+        "users_change_group_success_text": (
+            "✅ Группа для <b>{user_name}</b> изменена на <b>{group}</b>.\n\nВыберите пользователя:"
+        ),
         "users_change_group_success_alert": "Группа для {user_name} изменена.",
         "btn_reboot_confirm": "Да, перезагрузить",
         "btn_reboot_cancel": "Нет, отмена",
-        "reboot_confirm_prompt": "⚠️ Вы уверены, что хотите <b>перезагрузить сервер</b>? Все активные соединения будут разорваны.",
+        "reboot_confirm_prompt": (
+            "⚠️ Вы уверены, что хотите <b>перезагрузить сервер</b>? Все активные соединения будут разорваны."
+        ),
         "reboot_confirmed": "✅ Подтверждено. <b>Запускаю перезагрузку сервера</b>...",
         "reboot_error": "⚠️ Ошибка при отправке команды перезагрузки: {error}",
         "restart_start": "♻️ Бот уходит на перезапуск…",
@@ -212,23 +241,56 @@ STRINGS = {
         "alert_node_down": "🚨 <b>ОПОВЕЩЕНИЕ: Нода '{name}' НЕДОСТУПНА!</b>\n⏱ Последний отклик: {last_seen}",
         "alert_node_up": "✅ <b>Нода '{name}' восстановилась.</b>\n🟢 Снова в сети.",
         "alert_node_restarting": "🔵 <b>Нода '{name}' перезагружается...</b>",
-        "alert_node_cpu_high": "⚠️ <b>Нода '{name}': Высокий CPU!</b>\nНагрузка: <b>{usage}%</b> (Порог: {threshold}%)\n\n🔥 <b>Процессы (% от всей мощности CPU):</b>\n{processes}",
+        "alert_node_cpu_high": (
+            "⚠️ <b>Нода '{name}': Высокий CPU!</b>\nНагрузка: <b>{usage}%</b> (Порог: {threshold}%)\n\n🔥 <b>Процессы "
+            "(% от всей мощности CPU):</b>\n{processes}"
+        ),
         "alert_node_cpu_normal": "✅ <b>Нода '{name}': CPU в норме.</b>\nНагрузка: <b>{usage}%</b>",
-        "alert_node_ram_high": "⚠️ <b>Нода '{name}': Высокая RAM!</b>\nЗанято: <b>{usage}%</b> (Порог: {threshold}%)\n\n💾 <b>Потребление:</b>\n{processes}",
+        "alert_node_ram_high": (
+            "⚠️ <b>Нода '{name}': Высокая RAM!</b>\nЗанято: <b>{usage}%</b> (Порог: {threshold}%)\n\n💾 "
+            "<b>Потребление:</b>\n{processes}"
+        ),
         "alert_node_ram_normal": "✅ <b>Нода '{name}': RAM в норме.</b>\nЗанято: <b>{usage}%</b>",
-        "alert_node_disk_high": "⚠️ <b>Нода '{name}': Мало места на диске!</b>\nЗанято: <b>{usage}%</b> (Порог: {threshold}%)",
+        "alert_node_disk_high": (
+            "⚠️ <b>Нода '{name}': Мало места на диске!</b>\nЗанято: <b>{usage}%</b> (Порог: {threshold}%)"
+        ),
         "alert_node_disk_normal": "✅ <b>Нода '{name}': Место на диске в норме.</b>\nЗанято: <b>{usage}%</b>",
-        "alert_ssh_login_detected": "🔔 <b>Обнаружен вход SSH</b>\n\n👤 Пользователь: <b>{user}</b>\n🛡 Способ: <b>{method}</b>\n🌍 IP: <b>{flag} {ip}</b>\n⏰ Время: <b>{time}</b>{tz}",
-        "alert_f2b_ban_detected": "🛡️ <b>Fail2Ban забанил IP</b>\n\n🌍 IP: <b>{flag} {ip}</b>\n⏰ Время: <b>{time}</b>{tz}",
-        "alert_cpu_high": "⚠️ <b>Превышен порог CPU!</b>\nТекущее использование: <b>{usage:.1f}%</b> (Порог: {threshold}%)\n\n🔥 <b>Процессы (% от всей мощности CPU):</b>\n{processes}",
-        "alert_cpu_high_repeat": "‼️ <b>CPU все еще ВЫСОКИЙ!</b>\nТекущее использование: <b>{usage:.1f}%</b> (Порог: {threshold}%)\n\n🔥 <b>Процессы (% от всей мощности CPU):</b>\n{processes}",
+        "alert_ssh_login_detected": (
+            "🔔 <b>Обнаружен вход SSH</b>\n\n👤 Пользователь: <b>{user}</b>\n🛡 Способ: <b>{method}</b>\n🌍 IP: <b>{flag} "
+            "{ip}</b>\n⏰ Время: <b>{time}</b>{tz}"
+        ),
+        "alert_f2b_ban_detected": (
+            "🛡️ <b>Fail2Ban забанил IP</b>\n\n🌍 IP: <b>{flag} {ip}</b>\n⏰ Время: <b>{time}</b>{tz}"
+        ),
+        "alert_cpu_high": (
+            "⚠️ <b>Превышен порог CPU!</b>\nТекущее использование: <b>{usage:.1f}%</b> (Порог: {threshold}%)\n\n🔥 "
+            "<b>Процессы (% от всей мощности CPU):</b>\n{processes}"
+        ),
+        "alert_cpu_high_repeat": (
+            "‼️ <b>CPU все еще ВЫСОКИЙ!</b>\nТекущее использование: <b>{usage:.1f}%</b> (Порог: {threshold}%)\n\n🔥 "
+            "<b>Процессы (% от всей мощности CPU):</b>\n{processes}"
+        ),
         "alert_cpu_normal": "✅ <b>Нагрузка CPU нормализовалась.</b>\nТекущее использование: <b>{usage:.1f}%</b>",
-        "alert_ram_high": "⚠️ <b>Превышен порог RAM!</b>\nТекущее использование: <b>{usage:.1f}%</b> (Порог: {threshold}%)\n\n💾 <b>Потребление:</b>\n{processes}",
-        "alert_ram_high_repeat": "‼️ <b>RAM все еще ВЫСОКАЯ!</b>\nТекущее использование: <b>{usage:.1f}%</b> (Порог: {threshold}%)\n\n💾 <b>Потребление:</b>\n{processes}",
+        "alert_ram_high": (
+            "⚠️ <b>Превышен порог RAM!</b>\nТекущее использование: <b>{usage:.1f}%</b> (Порог: {threshold}%)\n\n💾 "
+            "<b>Потребление:</b>\n{processes}"
+        ),
+        "alert_ram_high_repeat": (
+            "‼️ <b>RAM все еще ВЫСОКАЯ!</b>\nТекущее использование: <b>{usage:.1f}%</b> (Порог: {threshold}%)\n\n💾 "
+            "<b>Потребление:</b>\n{processes}"
+        ),
         "alert_ram_normal": "✅ <b>Использование RAM нормализовалось.</b>\nТекущее использование: <b>{usage:.1f}%</b>",
-        "alert_disk_high": "⚠️ <b>Превышен порог диска!</b>\nТекущее использование: <b>{usage:.1f}%</b> (Порог: {threshold}%) {processes}",
-        "alert_disk_high_repeat": "‼️ <b>Диск всё ещё переполнен!</b>\nТекущее использование: <b>{usage:.1f}%</b> (Порог: {threshold}%) {processes}",
-        "alert_disk_normal": "✅ <b>Использование диска нормализовалось.</b>\nТекущее использование: <b>{usage:.1f}%</b>",
+        "alert_disk_high": (
+            "⚠️ <b>Превышен порог диска!</b>\nТекущее использование: <b>{usage:.1f}%</b> (Порог: {threshold}%) "
+            "{processes}"
+        ),
+        "alert_disk_high_repeat": (
+            "‼️ <b>Диск всё ещё переполнен!</b>\nТекущее использование: <b>{usage:.1f}%</b> (Порог: {threshold}%) "
+            "{processes}"
+        ),
+        "alert_disk_normal": (
+            "✅ <b>Использование диска нормализовалось.</b>\nТекущее использование: <b>{usage:.1f}%</b>"
+        ),
         "alert_no_users_for_type": "Нет пользователей с включенными уведомлениями типа '{alert_type}'.",
         "alert_sending_to_users": "Отправка алерта типа '{alert_type}' {count} пользователям...",
         "alert_sent_to_users": "Алерт типа '{alert_type}' отправлен {count} пользователям.",
@@ -241,11 +303,20 @@ STRINGS = {
         "btn_update_agent_only": "Обновить только агент",
         "web_update_confirm": "Обновить агент? Служба агента будет перезапущена.",
         "web_node_client_update_cancel": "Нажмите «Отмена», чтобы обновить только агент.",
-        "node_client_update_confirm": "Обновить клиент перечисленных нод до той же ревизии, что и агент? Служба клиента на каждой из этих нод будет перезапущена.\n\n{nodes}",
+        "node_client_update_confirm": (
+            "Обновить клиент перечисленных нод до той же ревизии, что и агент? Служба клиента на каждой из этих нод "
+            "будет перезапущена.\n\n{nodes}"
+        ),
         "node_client_update_plan_expired": "Подтверждение устарело. Проверьте обновления снова.",
-        "node_client_update_skipped": "Нод вне списка обновления: {count}. Они недоступны, уже обновляются или требуют ручного обновления клиента.",
+        "node_client_update_skipped": (
+            "Нод вне списка обновления: {count}. Они недоступны, уже обновляются или требуют ручного обновления "
+            "клиента."
+        ),
         "node_client_update_list_above": "Нод к обновлению: {count}. Список отправлен отдельными сообщениями.",
-        "node_client_update_queued": "Поставлено в очередь {count} из {total} подтверждённых нод. Клиенты получат задачу после запуска обновлённого агента.",
+        "node_client_update_queued": (
+            "Поставлено в очередь {count} из {total} подтверждённых нод. Клиенты получат задачу после запуска "
+            "обновлённого агента."
+        ),
         "node_client_update_pending": "Ожидает обновления",
         "node_client_update_current": "Уже на нужной ревизии",
         "node_client_update_updated": "Клиент ноды обновлён",
@@ -256,30 +327,48 @@ STRINGS = {
         "node_client_update_cli_prompt": "Подтвердить обновление этих нод? [y/N] ",
         "bot_update_checking": "🔍 Проверяю наличие обновлений на GitHub...",
         "bot_update_up_to_date": "✅ <b>У вас установлена последняя версия.</b>\nВерсия: {hash}",
-        "bot_update_available": "🎉 <b>Доступно обновление!</b>\n\nТекущая: <code>{local}</code>\nНовая: <code>{remote}</code>\n\n📝 <b>Что нового (коммиты):</b>\n<pre>{log}</pre>",
-        "bot_update_docker_warning": "\n⚠️ <b>Внимание (Docker):</b> Обновление кода внутри контейнера может быть сброшено при пересоздании контейнера. Для полноценного обновления используйте <code>./deploy.sh</code> на хосте.",
-        "bot_update_start": "⏳ <b>Начинаю обновление бота...</b>\n1. Git Pull\n2. Обновление зависимостей\n3. Перезапуск",
+        "bot_update_available": (
+            "🎉 <b>Доступно обновление!</b>\n\nТекущая: <code>{local}</code>\nНовая: <code>{remote}</code>\n\n📝 <b>Что "
+            "нового (коммиты):</b>\n<pre>{log}</pre>"
+        ),
+        "bot_update_docker_warning": (
+            "\n⚠️ <b>Внимание (Docker):</b> Обновление кода внутри контейнера может быть сброшено при пересоздании "
+            "контейнера. Для полноценного обновления используйте <code>./deploy.sh</code> на хосте."
+        ),
+        "bot_update_start": (
+            "⏳ <b>Начинаю обновление бота...</b>\n1. Git Pull\n2. Обновление зависимостей\n3. Перезапуск"
+        ),
         "bot_update_success": "✅ <b>Бот успешно обновлен!</b>\n♻️ Перезапускаю службу...",
         "bot_update_fail": "❌ <b>Ошибка обновления:</b>\n<pre>{error}</pre>",
         "utils_vless_error": "⚠️ Ошибка при генерации VLESS-ссылки: {error}",
-        "utils_docker_ps_error": "Не удалось выполнить 'docker ps'. Убедитесь, что Docker установлен и запущен, и у бота есть права.\n<pre>{error}</pre>",
-        "utils_bot_restarted": "✅ Бот успешно перезапущен.",
-        "utils_server_rebooted": "✅ <b>Сервер успешно перезагружен! Бот снова в сети.</b>",
+        "utils_docker_ps_error": (
+            "Не удалось выполнить 'docker ps'. Убедитесь, что Docker установлен и запущен, и у бота есть "
+            "права.\n<pre>{error}</pre>"
+        ),
         "watchdog_alert_prefix": "🛡️ <b>Система оповещений (Watchdog)</b>:",
         "watchdog_log_read_error": "Ошибка чтения лога: {error}",
         "watchdog_log_error_found_details": "Обнаружена ОШИБКА: {details}",
         "watchdog_log_error_found_generic": "Обнаружены ошибки (ERROR/CRITICAL) в логе",
         "watchdog_log_exception": "Исключение при чтении лога: {error}",
         "watchdog_status_active_ok": "🚀 <b>Бот запущен!</b>",
-        "watchdog_status_active_error": "Сервис <b>{bot_name}</b>: Активен с ошибками 🟠\n\n<b>Детали:</b> {details}\n\nРекомендуется проверить `bot.log`.",
+        "watchdog_status_active_error": (
+            "Сервис <b>{bot_name}</b>: Активен с ошибками 🟠\n\n<b>Детали:</b> {details}\n\nРекомендуется проверить "
+            "`bot.log`."
+        ),
         "watchdog_status_active_log_fail": "Сервис <b>{bot_name}</b>: Активен 🟢 (Проверка лога не удалась)",
         "watchdog_status_activating": "Сервис <b>{bot_name}</b>: Запускается 🟡",
         "watchdog_status_restarting_bot": "Сервис <b>{bot_name}</b>: Перезапуск службы 🔵",
-        "watchdog_status_restarting_wd": "🛡️ <b>Система оповещений (Watchdog)</b>\n\n🔄 <b>Выполняется перезапуск службы...</b>\n🤖 Отслеживание: <b>{bot_name}</b>",
+        "watchdog_status_restarting_wd": (
+            "🛡️ <b>Система оповещений (Watchdog)</b>\n\n🔄 <b>Выполняется перезапуск службы...</b>\n🤖 Отслеживание: "
+            "<b>{bot_name}</b>"
+        ),
         "watchdog_status_down": "Сервис <b>{bot_name}</b>: Недоступен 🔴{reason}",
         "watchdog_status_down_reason": "Причина",
         "watchdog_status_down_failed": "Статус: ошибка",
-        "watchdog_restart_fail": "⚠️ Alert-система НЕ СМОГЛА отправить команду перезапуска для <b>{service_name}</b>. Требуется ручная проверка.\nОшибка: {error}",
+        "watchdog_restart_fail": (
+            "⚠️ Alert-система НЕ СМОГЛА отправить команду перезапуска для <b>{service_name}</b>. Требуется ручная "
+            "проверка.\nОшибка: {error}"
+        ),
         "watchdog_systemctl_not_found": "⚠️ <code>systemctl</code> не найден. Не могу проверить статус сервиса.",
         "watchdog_check_error": "⚠️ Ошибка проверки статуса сервиса: {error}",
         "wd_downtime": "⏱️ Простой: {value}",
@@ -296,16 +385,36 @@ STRINGS = {
         "f2b_header": "🔒 <b>Последние 10 блокировок IP (Fail2Ban):</b>\n\n{log_output}",
         "f2b_no_bans": "🔒 Нет недавних блокировок IP в логах Fail2Ban.",
         "f2b_read_error_generic": "⚠️ Ошибка при чтении журнала Fail2Ban: {error}",
-        "f2b_ban_entry": "🔒 <b>{ban_type}</b>\n🌍 IP: <b>{flag} {ip}</b>\n⏰ Время: <b>{time}</b>{tz}\n🗓️ Дата: <b>{date}</b>",
+        "f2b_ban_entry": (
+            "🔒 <b>{ban_type}</b>\n🌍 IP: <b>{flag} {ip}</b>\n⏰ Время: <b>{time}</b>{tz}\n🗓️ Дата: <b>{date}</b>"
+        ),
         "logs_header": "📜 <b>Последние системные журналы:</b>\n<pre>{log_output}</pre>",
         "logs_read_error": "⚠️ Ошибка при чтении журнала: {error}",
-        "logs_docker_secure_not_available": "⛔ Чтение системных логов (journalctl) недоступно в режиме Docker (Secure) из соображений безопасности.",
-        "logs_journalctl_not_found": "⚠️ Команда <code>journalctl</code> не найдена. Модуль 'Последние события' не может работать.",
-        "logs_journalctl_not_found_in_host": "⚠️ Не удалось найти <code>journalctl</code> на хосте (/host/usr/bin/journalctl или /host/bin/journalctl).",
-        "optimize_start": "⏳ <b>Запускаю оптимизацию системы...</b>\n\nЭто очень долгий процесс (5-15 минут).\nПожалуйста, не перезапускайте бота и не вызывайте другие команды.",
-        "optimize_success": "✅ <b>Оптимизация завершена успешно!</b>\n\n<b>Последние 1000 символов вывода (включая sysctl):</b>\n<pre>{output}</pre>",
-        "optimize_fail": "❌ <b>Ошибка во время оптимизации!</b>\n\n<b>Код возврата:</b> {code}\n<b>Вывод STDOUT (последние 1000):</b>\n<pre>{stdout}</pre>\n<b>Вывод STDERR (последние 2000):</b>\n<pre>{stderr}</pre>",
-        "optimize_menu_title": "⚡️ <b>Оптимизация системы</b>\n\nВыберите модули для выполнения. Состояние чекбоксов сохраняется для вашего удобства:",
+        "logs_docker_secure_not_available": (
+            "⛔ Чтение системных логов (journalctl) недоступно в режиме Docker (Secure) из соображений безопасности."
+        ),
+        "logs_journalctl_not_found": (
+            "⚠️ Команда <code>journalctl</code> не найдена. Модуль 'Последние события' не может работать."
+        ),
+        "logs_journalctl_not_found_in_host": (
+            "⚠️ Не удалось найти <code>journalctl</code> на хосте (/host/usr/bin/journalctl или /host/bin/journalctl)."
+        ),
+        "optimize_start": (
+            "⏳ <b>Запускаю оптимизацию системы...</b>\n\nЭто очень долгий процесс (5-15 минут).\nПожалуйста, не "
+            "перезапускайте бота и не вызывайте другие команды."
+        ),
+        "optimize_success": (
+            "✅ <b>Оптимизация завершена успешно!</b>\n\n<b>Последние 1000 символов вывода (включая "
+            "sysctl):</b>\n<pre>{output}</pre>"
+        ),
+        "optimize_fail": (
+            "❌ <b>Ошибка во время оптимизации!</b>\n\n<b>Код возврата:</b> {code}\n<b>Вывод STDOUT (последние "
+            "1000):</b>\n<pre>{stdout}</pre>\n<b>Вывод STDERR (последние 2000):</b>\n<pre>{stderr}</pre>"
+        ),
+        "optimize_menu_title": (
+            "⚡️ <b>Оптимизация системы</b>\n\nВыберите модули для выполнения. Состояние чекбоксов сохраняется для "
+            "вашего удобства:"
+        ),
         "opt_cmd_0": "📦 Обновление системы (apt)",
         "opt_cmd_1": "🧹 Очистка кэша (journal, tmp)",
         "opt_cmd_2": "🗑️ Удаление Snapd",
@@ -329,7 +438,10 @@ STRINGS = {
         "selftest_ssh_source": "(из {source})",
         "selftest_ssh_source_journal": "(из journalctl)",
         "selftest_ssh_header": "\n\n📄 <b>Последний SSH-вход{source}:</b>\n",
-        "selftest_ssh_entry": "👤 Пользователь: <b>{user}</b>\n🛡 Способ: <b>{method}</b>\n🌍 IP: <b>{flag} {ip}</b>\n⏰ Время: <b>{time}</b>{tz}",
+        "selftest_ssh_entry": (
+            "👤 Пользователь: <b>{user}</b>\n🛡 Способ: <b>{method}</b>\n🌍 IP: <b>{flag} {ip}</b>\n⏰ Время: "
+            "<b>{time}</b>{tz}"
+        ),
         "selftest_ssh_parse_fail": "Не удалось разобрать строку лога.",
         "selftest_ssh_not_found": "Не найдено записей.",
         "selftest_ssh_read_error": "⏳ Ошибка чтения логов: {error}",
@@ -337,19 +449,38 @@ STRINGS = {
         "btn_memstats_check": "🤖 Проверить потребление бота",
         "callback_stale": "Данные обновились, пожалуйста выберите команду заново",
         "selftest_results_header": "🛠 <b>Состояние сервера:</b>\n\n",
-        "selftest_results_body": "📊 Процессор: <b>{cpu_val}</b>{cpu_bot_info}\n💾 ОЗУ: <b>{mem_val}</b>{mem_bot_info}\n💽 Диск: <b>{disk_val}</b>{disk_bot_info}\n⏱ Время работы: <b>{uptime}</b>\n{inet_status}\n⌛ Задержка ({ping_target}): <b>{ping} мс</b>\n🌐 Внешний IP: <code>{ipv4}</code> / <code>{ipv6}</code>\n📡 Трафик ⬇ <b>{rx}</b> / ⬆ <b>{tx}</b>{reverse_ptr}",
+        "selftest_results_body": (
+            "📊 Процессор: <b>{cpu_val}</b>{cpu_bot_info}\n💾 ОЗУ: <b>{mem_val}</b>{mem_bot_info}\n💽 Диск: "
+            "<b>{disk_val}</b>{disk_bot_info}\n⏱ Время работы: <b>{uptime}</b>\n{inet_status}\n⌛ Задержка "
+            "({ping_target}): <b>{ping} мс</b>\n🌐 Внешний IP: <code>{ipv4}</code> / <code>{ipv6}</code>\n📡 Трафик ⬇ "
+            "<b>{rx}</b> / ⬆ <b>{tx}</b>{reverse_ptr}"
+        ),
         "selftest_reverse_ptr": "🏷 PTR-запись: {ptr}",
         "selftest_bot_cpu_suffix": "из них - бот",
         "selftest_bot_mem_suffix": "- бот",
         "selftest_bot_disk_suffix": "из них - бот",
-        "node_selftest_results_body": "📊 Процессор: <b>{cpu_val}</b>\n💾 ОЗУ: <b>{mem_val}</b>\n💽 Диск: <b>{disk_val}</b>\n⏱ Время работы: <b>{uptime}</b>\n{inet_status}\n⌛ Задержка ({ping_target}): <b>{ping} мс</b>\n🌐 Внешний IP: <code>{ipv4}</code> / <code>{ipv6}</code>\n📡 Трафик ⬇ <b>{rx}</b> / ⬆ <b>{tx}</b>",
+        "node_selftest_results_body": (
+            "📊 Процессор: <b>{cpu_val}</b>\n💾 ОЗУ: <b>{mem_val}</b>\n💽 Диск: <b>{disk_val}</b>\n⏱ Время работы: "
+            "<b>{uptime}</b>\n{inet_status}\n⌛ Задержка ({ping_target}): <b>{ping} мс</b>\n🌐 Внешний IP: "
+            "<code>{ipv4}</code> / <code>{ipv6}</code>\n📡 Трафик ⬇ <b>{rx}</b> / ⬆ <b>{tx}</b>"
+        ),
         "speedtest_start": "🚀 <b>Запуск iperf3...</b>\n\nИщу ближайший сервер. Это может занять до 30-40 секунд.",
-        "speedtest_results": "🚀 <b>Результаты теста скорости (iperf3):</b>\n\n⬇️ <b>Скачивание:</b> {dl:.2f} Мбит/с\n⬆️ <b>Отдача:</b> {ul:.2f} Мбит/с\n⏱️ <b>Пинг:</b> {ping:.2f} мс\n\n🌍 <b>Локация:</b> {server}\n🏢 <b>Сервер:</b> {provider}",
+        "speedtest_results": (
+            "🚀 <b>Результаты теста скорости (iperf3):</b>\n\n⬇️ <b>Скачивание:</b> {dl:.2f} Мбит/с\n⬆️ <b>Отдача:</b> "
+            "{ul:.2f} Мбит/с\n⏱️ <b>Пинг:</b> {ping:.2f} мс\n\n🌍 <b>Локация:</b> {server}\n🏢 <b>Сервер:</b> {provider}"
+        ),
         "speedtest_fail": "❌ Ошибка при запуске speedtest:\n<pre>{error}</pre>",
         "speedtest_ookla_starting": "🚀 <b>Запуск Speedtest...</b>\n\nЭто может занять до минуты.",
-        "speedtest_ookla_results": "🚀 <b>Результаты теста скорости:</b>\n\n⬇️ <b>Скачивание:</b> {dl:.2f} Мбит/с\n⬆️ <b>Отдача:</b> {ul:.2f} Мбит/с\n⏱️ <b>Пинг:</b> {ping:.1f} мс\n\n🏢 <b>Сервер:</b> {server} ({location})\n🔗 <b>Подробнее:</b> {url}",
+        "speedtest_ookla_results": (
+            "🚀 <b>Результаты теста скорости:</b>\n\n⬇️ <b>Скачивание:</b> {dl:.2f} Мбит/с\n⬆️ <b>Отдача:</b> {ul:.2f} "
+            "Мбит/с\n⏱️ <b>Пинг:</b> {ping:.1f} мс\n\n🏢 <b>Сервер:</b> {server} ({location})\n🔗 <b>Подробнее:</b> {url}"
+        ),
         "speedtest_ookla_parse_error": "❌ Ошибка при обработке результатов speedtest: неверный формат ответа.",
-        "speedtest_not_installed": "❌ <b>Speedtest не установлен</b>\n\nДля проведения теста скорости требуется <b>{tool}</b>.\n\nЗапустите скрипт установки:\n<code>bash &lt;(curl -Ls https://raw.githubusercontent.com/jatixs/tgbotvpscp/main/deploy.sh)</code>\n\nВыберите 'Обновить бота' для автоматической установки.",
+        "speedtest_not_installed": (
+            "❌ <b>Speedtest не установлен</b>\n\nДля проведения теста скорости требуется <b>{tool}</b>.\n\nЗапустите "
+            "скрипт установки:\n<code>bash &lt;(curl -Ls https://raw.githubusercontent.com/jatixs/tgbotvpscp/main/depl"
+            "oy.sh)</code>\n\nВыберите 'Обновить бота' для автоматической установки."
+        ),
         "iperf_fetch_error": "⚠️ Не удалось загрузить список серверов iperf3.",
         "iperf_fetch_error_ru": "⚠️ Не удалось загрузить список российских серверов iperf3.",
         "iperf_parse_error_ru": "⚠️ Ошибка разбора списка российских серверов iperf3 (YAML).",
@@ -375,10 +506,18 @@ STRINGS = {
         "sshlog_header": "🔐 <b>Последние {count} событий SSH{source}:</b>\n\n{log_output}",
         "sshlog_not_found": "🔐 Не найдено событий SSH (вход/провал){source}.",
         "sshlog_read_error": "⚠️ Ошибка при чтении журнала SSH: {error}",
-        "sshlog_entry_success": "✅ <b>Успешный вход</b>\n👤 Пользователь: <b>{user}</b>\n🌍 IP: <b>{flag} {ip}</b>\n⏰ {time}{tz} ({date})",
-        "sshlog_entry_invalid_user": "❌ <b>Неверный пользователь</b>\n👤 Попытка: <b>{user}</b>\n🌍 IP: <b>{flag} {ip}</b>\n⏰ {time}{tz} ({date})",
-        "sshlog_entry_wrong_pass": "❌ <b>Неверный пароль</b>\n👤 Пользователь: <b>{user}</b>\n🌍 IP: <b>{flag} {ip}</b>\n⏰ {time}{tz} ({date})",
-        "sshlog_entry_fail_pam": "❌ <b>Провал (PAM)</b>\n👤 Пользователь: <b>{user}</b>\n🌍 IP: <b>{flag} {ip}</b>\n⏰ {time}{tz} ({date})",
+        "sshlog_entry_success": (
+            "✅ <b>Успешный вход</b>\n👤 Пользователь: <b>{user}</b>\n🌍 IP: <b>{flag} {ip}</b>\n⏰ {time}{tz} ({date})"
+        ),
+        "sshlog_entry_invalid_user": (
+            "❌ <b>Неверный пользователь</b>\n👤 Попытка: <b>{user}</b>\n🌍 IP: <b>{flag} {ip}</b>\n⏰ {time}{tz} ({date})"
+        ),
+        "sshlog_entry_wrong_pass": (
+            "❌ <b>Неверный пароль</b>\n👤 Пользователь: <b>{user}</b>\n🌍 IP: <b>{flag} {ip}</b>\n⏰ {time}{tz} ({date})"
+        ),
+        "sshlog_entry_fail_pam": (
+            "❌ <b>Провал (PAM)</b>\n👤 Пользователь: <b>{user}</b>\n🌍 IP: <b>{flag} {ip}</b>\n⏰ {time}{tz} ({date})"
+        ),
         "top_header": "🔥 <b>Топ процессов по загрузке CPU:</b>\n\n{output}",
         "web_theme_label": "Тема",
         "web_vibration_label": "Вибрация",
@@ -407,23 +546,45 @@ STRINGS = {
         "btn_stop_traffic": "⏹ Стоп",
         "traffic_stopped_alert": "Мониторинг трафика остановлен.",
         "update_start": "🔄 Обновляю сервер... Это может занять пару минут.",
-        "update_confirm": "⚠️ <b>Обновление системы</b>\n\nБудет выполнена команда:\n<code>sudo apt update && sudo apt upgrade -y && sudo apt autoremove -y && sudo apt clean</code>\n\nПродолжить?",
+        "update_confirm": (
+            "⚠️ <b>Обновление системы</b>\n\nБудет выполнена команда:\n<code>sudo apt update && sudo apt upgrade -y && "
+            "sudo apt autoremove -y && sudo apt clean</code>\n\nПродолжить?"
+        ),
         "btn_confirm_update": "Подтвердить",
         "update_success": "✅ Обновление завершено:\n<pre>{output}</pre>",
         "update_fail": "❌ Ошибка при обновлении (Код: {code}):\n<pre>{error}</pre>",
         "uptime_text": "⏱ Время работы: <b>{uptime}</b>",
         "uptime_fail": "⚠️ Ошибка получения аптайма: {error}",
-        "agent_uptime_report": "<b>Аптайм / даунтайм: Главный сервер</b>\nТекущий аптайм сервера: <b>{os_uptime}</b>\nПоследний сбой: <b>{last_downtime}</b>\nПоследняя перезагрузка: <b>{last_reboot}</b>\nВ сети: <b>{total_uptime}</b>\nВремя простоя: <b>{total_downtime}</b>\nПростой сети: <b>{internet_downtime}</b>\nФизический простой: <b>{physical_downtime}</b>",
-        "node_uptime_report": "<b>Аптайм / даунтайм: {name}</b>\nТекущий аптайм сервера: <b>{current_uptime}</b>\nПоследний сбой: <b>{last_downtime}</b>\nПоследняя перезагрузка: <b>{last_reboot}</b>\nВ сети: <b>{total_uptime}</b>\nВремя простоя: <b>{total_downtime}</b>\nПростой сети: <b>{internet_downtime}</b>\nФизический простой: <b>{physical_downtime}</b>{extra}",
+        "agent_uptime_report": (
+            "<b>Аптайм / даунтайм: Главный сервер</b>\nТекущий аптайм сервера: <b>{os_uptime}</b>\nПоследний сбой: "
+            "<b>{last_downtime}</b>\nПоследняя перезагрузка: <b>{last_reboot}</b>\nВ сети: "
+            "<b>{total_uptime}</b>\nВремя простоя: <b>{total_downtime}</b>\nПростой сети: "
+            "<b>{internet_downtime}</b>\nФизический простой: <b>{physical_downtime}</b>"
+        ),
+        "node_uptime_report": (
+            "<b>Аптайм / даунтайм: {name}</b>\nТекущий аптайм сервера: <b>{current_uptime}</b>\nПоследний сбой: "
+            "<b>{last_downtime}</b>\nПоследняя перезагрузка: <b>{last_reboot}</b>\nВ сети: "
+            "<b>{total_uptime}</b>\nВремя простоя: <b>{total_downtime}</b>\nПростой сети: "
+            "<b>{internet_downtime}</b>\nФизический простой: <b>{physical_downtime}</b>{extra}"
+        ),
         "node_uptime_not_recorded": "не зафиксировано",
         "node_uptime_status_online": "В сети",
         "node_uptime_status_offline": "Не в сети",
         "node_uptime_status_restarting": "Перезагружается",
-        "node_uptime_pending_reason": "⏳ Текущий простой: <b>{current_downtime}</b>\nПричина будет определена после восстановления связи.",
+        "node_uptime_pending_reason": (
+            "⏳ Текущий простой: <b>{current_downtime}</b>\nПричина будет определена после восстановления связи."
+        ),
         "node_uptime_rebooting_now": "🔄 Текущий простой из-за перезагрузки: <b>{current_downtime}</b>",
-        "vless_prompt_file": "📤 <b>Отправьте файл конфигурации Xray (JSON) ИЛИ ссылку vless://</b>\n\n<i>Важно: JSON-файл должен содержать рабочую конфигурацию outbound с Reality. Ссылка будет преобразована в JSON для импорта.</i>",
-        "vless_error_not_json": "⛔ <b>Ошибка:</b> Файл должен быть формата <code>.json</code>.\n\nПопробуйте отправить файл еще раз.",
-        "vless_prompt_name": "✅ Файл JSON получен.\n\nТеперь <b>введите имя</b> для этой VLESS-ссылки (например, 'My_Server_1'):",
+        "vless_prompt_file": (
+            "📤 <b>Отправьте файл конфигурации Xray (JSON) ИЛИ ссылку vless://</b>\n\n<i>Важно: JSON-файл должен "
+            "содержать рабочую конфигурацию outbound с Reality. Ссылка будет преобразована в JSON для импорта.</i>"
+        ),
+        "vless_error_not_json": (
+            "⛔ <b>Ошибка:</b> Файл должен быть формата <code>.json</code>.\n\nПопробуйте отправить файл еще раз."
+        ),
+        "vless_prompt_name": (
+            "✅ Файл JSON получен.\n\nТеперь <b>введите имя</b> для этой VLESS-ссылки (например, 'My_Server_1'):"
+        ),
         "vless_error_file_processing": "⚠️ Произошла ошибка при обработке файла: {error}",
         "vless_error_no_json_session": "⚠️ Ошибка: Данные JSON не найдены в сессии. Попробуйте сначала.",
         "vless_success_caption": "✅ Ваша VLESS-ссылка с именем '<b>{name}</b>' готова:\n\n<code>{url}</code>",
@@ -432,8 +593,12 @@ STRINGS = {
         "vless_error_not_file": "⛔ Пожалуйста, отправьте <b>документ</b> (файл), а не текст.",
         "vless_error_not_text": "⛔ Пожалуйста, отправьте <b>текстовое имя</b>.",
         "xray_detecting": "🔍 Определяю установленный клиент Xray...",
-        "xray_detect_fail": "❌ Не удалось определить поддерживаемый клиент Xray (Marzban, Amnezia, 3X-UI). Обновление невозможно.",
-        "xray_detected_start_update": "✅ Обнаружен: <b>{client}</b> (контейнер: <code>{container}</code>).\n\nОбновить Xray?",
+        "xray_detect_fail": (
+            "❌ Не удалось определить поддерживаемый клиент Xray (Marzban, Amnezia, 3X-UI). Обновление невозможно."
+        ),
+        "xray_detected_start_update": (
+            "✅ Обнаружен: <b>{client}</b> (контейнер: <code>{container}</code>).\n\nОбновить Xray?"
+        ),
         "xray_detected_start_update_native": "✅ Обнаружен: <b>{client}</b>.\n\nОбновить Xray?",
         "btn_confirm_xray_update": "Подтвердить",
         "xray_updating": "🔄 Обновляю {client}... Это может занять пару минут.",
@@ -441,18 +606,30 @@ STRINGS = {
         "xray_update_success": "✅ Xray для <b>{client}</b> успешно обновлен до версии <b>{version}</b>",
         "xray_error_generic": "⚠️ <b>Ошибка обновления Xray:</b>\n\n{error}",
         "xray_version_unknown": "неизвестной",
-        "nodes_menu_header": "🖥 <b>Список ваших серверов (нод):</b>\n\nВыберите сервер для просмотра деталей или управления, либо используйте кнопки ниже:",
+        "nodes_menu_header": (
+            "🖥 <b>Список ваших серверов (нод):</b>\n\nВыберите сервер для просмотра деталей или управления, либо "
+            "используйте кнопки ниже:"
+        ),
         "node_status_active": "Активен 🟢",
         "node_status_offline": "Не в сети 🔴",
         "node_status_restarting": "Перезагружается 🔵",
         "node_last_seen": "Активность: {time}",
-        "node_details_offline": "🔴 <b>Сервер: {name}</b>\nСтатус: <b>Не в сети</b>\nПоследний отклик: <b>{last_seen}</b>\nIP: {ip}\n\n📊 <b>Последние известные данные:</b>\nЦП: {cpu}%\nОЗУ: {ram}%\nДиск: {disk}%\n\n{uptime_report}",
+        "node_details_offline": (
+            "🔴 <b>Сервер: {name}</b>\nСтатус: <b>Не в сети</b>\nПоследний отклик: <b>{last_seen}</b>\nIP: {ip}\n\n📊 "
+            "<b>Последние известные данные:</b>\nЦП: {cpu}%\nОЗУ: {ram}%\nДиск: {disk}%\n\n{uptime_report}"
+        ),
         "node_restarting_alert": "🔵 Сервер '{name}' перезагружается. Пожалуйста, подождите 1-2 минуты.",
-        "node_management_menu": "🟢 <b>Управление сервером: {name}</b>\nIP: {ip}\nВремя работы: {uptime}\n\nВыберите действие:",
+        "node_management_menu": (
+            "🟢 <b>Управление сервером: {name}</b>\nIP: {ip}\nВремя работы: {uptime}\n\nВыберите действие:"
+        ),
         "node_cmd_sent": "Команда '{cmd}' отправлена на сервер '{name}'.",
         "node_btn_add": "➕ Добавить ноду",
         "node_btn_delete": "➖ Удалить ноду",
-        "node_add_success_token": "✅ <b>Нода создана!</b>\n\nИмя: <b>{name}</b>\nТокен: <code>{token}</code>\n\n<b>Команда для установки:</b>\n<pre><code class='language-bash'>{command}</code></pre>\n\n<i>Вставьте эту команду в терминал вашего сервера.</i>",
+        "node_add_success_token": (
+            "✅ <b>Нода создана!</b>\n\nИмя: <b>{name}</b>\nТокен: <code>{token}</code>\n\n<b>Команда для "
+            "установки:</b>\n<pre><code class='language-bash'>{command}</code></pre>\n\n<i>Вставьте эту команду в "
+            "терминал вашего сервера.</i>"
+        ),
         "node_delete_select": "🗑 <b>Удаление ноды</b>\n\nВыберите сервер, который хотите удалить:",
         "node_deleted": "✅ Нода '{name}' успешно удалена.",
         "node_traffic_stopped_alert": "✅ Мониторинг трафика на ноде '{name}' остановлен.",
@@ -494,7 +671,10 @@ STRINGS = {
         "unit_hour_short": "ч",
         "unit_minute_short": "м",
         "unit_second_short": "с",
-        "start_support_message": 'Это open-source проект, автор проекта <a href="https://t.me/faridshykhaliev">@faridshykhaliev</a>. При желании вы можете поддержать автора. Это мотивирует автора продолжать развивать проект.',
+        "start_support_message": (
+            'Это open-source проект, автор проекта <a href="https://t.me/faridshykhaliev">@faridshykhaliev</a>. При '
+            'желании вы можете поддержать автора. Это мотивирует автора продолжать развивать проект.'
+        ),
         "start_support_button": " ❤️ Поддержать разработчика",
         "web_add_user_prompt": "Введите Telegram ID пользователя:",
         "web_title": "Web-агент бота",
@@ -530,6 +710,7 @@ STRINGS = {
         "web_ips_title": "IP-адреса сервера",
         "web_source_ip": "Основной IP",
         "web_additional_ips": "Дополнительные IP",
+        "web_add_ip": "Добавить IP",
         "web_no_additional_ips": "Нет дополнительных IP-адресов",
         "web_failed_to_load": "Не удалось загрузить список IP",
         "web_uptime": "Аптайм",
@@ -644,13 +825,22 @@ STRINGS = {
         "web_password_normal": "Средний",
         "web_password_strong": "Надёжный",
         "web_pass_wrong_current": "Неверный текущий пароль",
-        "web_hint_cpu_threshold": "Процент использования CPU, при превышении которого будет отправлено уведомление (минимум 50%).",
-        "web_hint_ram_threshold": "Процент использования RAM, при превышении которого будет отправлено уведомление (минимум 50%).",
-        "web_hint_disk_threshold": "Процент заполненности диска, при превышении которого будет отправлено уведомление (минимум 50%).",
+        "web_hint_cpu_threshold": (
+            "Процент использования CPU, при превышении которого будет отправлено уведомление (минимум 50%)."
+        ),
+        "web_hint_ram_threshold": (
+            "Процент использования RAM, при превышении которого будет отправлено уведомление (минимум 50%)."
+        ),
+        "web_hint_disk_threshold": (
+            "Процент заполненности диска, при превышении которого будет отправлено уведомление (минимум 50%)."
+        ),
         "web_hint_traffic_interval": "Частота обновления данных о текущей скорости трафика в Telegram (минимум 5 сек).",
         "web_hint_services_interval": "Частота обновления статусов менеджера сервисов в Web-панели (минимум 2 сек).",
         "web_hint_ping_interval": "Частота проверки задержки (пинга) к 8.8.8.8 (минимум 10 сек).",
-        "web_hint_node_timeout": "Время в секундах, после которого нода (удалённый сервер) без ответа считается недоступной и отправляется оповещение (минимум 20 сек).",
+        "web_hint_node_timeout": (
+            "Время в секундах, после которого нода (удалённый сервер) без ответа считается недоступной и "
+            "отправляется оповещение (минимум 20 сек)."
+        ),
         "web_hint_cpu_usage": "Текущая нагрузка на центральный процессор.",
         "web_hint_ram_usage": "Текущее использование оперативной памяти.",
         "web_hint_disk_usage": "Текущее использование дискового пространства.",
@@ -658,7 +848,9 @@ STRINGS = {
         "web_hint_uptime_bot_started": "Бот запущен",
         "web_hint_traffic_in": "Входящий по интерфейсам",
         "web_hint_traffic_out": "Исходящий по интерфейсам",
-        "web_default_pass_alert": "⚠️ Внимание! Используется стандартный пароль ('admin'). Рекомендуется сменить его в настройках.",
+        "web_default_pass_alert": (
+            "⚠️ Внимание! Используется стандартный пароль ('admin'). Рекомендуется сменить его в настройках."
+        ),
         "web_update_section": "Обновление бота",
         "web_update_check_btn": "Проверить обновления",
         "web_update_available_title": "Доступно обновление!",
@@ -695,7 +887,9 @@ STRINGS = {
         "web_notifications_title": "Уведомления",
         "web_clear_notifications": "Очистить все",
         "web_push_title": "Web Push",
-        "web_push_desc": "Фоновые Push-уведомления для браузера и PWA (Android, iOS PWA, ПК) даже при закрытом приложении.",
+        "web_push_desc": (
+            "Фоновые Push-уведомления для браузера и PWA (Android, iOS PWA, ПК) даже при закрытом приложении."
+        ),
         "web_push_status_active": "Активно",
         "web_push_status_inactive": "Отключено",
         "web_push_status_waiting": "Ожидание подтверждения",
@@ -731,7 +925,9 @@ STRINGS = {
         "web_search_placeholder": "Поиск...",
         "web_search_nothing_found": "Ничего не найдено",
         "web_session_expired": "Сессия истекла",
-        "web_session_expired_desc": "Время вашей сессии истекло или доступ был отозван. Пожалуйста, авторизуйтесь заново.",
+        "web_session_expired_desc": (
+            "Время вашей сессии истекло или доступ был отозван. Пожалуйста, авторизуйтесь заново."
+        ),
         "web_please_relogin": "Пожалуйста, авторизуйтесь заново",
         "web_server_rebooting_desc": "Ожидание восстановления связи с панелью управления...",
         "web_server_restored": "Связь восстановлена!",
@@ -858,13 +1054,26 @@ STRINGS = {
         "btn_backup_logs": "📜 Логи",
         "btn_backup_nodes": "🖥 Ноды",
         "backup_in_dev": "🛠 Этот раздел находится в разработке.",
-        "traffic_backup_explanation": "ℹ️ <b>Как это работает:</b>\n<i>• Бэкапы создаются автоматически каждые {auto_interval}.\n• Вы можете создать точку восстановления вручную.\n• При перезагрузке трафик восстановится из последнего файла.</i>\n\n",
+        "traffic_backup_explanation": (
+            "ℹ️ <b>Как это работает:</b>\n<i>• Бэкапы создаются автоматически каждые {auto_interval}.\n• Вы можете "
+            "создать точку восстановления вручную.\n• При перезагрузке трафик восстановится из последнего "
+            "файла.</i>\n\n"
+        ),
         "traffic_backup_menu_title": "<b>📶 Управление бэкапами трафика</b>",
-        "config_backup_explanation": "ℹ️ <b>Как это работает:</b>\n<i>• Бэкапы создаются автоматически каждые {auto_interval}.\n• Сохраняется снимок директории config.\n• Хранится только 5 последних копий.</i>\n\n",
+        "config_backup_explanation": (
+            "ℹ️ <b>Как это работает:</b>\n<i>• Бэкапы создаются автоматически каждые {auto_interval}.\n• Сохраняется "
+            "снимок директории config.\n• Хранится только 5 последних копий.</i>\n\n"
+        ),
         "config_backup_menu_title": "<b>⚙️ Управление бэкапами конфигов</b>",
-        "logs_backup_explanation": "ℹ️ <b>Как это работает:</b>\n<i>• Бэкапы создаются автоматически каждые {auto_interval}.\n• Архивируются журналы из logs (без папок самих бэкапов).\n• Хранится только 5 последних копий.</i>\n\n",
+        "logs_backup_explanation": (
+            "ℹ️ <b>Как это работает:</b>\n<i>• Бэкапы создаются автоматически каждые {auto_interval}.\n• Архивируются "
+            "журналы из logs (без папок самих бэкапов).\n• Хранится только 5 последних копий.</i>\n\n"
+        ),
         "logs_backup_menu_title": "<b>📜 Управление бэкапами логов</b>",
-        "nodes_backup_explanation": "ℹ️ <b>Как это работает:</b>\n<i>• Бэкапы создаются автоматически каждые {auto_interval}.\n• Сохраняются база нод и legacy-файл nodes.json (если есть).\n• Хранится только 5 последних копий.</i>\n\n",
+        "nodes_backup_explanation": (
+            "ℹ️ <b>Как это работает:</b>\n<i>• Бэкапы создаются автоматически каждые {auto_interval}.\n• Сохраняются "
+            "база нод и legacy-файл nodes.json (если есть).\n• Хранится только 5 последних копий.</i>\n\n"
+        ),
         "nodes_backup_menu_title": "<b>🖥 Управление бэкапами нод</b>",
         "no_backups": "Нет доступных бэкапов.",
         "btn_create_backup": "➕ Создать бэкап",
@@ -890,12 +1099,20 @@ STRINGS = {
         "backup_toggle_enabled_toast": "Автобэкап включен: каждые {value}.",
         "backup_toggle_disabled_toast": "Автобэкап отключен.",
         "backup_next_due_alert": "Следующее резервное копирование через {value}.",
-        "backup_delete_menu_text": "<b>🗑 Удаление бэкапов</b>\n\nВыберите категорию, чтобы удалить или восстановить нужный файл.",
-        "backup_delete_all_confirm_text": "⚠️ <b>Подтверждение удаления</b>\n\nВы действительно хотите удалить <b>все</b> бэкапы (трафик, конфиг, логи, ноды)?",
+        "backup_delete_menu_text": (
+            "<b>🗑 Удаление бэкапов</b>\n\nВыберите категорию, чтобы удалить или восстановить нужный файл."
+        ),
+        "backup_delete_all_confirm_text": (
+            "⚠️ <b>Подтверждение удаления</b>\n\nВы действительно хотите удалить <b>все</b> бэкапы (трафик, конфиг, "
+            "логи, ноды)?"
+        ),
         "backup_delete_all_done": "Удалено бэкапов: {count}",
         "backup_restored": "✅ Бэкап успешно восстановлен.",
         "backup_restore_failed": "❌ Не удалось восстановить бэкап.",
-        "backup_timer_settings_text": "<b>⏱ Настройка таймера автобэкапов</b>\n\nТекущее значение: <b>{current}</b>\n\n• До 10 минут шаг: 30 секунд\n• После 10 минут: + удваивает, - делит на 2\n• Если меньше 30 секунд: автобэкап выключен",
+        "backup_timer_settings_text": (
+            "<b>⏱ Настройка таймера автобэкапов</b>\n\nТекущее значение: <b>{current}</b>\n\n• До 10 минут шаг: 30 "
+            "секунд\n• После 10 минут: + удваивает, - делит на 2\n• Если меньше 30 секунд: автобэкап выключен"
+        ),
         "time_part_days": "{value} дн",
         "time_part_hours": "{value} ч",
         "time_part_minutes": "{value} мин",
@@ -925,7 +1142,10 @@ STRINGS = {
         "web_seo_keywords_label": "Ключевые слова",
         "web_seo_lock_label": "Больше не редактировать",
         "web_seo_lock_desc": "Если отметить эту опцию, кнопка настроек исчезнет навсегда.",
-        "web_meta_lock_confirm": "ВНИМАНИЕ: Вы собираетесь заблокировать SEO настройки навсегда. Кнопка SEO настроек исчезнет, и вы больше не сможете изменить эти данные. Продолжить?",
+        "web_meta_lock_confirm": (
+            "ВНИМАНИЕ: Вы собираетесь заблокировать SEO настройки навсегда. Кнопка SEO настроек исчезнет, и вы "
+            "больше не сможете изменить эти данные. Продолжить?"
+        ),
         "web_seo_btn_default": "По умолчанию",
         "web_seo_paste_help": "Можно вставить картинку (Ctrl+V)",
         "web_image_pasted": "Изображение вставлено из буфера обмена!",
@@ -933,25 +1153,47 @@ STRINGS = {
         "web_meta_success": "Мета-данные успешно обновлены.",
         "web_meta_locked_alert": "Настройки сохранены и ЗАБЛОКИРОВАНЫ навсегда. Перезагрузка...",
         "login_access_denied": "Доступ запрещен",
-        "login_unauthorized": "Пользователь <b>@{username}</b> не авторизован.<br><br>Пожалуйста, попросите администратора добавить ваш ID: <b>{id}</b>",
+        "login_unauthorized": (
+            "Пользователь <b>@{username}</b> не авторизован.<br><br>Пожалуйста, попросите администратора добавить "
+            "ваш ID: <b>{id}</b>"
+        ),
         "login_webapp_auth_failed": "Ошибка авторизации через Web App",
         "login_webapp_auth_error": "Ошибка авторизации Web App",
-        "traffic_report_node": "📡 <b>Трафик:</b>\n⬇️ Входящий: {rx}\n⬆️ Исходящий: {tx}\n\n⚡️ <b>Скорость:</b>\n⬇️ {speed_rx} Мбит/с\n⬆️ {speed_tx} Мбит/с",
+        "traffic_report_node": (
+            "📡 <b>Трафик:</b>\n⬇️ Входящий: {rx}\n⬆️ Исходящий: {tx}\n\n⚡️ <b>Скорость:</b>\n⬇️ {speed_rx} Мбит/с\n⬆️ "
+            "{speed_tx} Мбит/с"
+        ),
         "node_response_template": "🖥 <b>Ответ от {name}:</b>\n\n{text}",
         "notif_menu_title": "🔔 <b>Центр уведомлений</b>\n\nВыберите раздел управления:",
         "notif_btn_global": "🌐 Глобальные настройки",
         "notif_btn_nodes": "🖥 Настройки по нодам",
-        "notif_global_title": "🌐 <b>Глобальные настройки</b>\n\nЭти настройки применяются ко всем нодам, если для них не заданы индивидуальные правила.",
+        "notif_global_title": (
+            "🌐 <b>Глобальные настройки</b>\n\nЭти настройки применяются ко всем нодам, если для них не заданы "
+            "индивидуальные правила."
+        ),
         "notif_nodes_list_title": "🖥 <b>Выберите ноду для настройки:</b>",
-        "notif_node_settings_title": "⚙️ <b>Настройки ноды: {name}</b>\n\nВключите или выключите уведомления конкретно для этого сервера.",
+        "notif_node_settings_title": (
+            "⚙️ <b>Настройки ноды: {name}</b>\n\nВключите или выключите уведомления конкретно для этого сервера."
+        ),
         "notif_override_on": "Индивидуальные настройки для '{name}' сохранены.",
         "notif_btn_toggle_all_agent": "🤖 Вкл/выкл все для агента",
         "notif_btn_toggle_all_nodes": "🌐 Вкл/выкл все для нод",
         "notif_all_agent_switched": "Уведомления агента: {status}",
         "notif_all_nodes_switched": "Глобальные уведомления нод: {status}",
-        "alert_ssh_login_node": "🔔 <b>Вход SSH на ноде</b>\n🌐 <b>Нода:</b> {node_name}\n👤 <b>Пользователь:</b> {user}\n🛡 <b>Способ:</b> {method}\n🌍 <b>IP:</b> {ip_flag} {ip}\n⏰ <b>Время:</b> {node_time} ({node_tz}) / 📍 {server_time} {server_tz}",
-        "alert_agent_down": "🚨 <b>КРИТИЧНОЕ: Главный агент (основной сервер) НЕДОСТУПЕН!</b>\n\n🌐 <b>Сообщено нодой:</b> {node_name}\n💭 <b>Статус:</b> Агент недоступен (heartbeat не отправляется)\n⚠️ <b>Действие:</b> Проверьте доступность основного сервера и услуги бота",
-        "alert_agent_recovered": "✅ <b>Главный агент восстановлен!</b>\n\n💚 <b>Статус:</b> Все ноды успешно подключились к агенту\n📡 <b>Система стабилизована</b>",
+        "alert_ssh_login_node": (
+            "🔔 <b>Вход SSH на ноде</b>\n🌐 <b>Нода:</b> {node_name}\n👤 <b>Пользователь:</b> {user}\n🛡 <b>Способ:</b> "
+            "{method}\n🌍 <b>IP:</b> {ip_flag} {ip}\n⏰ <b>Время:</b> {node_time} ({node_tz}) / 📍 {server_time} "
+            "{server_tz}"
+        ),
+        "alert_agent_down": (
+            "🚨 <b>КРИТИЧНОЕ: Главный агент (основной сервер) НЕДОСТУПЕН!</b>\n\n🌐 <b>Сообщено нодой:</b> "
+            "{node_name}\n💭 <b>Статус:</b> Агент недоступен (heartbeat не отправляется)\n⚠️ <b>Действие:</b> Проверьте "
+            "доступность основного сервера и услуги бота"
+        ),
+        "alert_agent_recovered": (
+            "✅ <b>Главный агент восстановлен!</b>\n\n💚 <b>Статус:</b> Все ноды успешно подключились к агенту\n📡 "
+            "<b>Система стабилизована</b>"
+        ),
         "web_nodes_monitor_title": "Мониторинг нод",
         "web_nodes_monitor_mass_actions": "Массовые действия",
         "web_nodes_monitor_select_all": "Выбрать все",
@@ -1034,8 +1276,12 @@ STRINGS = {
         "web_nodes_monitor_service_restart": "Перезапуск",
         "web_nodes_monitor_confirm_reboot": "Вы уверены, что хотите перезагрузить этот сервер?",
         "node_reboot_confirm": "⚠️ Перезагрузить сервер <b>{name}</b>?\n\nСервер будет временно недоступен.",
-        "node_update_confirm": "⚠️ Обновить систему на сервере <b>{name}</b>?\n\nОбновление может занять некоторое время.",
-        "node_service_restart_confirm": "⚠️ Перезапустить сервис <b>{service}</b> на сервере <b>{name}</b>?\n\nСервис будет временно недоступен.",
+        "node_update_confirm": (
+            "⚠️ Обновить систему на сервере <b>{name}</b>?\n\nОбновление может занять некоторое время."
+        ),
+        "node_service_restart_confirm": (
+            "⚠️ Перезапустить сервис <b>{service}</b> на сервере <b>{name}</b>?\n\nСервис будет временно недоступен."
+        ),
         "web_nodes_monitor_confirm_mass_reboot": "Вы уверены, что хотите перезагрузить выбранные серверы?",
         "web_nodes_monitor_confirm_mass_command": "Выполнить {command} на {count} серверах?",
         "web_nodes_monitor_confirm_service": "Выполнить {action} для сервиса {name}?",
@@ -1059,8 +1305,14 @@ STRINGS = {
         "web_notif_source_node": "Нода",
         "web_notif_node_label": "Нода",
         "web_notif_nodes_list_title": "Выберите ноду для индивидуальной настройки:",
-        "web_notif_node_settings_title": "Индивидуальные настройки переопределяют глобальные правила для этого сервера.",
-        "web_notif_menu_desc": "Здесь вы можете гибко настроить систему уведомлений. Глобальные правила действуют для главного сервера и всех нод по умолчанию. Если вам нужно переопределить алерты для конкретной ноды — перейдите в индивидуальные настройки.",
+        "web_notif_node_settings_title": (
+            "Индивидуальные настройки переопределяют глобальные правила для этого сервера."
+        ),
+        "web_notif_menu_desc": (
+            "Здесь вы можете гибко настроить систему уведомлений. Глобальные правила действуют для главного сервера "
+            "и всех нод по умолчанию. Если вам нужно переопределить алерты для конкретной ноды — перейдите в "
+            "индивидуальные настройки."
+        ),
         "web_terminal_btn": "Терминал",
         "web_terminal_title": "Web-терминал (SSH)",
         "web_terminal_ip": "IP-адрес:",
@@ -1105,16 +1357,28 @@ STRINGS = {
         "web_terminal_err_missing_host_user": "Не указан хост или имя пользователя",
         "web_terminal_err_access_denied": "Доступ запрещен: неизвестный хост",
         "web_terminal_err_invalid_key": "Неверный SSH-ключ",
-        "web_terminal_err_bcrypt_required": "Для расшифровки OpenSSH-ключа с KDF требуется библиотека bcrypt. Установите её: pip install bcrypt",
-        "web_terminal_err_passphrase_required": "Требуется пароль закрытого ключа (passphrase) или введен неверный пароль",
+        "web_terminal_err_bcrypt_required": (
+            "Для расшифровки OpenSSH-ключа с KDF требуется библиотека bcrypt. Установите её: pip install bcrypt"
+        ),
+        "web_terminal_err_passphrase_required": (
+            "Требуется пароль закрытого ключа (passphrase) или введен неверный пароль"
+        ),
         "web_terminal_passphrase_placeholder": "Пароль (passphrase)",
         "web_terminal_unit_hour": "ч",
         "web_terminal_unit_min": "м",
         "web_ping_error_title": "Ошибка: пинг не возможен",
         "web_ping_error_desc": "Система не смогла измерить сетевую задержку ни основным, ни резервным методом.",
         "web_ping_how_to_fix_btn": "Как исправить?",
-        "web_ping_fix_tcp": "Выбран режим <b>TCP</b>.<br><br>1. Убедитесь, что фаервол вашего провайдера не блокирует исходящий трафик на порт <b>53</b>.<br>2. Убедитесь, что утилита <code>ping</code> установлена (система пыталась сделать фолбек на ICMP, но он тоже не сработал).",
-        "web_ping_fix_http": "Выбран режим <b>HTTP</b>.<br><br>1. Убедитесь, что сервер имеет выход в интернет (порт <b>443</b>).<br>2. Убедитесь, что утилита <code>ping</code> установлена (система пыталась сделать фолбек на ICMP, но он тоже не сработал).",
+        "web_ping_fix_tcp": (
+            "Выбран режим <b>TCP</b>.<br><br>1. Убедитесь, что фаервол вашего провайдера не блокирует исходящий "
+            "трафик на порт <b>53</b>.<br>2. Убедитесь, что утилита <code>ping</code> установлена (система пыталась "
+            "сделать фолбек на ICMP, но он тоже не сработал)."
+        ),
+        "web_ping_fix_http": (
+            "Выбран режим <b>HTTP</b>.<br><br>1. Убедитесь, что сервер имеет выход в интернет (порт "
+            "<b>443</b>).<br>2. Убедитесь, что утилита <code>ping</code> установлена (система пыталась сделать "
+            "фолбек на ICMP, но он тоже не сработал)."
+        ),
         "web_ping_target_title": "Цель пинга",
         "web_ping_target_internal": "Внутренняя сеть",
         "web_ping_target_internal_short": "Внутр. сеть",
@@ -1131,28 +1395,56 @@ STRINGS = {
         "billing_shift_date": "Сдвинуть дату оплаты",
         "billing_prompt_amount": "Введите новую сумму к оплате:",
         "billing_prompt_date_shift": "На сколько дней сдвинуть дату оплаты? (Введите число или выберите вариант)",
-        "billing_notification": "⚠️ Напоминание об оплате! Сервер: {node_name} ({provider}). К оплате: {amount} {currency} до {date}.",
+        "billing_notification": (
+            "⚠️ Напоминание об оплате! Сервер: {node_name} ({provider}). К оплате: {amount} {currency} до {date}."
+        ),
         "btn_billing": "💳 Биллинг",
         "billing_toggle_reminder": "Уведомление об оплате",
         "billing_date_not_set": "Не установлена",
         "billing_free": "Бесплатно",
         "billing_date_past_error": "Дата не может быть в прошлом. Введите дату не раньше сегодняшней.",
         "billing_menu_text": "💳 <b>{name}</b>\n\n💰 <b>Сумма к оплате:</b> {amount}\n📅 <b>Дата оплаты:</b> {date}",
-        "billing_menu_text_node": "💳 <b>{name}</b>\n🏢 <b>Провайдер:</b> {provider}\n\n💰 <b>Сумма к оплате:</b> {amount}\n📅 <b>Дата оплаты:</b> {date}",
+        "billing_menu_text_node": (
+            "💳 <b>{name}</b>\n🏢 <b>Провайдер:</b> {provider}\n\n💰 <b>Сумма к оплате:</b> {amount}\n📅 <b>Дата "
+            "оплаты:</b> {date}"
+        ),
         "billing_menu_header": "💳 <b>Биллинг серверов</b>\nВыберите сервер для настройки оплаты:",
         "master_server_name": "Мой сервер (агент)",
         "alert_node_status_restarting": "🔄 Перезагрузка",
         "alert_node_status_offline": "🔴 Недоступен",
         "alert_node_status_online": "🟢 Онлайн",
-        "alert_node_broadcast_down": "⚠️ <b>Внимание, технические неполадки!</b>\nУзел <b>{node_name}</b> стал временно недоступен.\n\n<b>Текущий статус серверов:</b>\n{list}",
-        "alert_node_broadcast_up": "✅ <b>Отличные новости!</b>\nУзел <b>{node_name}</b> снова в сети и работает в штатном режиме!\n\n<b>Текущий статус серверов:</b>\n{list}",
+        "alert_node_broadcast_down": (
+            "⚠️ <b>Внимание, технические неполадки!</b>\nУзел <b>{node_name}</b> стал временно "
+            "недоступен.\n\n<b>Текущий статус серверов:</b>\n{list}"
+        ),
+        "alert_node_broadcast_up": (
+            "✅ <b>Отличные новости!</b>\nУзел <b>{node_name}</b> снова в сети и работает в штатном "
+            "режиме!\n\n<b>Текущий статус серверов:</b>\n{list}"
+        ),
         "alert_btn_settings": "⚙️ Настройки",
-        "alert_welcome_new": "👋 Добро пожаловать!\n\nВы подписались на уведомления от администратора.\n⚠️ <b>Внимание:</b> писать боту можно только <b>в ответ</b> на сообщения от администратора (используйте функцию Telegram «Ответить» / «Reply»).\nОбычные сообщения бот не принимает.",
-        "alert_welcome_existing": "✅ Вы уже подписаны на уведомления.\n⚠️ Напоминаем: чтобы написать нам, используйте функцию «Ответить» на любое сообщение от администратора.",
-        "alert_settings_text": "⚙️ <b>Настройки уведомлений</b>\n\nЗдесь вы можете выбрать, от каких серверов получать автоматические системные уведомления.",
-        "alert_reply_error_not_reply": "⚠️ Ошибка: пожалуйста, используйте функцию <b>«Ответить»</b> (Reply) на сообщение от администратора, чтобы мы получили ваш ответ.",
-        "alert_reply_error_self": "⚠️ Ошибка: Вы ответили на своё собственное сообщение. Пожалуйста, ответьте на сообщение от администратора.",
-        "alert_reply_error_bot": "⚠️ Ошибка: Вы ответили на системное сообщение бота. Пожалуйста, ответьте на сообщение от администратора.",
+        "alert_welcome_new": (
+            "👋 Добро пожаловать!\n\nВы подписались на уведомления от администратора.\n⚠️ <b>Внимание:</b> писать боту "
+            "можно только <b>в ответ</b> на сообщения от администратора (используйте функцию Telegram «Ответить» / "
+            "«Reply»).\nОбычные сообщения бот не принимает."
+        ),
+        "alert_welcome_existing": (
+            "✅ Вы уже подписаны на уведомления.\n⚠️ Напоминаем: чтобы написать нам, используйте функцию «Ответить» на "
+            "любое сообщение от администратора."
+        ),
+        "alert_settings_text": (
+            "⚙️ <b>Настройки уведомлений</b>\n\nЗдесь вы можете выбрать, от каких серверов получать автоматические "
+            "системные уведомления."
+        ),
+        "alert_reply_error_not_reply": (
+            "⚠️ Ошибка: пожалуйста, используйте функцию <b>«Ответить»</b> (Reply) на сообщение от администратора, "
+            "чтобы мы получили ваш ответ."
+        ),
+        "alert_reply_error_self": (
+            "⚠️ Ошибка: Вы ответили на своё собственное сообщение. Пожалуйста, ответьте на сообщение от администратора."
+        ),
+        "alert_reply_error_bot": (
+            "⚠️ Ошибка: Вы ответили на системное сообщение бота. Пожалуйста, ответьте на сообщение от администратора."
+        ),
         "alert_flood_wait": "⏳ Пожалуйста, подождите несколько секунд перед отправкой следующего сообщения.",
         "alert_msg_sent": "✅ Сообщение отправлено.",
         "alert_btn_notifications_disabled": "🔕 Уведомления: отключены",
@@ -1161,17 +1453,38 @@ STRINGS = {
         "alert_btn_mute_all_off": "🔔 Все сообщения: включены",
         "alert_btn_broadcasts_on": "🔔 Рассылки: включены",
         "alert_btn_broadcasts_off": "🔕 Рассылки: отключены",
-        "alert_mute_all_warning": "🤫 <b>Режим абсолютной тишины активирован?</b>\n\nВы точно уверены, что хотите заглушить <b>все</b> сообщения?\n\nВ этот чат перестанут приходить не только объявления, но и <b>реальные сигналы тревоги об инцидентах и падении серверов</b>! Датацентр может пылать синим пламенем, а вы будете спать богатырским сном и узнаете обо всём последним.\n\nЗаглушить всё?",
+        "alert_mute_all_warning": (
+            "🤫 <b>Режим абсолютной тишины активирован?</b>\n\nВы точно уверены, что хотите заглушить <b>все</b> "
+            "сообщения?\n\nВ этот чат перестанут приходить не только объявления, но и <b>реальные сигналы тревоги об "
+            "инцидентах и падении серверов</b>! Датацентр может пылать синим пламенем, а вы будете спать богатырским "
+            "сном и узнаете обо всём последним.\n\nЗаглушить всё?"
+        ),
         "alert_btn_confirm_mute": "✅ Ок",
         "alert_btn_cancel_mute": "❌ Отмена",
         "alert_mute_all_confirmed": "🔕 Все сообщения заглушены. Тишина и покой!",
         "alert_mute_all_cancelled": "🔔 Заглушение отменено.",
         "alert_unmuted_all_notify": "🔔 Уведомления включены!",
-        "alert_broadcast_err_unsupported": "⚠️ <b>Данный тип сообщения не поддерживается для рассылки.</b>\n\nПожалуйста, используйте обычный текст или медиа (фото, видео, документ, аудио, голос, видеозаметку, стикер, анимацию или опрос).",
-        "alert_reaction_notify": "❤️ <b>Реакция на сообщение</b>\n👤 <b>{user_name}</b> ({username_str})\n🆔 ID: <code>{user_id}</code>\n━━━━━━━━━━━━━━━━━━━━━━━━\nРеакция: <b>{reaction}</b>",
-        "alert_reaction_removed": "💔 <b>Реакция снята</b>\n👤 <b>{user_name}</b> ({username_str})\n🆔 ID: <code>{user_id}</code>\n━━━━━━━━━━━━━━━━━━━━━━━━\nБыло: {old_reaction}",
-        "alert_poll_answer_notify": "📊 <b>Ответ в опросе</b>\n👤 <b>{user_name}</b> ({username_str})\n🆔 ID: <code>{user_id}</code>\n━━━━━━━━━━━━━━━━━━━━━━━━\n<b>Опрос:</b> {question}\n<b>Выбор:</b> <b>{options}</b>",
-        "alert_poll_answer_retracted": "📊 <b>Отзыв голоса в опросе</b>\n👤 <b>{user_name}</b> ({username_str})\n🆔 ID: <code>{user_id}</code>\n━━━━━━━━━━━━━━━━━━━━━━━━\n<b>Опрос:</b> {question}\n<i>Клиент отменил свой голос.</i>",
+        "alert_broadcast_err_unsupported": (
+            "⚠️ <b>Данный тип сообщения не поддерживается для рассылки.</b>\n\nПожалуйста, используйте обычный текст "
+            "или медиа (фото, видео, документ, аудио, голос, видеозаметку, стикер, анимацию или опрос)."
+        ),
+        "alert_reaction_notify": (
+            "❤️ <b>Реакция на сообщение</b>\n👤 <b>{user_name}</b> ({username_str})\n🆔 ID: "
+            "<code>{user_id}</code>\n━━━━━━━━━━━━━━━━━━━━━━━━\nРеакция: <b>{reaction}</b>"
+        ),
+        "alert_reaction_removed": (
+            "💔 <b>Реакция снята</b>\n👤 <b>{user_name}</b> ({username_str})\n🆔 ID: "
+            "<code>{user_id}</code>\n━━━━━━━━━━━━━━━━━━━━━━━━\nБыло: {old_reaction}"
+        ),
+        "alert_poll_answer_notify": (
+            "📊 <b>Ответ в опросе</b>\n👤 <b>{user_name}</b> ({username_str})\n🆔 ID: "
+            "<code>{user_id}</code>\n━━━━━━━━━━━━━━━━━━━━━━━━\n<b>Опрос:</b> {question}\n<b>Выбор:</b> <b>{options}</b>"
+        ),
+        "alert_poll_answer_retracted": (
+            "📊 <b>Отзыв голоса в опросе</b>\n👤 <b>{user_name}</b> ({username_str})\n🆔 ID: "
+            "<code>{user_id}</code>\n━━━━━━━━━━━━━━━━━━━━━━━━\n<b>Опрос:</b> {question}\n<i>Клиент отменил свой "
+            "голос.</i>"
+        ),
         "alert_poll_results_header": "📊 <b>Результаты опроса:</b>\n<i>«{question}»</i>\n",
         "alert_poll_total_voters": "👥 Всего проголосовало: <b>{total}</b>",
         "alert_reactions_header": "❤️ <b>Реакции подписчиков:</b>\n",
@@ -1202,7 +1515,10 @@ STRINGS = {
         "alert_btn_button_info": "🔘 Кнопка: {info}…",
         "alert_btn_send_all": "✅ Отправить всем",
         "alert_btn_edit": "✏️ Редактировать",
-        "alert_broadcast_params_title": "⚠️ <b>Параметры рассылки</b>\n\n👥 Получателей: <b>{count}</b>\n📌 Закрепить у всех: <b>{pin}</b>\n{sound}\n{button}\n\nНастройте параметры ниже и нажмите <b>Отправить всем</b>:",
+        "alert_broadcast_params_title": (
+            "⚠️ <b>Параметры рассылки</b>\n\n👥 Получателей: <b>{count}</b>\n📌 Закрепить у всех: "
+            "<b>{pin}</b>\n{sound}\n{button}\n\nНастройте параметры ниже и нажмите <b>Отправить всем</b>:"
+        ),
         "alert_sound_line_silent": "\n🔕 Доставка: <b>без звука</b>",
         "alert_sound_line_loud": "\n🔔 Доставка: <b>со звуком</b>",
         "alert_button_line_set": "\n🔘 Кнопка: <b>{title}</b> (<code>{url}</code>)",
@@ -1211,31 +1527,69 @@ STRINGS = {
         "alert_no": "Нет",
         "alert_admin_access_denied": "⛔ Нет доступа",
         "alert_admin_no_subscribers": "📭 Нет подписчиков для рассылки.",
-        "alert_broadcast_prompt": "📣 <b>Рассылка</b>\n\nПодписчиков: <b>{count}</b>\n\nОтправьте сообщение для рассылки (текст, фото, видео и т.д.):",
-        "alert_subscribers_title": "📣 <b>Alert Module — Подписчики</b>\n\n👥 Всего: <b>{total}</b>\n📄 Страница {page} из {total_pages}\n\n{list}\n",
-        "alert_subscribers_empty": "📣 <b>Alert Module — Панель управления</b>\n\n📭 Подписчиков пока нет.\n\nВыберите действие:",
-        "alert_button_setup_prompt": "🔘 <b>Настройка кнопки для рассылки</b>\n\nОтправьте текст кнопки и ссылку через разделитель <code>|</code>:\n<code>Пример: Наш канал | https://t.me/telegram</code>\n\nИли отправьте <code>-</code> (дефис), чтобы удалить кнопку.",
-        "alert_button_err_invalid_url": "⚠️ Некорректная ссылка! Ссылка должна начинаться с <code>http://</code>, <code>https://</code> или <code>tg://</code>",
-        "alert_button_err_format": "⚠️ Формат: <code>Текст кнопки | https://ссылка</code> или <code>-</code> чтобы убрать.",
+        "alert_broadcast_prompt": (
+            "📣 <b>Рассылка</b>\n\nПодписчиков: <b>{count}</b>\n\nОтправьте сообщение для рассылки (текст, фото, видео "
+            "и т.д.):"
+        ),
+        "alert_subscribers_title": (
+            "📣 <b>Alert Module — Подписчики</b>\n\n👥 Всего: <b>{total}</b>\n📄 Страница {page} из "
+            "{total_pages}\n\n{list}\n"
+        ),
+        "alert_subscribers_empty": (
+            "📣 <b>Alert Module — Панель управления</b>\n\n📭 Подписчиков пока нет.\n\nВыберите действие:"
+        ),
+        "alert_button_setup_prompt": (
+            "🔘 <b>Настройка кнопки для рассылки</b>\n\nОтправьте текст кнопки и ссылку через разделитель "
+            "<code>|</code>:\n<code>Пример: Наш канал | https://t.me/telegram</code>\n\nИли отправьте <code>-</code> "
+            "(дефис), чтобы удалить кнопку."
+        ),
+        "alert_button_err_invalid_url": (
+            "⚠️ Некорректная ссылка! Ссылка должна начинаться с <code>http://</code>, <code>https://</code> или "
+            "<code>tg://</code>"
+        ),
+        "alert_button_err_format": (
+            "⚠️ Формат: <code>Текст кнопки | https://ссылка</code> или <code>-</code> чтобы убрать."
+        ),
         "alert_bot_not_active": "⚠️ Alert Bot не активен.",
         "alert_broadcast_starting": "📤 Рассылка запущена...",
         "alert_broadcast_progress": "⏳ <b>Рассылка запущена...</b>\nПожалуйста, подождите.",
-        "alert_broadcast_finished": "✅ <b>Рассылка завершена</b>\n\n📤 Успешно: <b>{sent_ok}</b>\n❌ Ошибок: <b>{sent_fail}</b>\n\nВыберите действие:",
+        "alert_broadcast_finished": (
+            "✅ <b>Рассылка завершена</b>\n\n📤 Успешно: <b>{sent_ok}</b>\n❌ Ошибок: <b>{sent_fail}</b>\n\nВыберите "
+            "действие:"
+        ),
         "alert_history_empty": "📭 История рассылок пуста (нет активных сообщений).",
-        "alert_history_title": "🗑 <b>Удаление сообщений у клиентов</b>\n\nВыберите рассылку, которую требуется удалить из личных сообщений у всех подписчиков:\n",
+        "alert_history_title": (
+            "🗑 <b>Удаление сообщений у клиентов</b>\n\nВыберите рассылку, которую требуется удалить из личных "
+            "сообщений у всех подписчиков:\n"
+        ),
         "alert_broadcast_not_found": "⚠️ Рассылка не найдена или уже удалена.",
-        "alert_delete_confirm_prompt": "🗑 <b>Удаление рассылки у клиентов</b>\n\n📅 Дата: <b>{date}</b>\n💬 Текст/медиа: <i>{preview}</i>\n👥 Получателей: <b>{recipients}</b>{extra}\n\n⚠️ Это сообщение будет безвозвратно удалено у всех {recipients} подписчиков. Продолжить?",
+        "alert_delete_confirm_prompt": (
+            "🗑 <b>Удаление рассылки у клиентов</b>\n\n📅 Дата: <b>{date}</b>\n💬 Текст/медиа: <i>{preview}</i>\n👥 "
+            "Получателей: <b>{recipients}</b>{extra}\n\n⚠️ Это сообщение будет безвозвратно удалено у всех "
+            "{recipients} подписчиков. Продолжить?"
+        ),
         "alert_deleting_progress": "⏳ <b>Удаление сообщений у всех подписчиков...</b>\nПожалуйста, подождите.",
-        "alert_delete_result": "✅ <b>Рассылка удалена у клиентов</b>\n\n🗑 Удалено сообщений: <b>{del_ok}</b>\n⚠️ Не удалось (уже удалено пользователем): <b>{del_fail}</b>\n\nВыберите действие:",
-        "alert_reply_prompt": "✏️ <b>Ответ клиенту</b> <code>{user_id}</code>\n\nОтправьте ваш ответ (текст, фото, голосовое и т.д.):",
+        "alert_delete_result": (
+            "✅ <b>Рассылка удалена у клиентов</b>\n\n🗑 Удалено сообщений: <b>{del_ok}</b>\n⚠️ Не удалось (уже удалено "
+            "пользователем): <b>{del_fail}</b>\n\nВыберите действие:"
+        ),
+        "alert_reply_prompt": (
+            "✏️ <b>Ответ клиенту</b> <code>{user_id}</code>\n\nОтправьте ваш ответ (текст, фото, голосовое и т.д.):"
+        ),
         "alert_reply_client_not_found": "⚠️ Ошибка: ID клиента не найден.",
         "alert_reply_bot_inactive": "⚠️ Alert Bot не активен — ответ невозможен.",
         "alert_reply_success": "✅ <b>Ответ отправлен</b> клиенту <code>{user_id}</code>.",
         "alert_reply_fail": "❌ Ошибка отправки <code>{user_id}</code>: {error}",
-        "alert_ticket_header": "📨 <b>Вам ответили на оповещение</b>\n👤 <b>{user_name}</b> ({username_str})\n🆔 ID: <code>{user_id}</code>\n━━━━━━━━━━━━━━━━━━━━━━━━\n",
+        "alert_ticket_header": (
+            "📨 <b>Вам ответили на оповещение</b>\n👤 <b>{user_name}</b> ({username_str})\n🆔 ID: "
+            "<code>{user_id}</code>\n━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        ),
         "alert_fsm_button_cancelled": "Ввод кнопки отменен.",
         "alert_fsm_cancelled": "Отменено.",
-        "alert_user_info_not_admin": "📣 <b>Alert Bot</b>\n\nЭтот раздел предназначен для отправки обращений администратору.\nВаши обращения можно направлять напрямую нашему боту.",
+        "alert_user_info_not_admin": (
+            "📣 <b>Alert Bot</b>\n\nЭтот раздел предназначен для отправки обращений администратору.\nВаши обращения "
+            "можно направлять напрямую нашему боту."
+        ),
         "alert_btn_client_lang": "🌐 Язык: 🇷🇺 русский",
         "btn_page_prev": "⬅️",
         "btn_page_next": "➡️",
@@ -1318,7 +1672,10 @@ STRINGS = {
         "error_unexpected_json_parsing": "❌ Parsing error: {error}",
         "throttle_message": "⏳ Wait {seconds}s.",
         "login_cookie_title": "Privacy & Data",
-        "login_cookie_text": "🍪 We use cache and cookies <b>only to save interface settings</b>. No data is tracked, collected, or shared with third parties.",
+        "login_cookie_text": (
+            "🍪 We use cache and cookies <b>only to save interface settings</b>. No data is tracked, collected, or "
+            "shared with third parties."
+        ),
         "login_cookie_btn": "Got it",
         "login_telegram_id_label": "Telegram ID",
         "login_via_telegram_btn": "Login via Telegram",
@@ -1338,8 +1695,13 @@ STRINGS = {
         "cat_choose_action": "📂 Category: <b>{category}</b>\nSelect action:",
         "btn_configure_menu": "🎛 Configure Buttons",
         "btn_configure_plugins": "🧩 Plugins",
-        "plugins_settings_text": "🧩 <b>Plugin Management</b>\n\nTap a plugin or category to enable or disable extensions from the <code>custom/</code> directory.",
-        "plugins_empty_text": "🧩 <b>Plugin Management</b>\n\nNo plugins are currently installed in the <code>custom/</code> directory.",
+        "plugins_settings_text": (
+            "🧩 <b>Plugin Management</b>\n\nTap a plugin or category to enable or disable extensions from the "
+            "<code>custom/</code> directory."
+        ),
+        "plugins_empty_text": (
+            "🧩 <b>Plugin Management</b>\n\nNo plugins are currently installed in the <code>custom/</code> directory."
+        ),
         "plugins_cat_bot_modules": "🤖 Bot Modules",
         "plugins_cat_web_routes": "🌐 WebUI Plugins",
         "plugins_cat_web_templates": "🎨 WebUI Templates",
@@ -1381,7 +1743,9 @@ STRINGS = {
         "btn_delete_user": "➖ Delete User",
         "btn_change_group": "🔄 Change Group",
         "unrecognized_command": "🤖 <b>Unknown command or text.</b>",
-        "unrecognized_command_fact": "🤖 <b>Unknown command!</b> But since you're here, here's an interesting fact:\n\n<i>{fact}</i>",
+        "unrecognized_command_fact": (
+            "🤖 <b>Unknown command!</b> But since you're here, here's an interesting fact:\n\n<i>{fact}</i>"
+        ),
         "btn_selftest_refresh": "🔄 Update status",
         "selftest_refreshed_alert": "Status updated!",
         "btn_my_id": "🆔 My ID",
@@ -1391,7 +1755,10 @@ STRINGS = {
         "btn_group_users": "👤 Users",
         "users_menu_header": "👤 <b>User Management</b>:\n\n{user_list}\n\nSelect an action:",
         "users_list_empty": "No other users found.",
-        "my_id_text": "Your ID: <code>{user_id}</code>\n\n<i>(This button was removed from the main menu, but you can find it in the '👤 Users' menu)</i>",
+        "my_id_text": (
+            "Your ID: <code>{user_id}</code>\n\n<i>(This button was removed from the main menu, but you can find it in "
+            "the '👤 Users' menu)</i>"
+        ),
         "my_id_inline_text": "Your ID: <code>{user_id}</code>",
         "users_already_here": "You are already here.",
         "users_add_title": "➕ <b>Add User</b>\n\nEnter the user's Telegram ID:",
@@ -1399,23 +1766,34 @@ STRINGS = {
         "users_add_group_prompt": "Great. Now select a group for the new user:",
         "users_add_invalid_id": "⛔ Invalid ID. Please enter a numeric Telegram ID.",
         "users_add_fsm_error": "⚠️ Error: User ID not found in FSM state.",
-        "users_add_success": "✅ User <b>{user_name}</b> (<code>{user_id}</code>) successfully added to group <b>{group}</b>.",
+        "users_add_success": (
+            "✅ User <b>{user_name}</b> (<code>{user_id}</code>) successfully added to group <b>{group}</b>."
+        ),
         "users_delete_title": "➖ <b>Delete User</b>\n\nSelect a user to delete:",
         "users_delete_cant_admin": "⛔ Cannot delete the Main Admin.",
         "users_delete_not_found": "⚠️ User not found.",
         "users_delete_success_text": "✅ User <b>{user_name}</b> deleted.\n\nSelect a user to delete:",
         "users_delete_success_alert": "User {user_name} deleted.",
-        "users_delete_self_prompt": "⚠️ <b>Are you sure you want to remove yourself from the bot's user list?</b>\nYou will lose access to all commands.",
+        "users_delete_self_prompt": (
+            "⚠️ <b>Are you sure you want to remove yourself from the bot's user list?</b>\nYou will lose access to "
+            "all commands."
+        ),
         "users_delete_self_id_mismatch": "⛔ Error: IDs do not match.",
         "users_delete_self_success": "✅ You have been successfully removed from the bot users.",
         "users_change_group_title": "🔄 <b>Change Group</b>\n\nSelect a user:",
         "users_change_group_invalid": "⚠️ Invalid user or Main Admin.",
-        "users_change_group_prompt": "Selected user: <b>{user_name}</b>\nCurrent group: <b>{group}</b>\n\nSelect a new group:",
-        "users_change_group_success_text": "✅ Group for <b>{user_name}</b> changed to <b>{group}</b>.\n\nSelect a user:",
+        "users_change_group_prompt": (
+            "Selected user: <b>{user_name}</b>\nCurrent group: <b>{group}</b>\n\nSelect a new group:"
+        ),
+        "users_change_group_success_text": (
+            "✅ Group for <b>{user_name}</b> changed to <b>{group}</b>.\n\nSelect a user:"
+        ),
         "users_change_group_success_alert": "Group for {user_name} changed.",
         "btn_reboot_confirm": "Yes, reboot",
         "btn_reboot_cancel": "No, cancel",
-        "reboot_confirm_prompt": "⚠️ Are you sure you want to <b>reboot the server</b>? All active connections will be lost.",
+        "reboot_confirm_prompt": (
+            "⚠️ Are you sure you want to <b>reboot the server</b>? All active connections will be lost."
+        ),
         "reboot_confirmed": "✅ Confirmed. <b>Issuing server reboot</b>...",
         "reboot_error": "⚠️ Error sending reboot command: {error}",
         "restart_start": "♻️ Bot is restarting…",
@@ -1435,22 +1813,47 @@ STRINGS = {
         "alert_node_down": "🚨 <b>ALERT: Node '{name}' is DOWN!</b>\n⏱ Last seen: {last_seen}",
         "alert_node_up": "✅ <b>Node '{name}' recovered (Up).</b>\n🟢 Online now.",
         "alert_node_restarting": "🔵 <b>Node '{name}' is restarting...</b>",
-        "alert_node_cpu_high": "⚠️ <b>Node '{name}': High CPU!</b>\nUsage: <b>{usage}%</b> (Threshold: {threshold}%)\n\n🔥 <b>Processes (% of total CPU capacity):</b>\n{processes}",
+        "alert_node_cpu_high": (
+            "⚠️ <b>Node '{name}': High CPU!</b>\nUsage: <b>{usage}%</b> (Threshold: {threshold}%)\n\n🔥 <b>Processes (% "
+            "of total CPU capacity):</b>\n{processes}"
+        ),
         "alert_node_cpu_normal": "✅ <b>Node '{name}': CPU normal.</b>\nUsage: <b>{usage}%</b>",
-        "alert_node_ram_high": "⚠️ <b>Node '{name}': High RAM!</b>\nUsage: <b>{usage}%</b> (Threshold: {threshold}%)\n\n💾 <b>Top consumers:</b>\n{processes}",
+        "alert_node_ram_high": (
+            "⚠️ <b>Node '{name}': High RAM!</b>\nUsage: <b>{usage}%</b> (Threshold: {threshold}%)\n\n💾 <b>Top "
+            "consumers:</b>\n{processes}"
+        ),
         "alert_node_ram_normal": "✅ <b>Node '{name}': RAM normal.</b>\nUsage: <b>{usage}%</b>",
         "alert_node_disk_high": "⚠️ <b>Node '{name}': High Disk!</b>\nUsage: <b>{usage}%</b> (Threshold: {threshold}%)",
         "alert_node_disk_normal": "✅ <b>Node '{name}': Disk usage normal.</b>\nUsage: <b>{usage}%</b>",
-        "alert_ssh_login_detected": "🔔 <b>SSH Login Detected</b>\n\n👤 User: <b>{user}</b>\n🛡 Method: <b>{method}</b>\n🌍 IP: <b>{flag} {ip}</b>\n⏰ Time: <b>{time}</b>{tz}",
+        "alert_ssh_login_detected": (
+            "🔔 <b>SSH Login Detected</b>\n\n👤 User: <b>{user}</b>\n🛡 Method: <b>{method}</b>\n🌍 IP: <b>{flag} "
+            "{ip}</b>\n⏰ Time: <b>{time}</b>{tz}"
+        ),
         "alert_f2b_ban_detected": "🛡️ <b>Fail2Ban Banned IP</b>\n\n🌍 IP: <b>{flag} {ip}</b>\n⏰ Time: <b>{time}</b>{tz}",
-        "alert_cpu_high": "⚠️ <b>CPU threshold exceeded!</b>\nCurrent usage: <b>{usage:.1f}%</b> (Threshold: {threshold}%)\n\n🔥 <b>Processes (% of total CPU capacity):</b>\n{processes}",
-        "alert_cpu_high_repeat": "‼️ <b>CPU Still HIGH!</b>\nCurrent usage: <b>{usage:.1f}%</b> (Threshold: {threshold}%)",
+        "alert_cpu_high": (
+            "⚠️ <b>CPU threshold exceeded!</b>\nCurrent usage: <b>{usage:.1f}%</b> (Threshold: {threshold}%)\n\n🔥 "
+            "<b>Processes (% of total CPU capacity):</b>\n{processes}"
+        ),
+        "alert_cpu_high_repeat": (
+            "‼️ <b>CPU Still HIGH!</b>\nCurrent usage: <b>{usage:.1f}%</b> (Threshold: {threshold}%)"
+        ),
         "alert_cpu_normal": "✅ <b>CPU load normalized.</b>\nCurrent usage: <b>{usage:.1f}%</b>",
-        "alert_ram_high": "⚠️ <b>RAM Threshold Exceeded!</b>\nCurrent usage: <b>{usage:.1f}%</b> (Threshold: {threshold}%)\n\n💾 <b>Top consumers:</b>\n{processes}",
-        "alert_ram_high_repeat": "‼️ <b>RAM Still HIGH!</b>\nCurrent usage: <b>{usage:.1f}%</b> (Threshold: {threshold}%)\n\n💾 <b>Top consumers:</b>\n{processes}",
+        "alert_ram_high": (
+            "⚠️ <b>RAM Threshold Exceeded!</b>\nCurrent usage: <b>{usage:.1f}%</b> (Threshold: {threshold}%)\n\n💾 "
+            "<b>Top consumers:</b>\n{processes}"
+        ),
+        "alert_ram_high_repeat": (
+            "‼️ <b>RAM Still HIGH!</b>\nCurrent usage: <b>{usage:.1f}%</b> (Threshold: {threshold}%)\n\n💾 <b>Top "
+            "consumers:</b>\n{processes}"
+        ),
         "alert_ram_normal": "✅ <b>RAM usage normalized.</b>\nCurrent usage: <b>{usage:.1f}%</b>",
-        "alert_disk_high": "⚠️ <b>Disk Threshold Exceeded!</b>\nCurrent usage: <b>{usage:.1f}%</b> (Threshold: {threshold}%) {processes}",
-        "alert_disk_high_repeat": "‼️ <b>Disk Still HIGH!</b>\nCurrent usage: <b>{usage:.1f}%</b> (Threshold: {threshold}%) {processes}",
+        "alert_disk_high": (
+            "⚠️ <b>Disk Threshold Exceeded!</b>\nCurrent usage: <b>{usage:.1f}%</b> (Threshold: {threshold}%) "
+            "{processes}"
+        ),
+        "alert_disk_high_repeat": (
+            "‼️ <b>Disk Still HIGH!</b>\nCurrent usage: <b>{usage:.1f}%</b> (Threshold: {threshold}%) {processes}"
+        ),
         "alert_disk_normal": "✅ <b>Disk usage normalized.</b>\nCurrent usage: <b>{usage:.1f}%</b>",
         "alert_no_users_for_type": "No users with notifications enabled for type '{alert_type}'.",
         "alert_sending_to_users": "Sending alert type '{alert_type}' to {count} users...",
@@ -1464,11 +1867,19 @@ STRINGS = {
         "btn_update_agent_only": "Update agent only",
         "web_update_confirm": "Update the agent? The agent service will restart.",
         "web_node_client_update_cancel": "Choose Cancel to update the agent only.",
-        "node_client_update_confirm": "Update the listed node clients to the same revision as the agent? The client service on each listed node will restart.\n\n{nodes}",
+        "node_client_update_confirm": (
+            "Update the listed node clients to the same revision as the agent? The client service on each listed "
+            "node will restart.\n\n{nodes}"
+        ),
         "node_client_update_plan_expired": "This confirmation has expired. Check for updates again.",
-        "node_client_update_skipped": "Nodes outside the update list: {count}. They are offline, already updating, or need a manual client update first.",
+        "node_client_update_skipped": (
+            "Nodes outside the update list: {count}. They are offline, already updating, or need a manual client "
+            "update first."
+        ),
         "node_client_update_list_above": "Nodes selected for update: {count}. The list was sent in separate messages.",
-        "node_client_update_queued": "Queued {count} of {total} confirmed nodes. Clients will receive the job after the updated agent starts.",
+        "node_client_update_queued": (
+            "Queued {count} of {total} confirmed nodes. Clients will receive the job after the updated agent starts."
+        ),
         "node_client_update_pending": "Awaiting update",
         "node_client_update_current": "Already on the target revision",
         "node_client_update_updated": "Node client updated",
@@ -1479,30 +1890,44 @@ STRINGS = {
         "node_client_update_cli_prompt": "Confirm updating these nodes? [y/N] ",
         "bot_update_checking": "🔍 Checking for updates on GitHub...",
         "bot_update_up_to_date": "✅ <b>Bot is up to date.</b>\nVersion: {hash}",
-        "bot_update_available": "🎉 <b>Update available!</b>\n\nCurrent: <code>{local}</code>\nLatest: <code>{remote}</code>\n\n📝 <b>Changelog:</b>\n<pre>{log}</pre>",
-        "bot_update_docker_warning": "\n⚠️ <b>Warning (Docker):</b> In-container updates might be lost if the container is recreated. Use <code>./deploy.sh</code> on the host for a persistent update.",
+        "bot_update_available": (
+            "🎉 <b>Update available!</b>\n\nCurrent: <code>{local}</code>\nLatest: <code>{remote}</code>\n\n📝 "
+            "<b>Changelog:</b>\n<pre>{log}</pre>"
+        ),
+        "bot_update_docker_warning": (
+            "\n⚠️ <b>Warning (Docker):</b> In-container updates might be lost if the container is recreated. Use "
+            "<code>./deploy.sh</code> on the host for a persistent update."
+        ),
         "bot_update_start": "⏳ <b>Updating bot...</b>\n1. Git Pull\n2. Update dependencies\n3. Restart",
         "bot_update_success": "✅ <b>Bot updated successfully!</b>\n♻️ Restarting service...",
         "bot_update_fail": "❌ <b>Update failed:</b>\n<pre>{error}</pre>",
         "utils_vless_error": "⚠️ Error generating VLESS link: {error}",
-        "utils_docker_ps_error": "Failed to execute 'docker ps'. Ensure Docker is installed, running, and the bot has permissions.\n<pre>{error}</pre>",
-        "utils_bot_restarted": "✅ Bot restarted successfully.",
-        "utils_server_rebooted": "✅ <b>Server rebooted successfully! The bot is back online.</b>",
+        "utils_docker_ps_error": (
+            "Failed to execute 'docker ps'. Ensure Docker is installed, running, and the bot has "
+            "permissions.\n<pre>{error}</pre>"
+        ),
         "watchdog_alert_prefix": "🛡️ <b>Alert System (Watchdog)</b>",
         "watchdog_log_read_error": "Log read error: {error}",
         "watchdog_log_error_found_details": "ERROR detected: {details}",
         "watchdog_log_error_found_generic": "Errors (ERROR/CRITICAL) detected in log",
         "watchdog_log_exception": "Exception reading log: {error}",
         "watchdog_status_active_ok": "🚀 <b>Bot started!</b>",
-        "watchdog_status_active_error": "Service <b>{bot_name}</b>: Active with errors 🟠\n\n<b>Details:</b> {details}\n\nPlease check `bot.log`.",
+        "watchdog_status_active_error": (
+            "Service <b>{bot_name}</b>: Active with errors 🟠\n\n<b>Details:</b> {details}\n\nPlease check `bot.log`."
+        ),
         "watchdog_status_active_log_fail": "Service <b>{bot_name}</b>: Active 🟢 (Log check failed)",
         "watchdog_status_activating": "Service <b>{bot_name}</b>: Activating 🟡",
         "watchdog_status_restarting_bot": "Service <b>{bot_name}</b>: Service Restart 🔵",
-        "watchdog_status_restarting_wd": "🛡️ <b>Alert System (Watchdog)</b>\n\n🔄 <b>Service Restarting...</b>\n🤖 Tracking: <b>{bot_name}</b>",
+        "watchdog_status_restarting_wd": (
+            "🛡️ <b>Alert System (Watchdog)</b>\n\n🔄 <b>Service Restarting...</b>\n🤖 Tracking: <b>{bot_name}</b>"
+        ),
         "watchdog_status_down": "Service <b>{bot_name}</b>: Unavailable 🔴{reason}",
         "watchdog_status_down_reason": "Reason",
         "watchdog_status_down_failed": "Status: failed",
-        "watchdog_restart_fail": "⚠️ Alert system FAILED to send restart command for <b>{service_name}</b>. Manual check required.\nError: {error}",
+        "watchdog_restart_fail": (
+            "⚠️ Alert system FAILED to send restart command for <b>{service_name}</b>. Manual check required.\nError: "
+            "{error}"
+        ),
         "watchdog_systemctl_not_found": "⚠️ <code>systemctl</code> not found. Cannot check service status.",
         "watchdog_check_error": "⚠️ Error checking service status: {error}",
         "wd_downtime": "⏱️ Downtime: {value}",
@@ -1519,16 +1944,36 @@ STRINGS = {
         "f2b_header": "🔒 <b>Last 10 IP bans (Fail2Ban):</b>\n\n{log_output}",
         "f2b_no_bans": "🔒 No recent IP bans found in Fail2Ban logs.",
         "f2b_read_error_generic": "⚠️ Error reading Fail2Ban log: {error}",
-        "f2b_ban_entry": "🔒 <b>{ban_type}</b>\n🌍 IP: <b>{flag} {ip}</b>\n⏰ Time: <b>{time}</b>{tz}\n🗓️ Date: <b>{date}</b>",
+        "f2b_ban_entry": (
+            "🔒 <b>{ban_type}</b>\n🌍 IP: <b>{flag} {ip}</b>\n⏰ Time: <b>{time}</b>{tz}\n🗓️ Date: <b>{date}</b>"
+        ),
         "logs_header": "📜 <b>Recent system logs:</b>\n<pre>{log_output}</pre>",
         "logs_read_error": "⚠️ Error reading logs: {error}",
-        "logs_docker_secure_not_available": "⛔ Reading system logs (journalctl) is not available in Docker (Secure) mode for security reasons.",
-        "logs_journalctl_not_found": "⚠️ Command <code>journalctl</code> not found. The 'Recent Events' module cannot work.",
-        "logs_journalctl_not_found_in_host": "⚠️ Could not find <code>journalctl</code> on the host machine (/host/usr/bin/journalctl or /host/bin/journalctl).",
-        "optimize_start": "⏳ <b>Starting system optimization...</b>\n\nThis is a very long process (5-15 minutes).\nPlease do not restart the bot or run other commands.",
-        "optimize_success": "✅ <b>Optimization completed successfully!</b>\n\n<b>Last 1000 characters of output (including sysctl):</b>\n<pre>{output}</pre>",
-        "optimize_fail": "❌ <b>Error during optimization!</b>\n\n<b>Return Code:</b> {code}\n<b>STDOUT (last 1000):</b>\n<pre>{stdout}</pre>\n<b>STDERR (last 2000):</b>\n<pre>{stderr}</pre>",
-        "optimize_menu_title": "⚡️ <b>System Optimization</b>\n\nSelect modules to execute. Your choices are saved for convenience:",
+        "logs_docker_secure_not_available": (
+            "⛔ Reading system logs (journalctl) is not available in Docker (Secure) mode for security reasons."
+        ),
+        "logs_journalctl_not_found": (
+            "⚠️ Command <code>journalctl</code> not found. The 'Recent Events' module cannot work."
+        ),
+        "logs_journalctl_not_found_in_host": (
+            "⚠️ Could not find <code>journalctl</code> on the host machine (/host/usr/bin/journalctl or "
+            "/host/bin/journalctl)."
+        ),
+        "optimize_start": (
+            "⏳ <b>Starting system optimization...</b>\n\nThis is a very long process (5-15 minutes).\nPlease do not "
+            "restart the bot or run other commands."
+        ),
+        "optimize_success": (
+            "✅ <b>Optimization completed successfully!</b>\n\n<b>Last 1000 characters of output (including "
+            "sysctl):</b>\n<pre>{output}</pre>"
+        ),
+        "optimize_fail": (
+            "❌ <b>Error during optimization!</b>\n\n<b>Return Code:</b> {code}\n<b>STDOUT (last "
+            "1000):</b>\n<pre>{stdout}</pre>\n<b>STDERR (last 2000):</b>\n<pre>{stderr}</pre>"
+        ),
+        "optimize_menu_title": (
+            "⚡️ <b>System Optimization</b>\n\nSelect modules to execute. Your choices are saved for convenience:"
+        ),
         "opt_cmd_0": "📦 System update (apt)",
         "opt_cmd_1": "🧹 Cache cleanup (journal, tmp)",
         "opt_cmd_2": "🗑️ Remove Snapd",
@@ -1552,7 +1997,9 @@ STRINGS = {
         "selftest_ssh_source": "(from {source})",
         "selftest_ssh_source_journal": "(from journalctl)",
         "selftest_ssh_header": "\n\n📄 <b>Last SSH login{source}:</b>\n",
-        "selftest_ssh_entry": "👤 User: <b>{user}</b>\n🛡 Method: <b>{method}</b>\n🌍 IP: <b>{flag} {ip}</b>\n⏰ Time: <b>{time}</b>{tz}",
+        "selftest_ssh_entry": (
+            "👤 User: <b>{user}</b>\n🛡 Method: <b>{method}</b>\n🌍 IP: <b>{flag} {ip}</b>\n⏰ Time: <b>{time}</b>{tz}"
+        ),
         "selftest_ssh_parse_fail": "Could not parse log line.",
         "selftest_ssh_not_found": "No entries found.",
         "selftest_ssh_read_error": "⏳ Error reading logs: {error}",
@@ -1560,19 +2007,38 @@ STRINGS = {
         "btn_memstats_check": "🤖 Check Bot RAM usage",
         "callback_stale": "Data updated, please select the command again",
         "selftest_results_header": "🛠 <b>Server Status:</b>\n\n",
-        "selftest_results_body": "📊 CPU: <b>{cpu_val}</b>{cpu_bot_info}\n💾 RAM: <b>{mem_val}</b>{mem_bot_info}\n💽 Disk: <b>{disk_val}</b>{disk_bot_info}\n⏱ Uptime: <b>{uptime}</b>\n{inet_status}\n⌛ Ping ({ping_target}): <b>{ping} ms</b>\n🌐 External IP: <code>{ipv4}</code> / <code>{ipv6}</code>\n📡 Traffic ⬇ <b>{rx}</b> / ⬆ <b>{tx}</b>{reverse_ptr}",
+        "selftest_results_body": (
+            "📊 CPU: <b>{cpu_val}</b>{cpu_bot_info}\n💾 RAM: <b>{mem_val}</b>{mem_bot_info}\n💽 Disk: "
+            "<b>{disk_val}</b>{disk_bot_info}\n⏱ Uptime: <b>{uptime}</b>\n{inet_status}\n⌛ Ping ({ping_target}): "
+            "<b>{ping} ms</b>\n🌐 External IP: <code>{ipv4}</code> / <code>{ipv6}</code>\n📡 Traffic ⬇ <b>{rx}</b> / ⬆ "
+            "<b>{tx}</b>{reverse_ptr}"
+        ),
         "selftest_reverse_ptr": "🏷 PTR Record: {ptr}",
         "selftest_bot_cpu_suffix": "used by bot",
         "selftest_bot_mem_suffix": "- bot",
         "selftest_bot_disk_suffix": "used by bot",
-        "node_selftest_results_body": "📊 CPU: <b>{cpu_val}</b>\n💾 RAM: <b>{mem_val}</b>\n💽 Disk: <b>{disk_val}</b>\n⏱ Uptime: <b>{uptime}</b>\n{inet_status}\n⌛ Ping ({ping_target}): <b>{ping} ms</b>\n🌐 External IP: <code>{ipv4}</code> / <code>{ipv6}</code>\n📡 Traffic ⬇ <b>{rx}</b> / ⬆ <b>{tx}</b>",
+        "node_selftest_results_body": (
+            "📊 CPU: <b>{cpu_val}</b>\n💾 RAM: <b>{mem_val}</b>\n💽 Disk: <b>{disk_val}</b>\n⏱ Uptime: "
+            "<b>{uptime}</b>\n{inet_status}\n⌛ Ping ({ping_target}): <b>{ping} ms</b>\n🌐 External IP: "
+            "<code>{ipv4}</code> / <code>{ipv6}</code>\n📡 Traffic ⬇ <b>{rx}</b> / ⬆ <b>{tx}</b>"
+        ),
         "speedtest_start": "🚀 <b>Starting iperf3...</b>\n\nFinding the closest server. This may take 30-40 seconds.",
-        "speedtest_results": "🚀 <b>Speedtest Results (iperf3):</b>\n\n⬇️ <b>Download:</b> {dl:.2f} Mbps\n⬆️ <b>Upload:</b> {ul:.2f} Mbps\n⏱️ <b>Ping:</b> {ping:.2f} ms\n\n🌍 <b>Location:</b> {server}\n🏢 <b>Server:</b> {provider}",
+        "speedtest_results": (
+            "🚀 <b>Speedtest Results (iperf3):</b>\n\n⬇️ <b>Download:</b> {dl:.2f} Mbps\n⬆️ <b>Upload:</b> {ul:.2f} "
+            "Mbps\n⏱️ <b>Ping:</b> {ping:.2f} ms\n\n🌍 <b>Location:</b> {server}\n🏢 <b>Server:</b> {provider}"
+        ),
         "speedtest_fail": "❌ Error running speedtest:\n<pre>{error}</pre>",
         "speedtest_ookla_starting": "🚀 <b>Starting Speedtest...</b>\n\nThis may take up to a minute.",
-        "speedtest_ookla_results": "🚀 <b>Speedtest Results:</b>\n\n⬇️ <b>Download:</b> {dl:.2f} Mbps\n⬆️ <b>Upload:</b> {ul:.2f} Mbps\n⏱️ <b>Ping:</b> {ping:.1f} ms\n\n🏢 <b>Server:</b> {server} ({location})\n🔗 <b>Details:</b> {url}",
+        "speedtest_ookla_results": (
+            "🚀 <b>Speedtest Results:</b>\n\n⬇️ <b>Download:</b> {dl:.2f} Mbps\n⬆️ <b>Upload:</b> {ul:.2f} Mbps\n⏱️ "
+            "<b>Ping:</b> {ping:.1f} ms\n\n🏢 <b>Server:</b> {server} ({location})\n🔗 <b>Details:</b> {url}"
+        ),
         "speedtest_ookla_parse_error": "❌ Error processing speedtest results: invalid response format.",
-        "speedtest_not_installed": "❌ <b>Speedtest not installed</b>\n\nTo run the speed test, <b>{tool}</b> is required.\n\nRun the installation script:\n<code>bash &lt;(curl -Ls https://raw.githubusercontent.com/jatixs/tgbotvpscp/main/deploy_en.sh)</code>\n\nSelect 'Update bot' to install it automatically.",
+        "speedtest_not_installed": (
+            "❌ <b>Speedtest not installed</b>\n\nTo run the speed test, <b>{tool}</b> is required.\n\nRun the "
+            "installation script:\n<code>bash &lt;(curl -Ls https://raw.githubusercontent.com/jatixs/tgbotvpscp/main/d"
+            "eploy_en.sh)</code>\n\nSelect 'Update bot' to install it automatically."
+        ),
         "iperf_fetch_error": "⚠️ Failed to download the iperf3 server list.",
         "iperf_fetch_error_ru": "⚠️ Failed to download the Russian iperf3 server list.",
         "iperf_parse_error_ru": "⚠️ Error parsing the Russian iperf3 server list (YAML).",
@@ -1598,10 +2064,18 @@ STRINGS = {
         "sshlog_header": "🔐 <b>Last {count} SSH events{source}:</b>\n\n{log_output}",
         "sshlog_not_found": "🔐 No SSH events (login/fail) found{source}.",
         "sshlog_read_error": "⚠️ Error reading SSH log: {error}",
-        "sshlog_entry_success": "✅ <b>Successful login</b>\n👤 User: <b>{user}</b>\n🌍 IP: <b>{flag} {ip}</b>\n⏰ {time}{tz} ({date})",
-        "sshlog_entry_invalid_user": "❌ <b>Invalid user</b>\n👤 Attempt: <b>{user}</b>\n🌍 IP: <b>{flag} {ip}</b>\n⏰ {time}{tz} ({date})",
-        "sshlog_entry_wrong_pass": "❌ <b>Failed password</b>\n👤 User: <b>{user}</b>\n🌍 IP: <b>{flag} {ip}</b>\n⏰ {time}{tz} ({date})",
-        "sshlog_entry_fail_pam": "❌ <b>Failure (PAM)</b>\n👤 User: <b>{user}</b>\n🌍 IP: <b>{flag} {ip}</b>\n⏰ {time}{tz} ({date})",
+        "sshlog_entry_success": (
+            "✅ <b>Successful login</b>\n👤 User: <b>{user}</b>\n🌍 IP: <b>{flag} {ip}</b>\n⏰ {time}{tz} ({date})"
+        ),
+        "sshlog_entry_invalid_user": (
+            "❌ <b>Invalid user</b>\n👤 Attempt: <b>{user}</b>\n🌍 IP: <b>{flag} {ip}</b>\n⏰ {time}{tz} ({date})"
+        ),
+        "sshlog_entry_wrong_pass": (
+            "❌ <b>Failed password</b>\n👤 User: <b>{user}</b>\n🌍 IP: <b>{flag} {ip}</b>\n⏰ {time}{tz} ({date})"
+        ),
+        "sshlog_entry_fail_pam": (
+            "❌ <b>Failure (PAM)</b>\n👤 User: <b>{user}</b>\n🌍 IP: <b>{flag} {ip}</b>\n⏰ {time}{tz} ({date})"
+        ),
         "top_header": "🔥 <b>Top processes by CPU load:</b>\n\n{output}",
         "top_fail": "❌ Error getting process list:\n<pre>{error}</pre>",
         "traffic_stop": "✅ Traffic monitoring stopped.",
@@ -1617,23 +2091,46 @@ STRINGS = {
         "btn_stop_traffic": "⏹ Stop",
         "traffic_stopped_alert": "Traffic monitoring stopped.",
         "update_start": "🔄 Server updating... This may take a few minutes.",
-        "update_confirm": "⚠️ <b>System Update</b>\n\nThe following command will be executed:\n<code>sudo apt update && sudo apt upgrade -y && sudo apt autoremove -y && sudo apt clean</code>\n\nContinue?",
+        "update_confirm": (
+            "⚠️ <b>System Update</b>\n\nThe following command will be executed:\n<code>sudo apt update && sudo apt "
+            "upgrade -y && sudo apt autoremove -y && sudo apt clean</code>\n\nContinue?"
+        ),
         "btn_confirm_update": "Confirm",
         "update_success": "✅ Update complete:\n<pre>{output}</pre>",
         "update_fail": "❌ Error during update (Code: {code}):\n<pre>{error}</pre>",
         "uptime_text": "⏱ Uptime: <b>{uptime}</b>",
         "uptime_fail": "⚠️ Error getting uptime: {error}",
-        "agent_uptime_report": "<b>Uptime / Downtime: Main Server</b>\nCurrent server uptime: <b>{os_uptime}</b>\nLast outage: <b>{last_downtime}</b>\nLast reboot: <b>{last_reboot}</b>\nOnline: <b>{total_uptime}</b>\nTotal downtime: <b>{total_downtime}</b>\nNetwork downtime: <b>{internet_downtime}</b>\nPhysical downtime: <b>{physical_downtime}</b>",
-        "node_uptime_report": "<b>Uptime / Downtime: {name}</b>\nCurrent server uptime: <b>{current_uptime}</b>\nLast outage: <b>{last_downtime}</b>\nLast reboot: <b>{last_reboot}</b>\nOnline: <b>{total_uptime}</b>\nTotal downtime: <b>{total_downtime}</b>\nNetwork downtime: <b>{internet_downtime}</b>\nPhysical downtime: <b>{physical_downtime}</b>{extra}",
+        "agent_uptime_report": (
+            "<b>Uptime / Downtime: Main Server</b>\nCurrent server uptime: <b>{os_uptime}</b>\nLast outage: "
+            "<b>{last_downtime}</b>\nLast reboot: <b>{last_reboot}</b>\nOnline: <b>{total_uptime}</b>\nTotal downtime: "
+            "<b>{total_downtime}</b>\nNetwork downtime: <b>{internet_downtime}</b>\nPhysical downtime: "
+            "<b>{physical_downtime}</b>"
+        ),
+        "node_uptime_report": (
+            "<b>Uptime / Downtime: {name}</b>\nCurrent server uptime: <b>{current_uptime}</b>\nLast outage: "
+            "<b>{last_downtime}</b>\nLast reboot: <b>{last_reboot}</b>\nOnline: <b>{total_uptime}</b>\nTotal downtime: "
+            "<b>{total_downtime}</b>\nNetwork downtime: <b>{internet_downtime}</b>\nPhysical downtime: "
+            "<b>{physical_downtime}</b>{extra}"
+        ),
         "node_uptime_not_recorded": "not recorded",
         "node_uptime_status_online": "Online",
         "node_uptime_status_offline": "Offline",
         "node_uptime_status_restarting": "Restarting",
-        "node_uptime_pending_reason": "⏳ Current outage: <b>{current_downtime}</b>\nThe reason will be determined after the node reconnects.",
+        "node_uptime_pending_reason": (
+            "⏳ Current outage: <b>{current_downtime}</b>\nThe reason will be determined after the node reconnects."
+        ),
         "node_uptime_rebooting_now": "🔄 Current reboot downtime: <b>{current_downtime}</b>",
-        "vless_prompt_file": "📤 <b>Send your Xray configuration file (JSON) OR a vless:// link</b>\n\n<i>Important: The JSON file must contain a working outbound configuration with Reality. A link will be converted to a JSON config for import.</i>",
-        "vless_error_not_json": "⛔ <b>Error:</b> File must be in <code>.json</code> format.\n\nPlease try sending the file again.",
-        "vless_prompt_name": "✅ JSON file received.\n\nNow, <b>enter a name</b> for this VLESS link (e.g., 'My_Server_1'):",
+        "vless_prompt_file": (
+            "📤 <b>Send your Xray configuration file (JSON) OR a vless:// link</b>\n\n<i>Important: The JSON file must "
+            "contain a working outbound configuration with Reality. A link will be converted to a JSON config for "
+            "import.</i>"
+        ),
+        "vless_error_not_json": (
+            "⛔ <b>Error:</b> File must be in <code>.json</code> format.\n\nPlease try sending the file again."
+        ),
+        "vless_prompt_name": (
+            "✅ JSON file received.\n\nNow, <b>enter a name</b> for this VLESS link (e.g., 'My_Server_1'):"
+        ),
         "vless_error_file_processing": "⚠️ An error occurred while processing the file: {error}",
         "vless_error_no_json_session": "⚠️ Error: JSON data not found in session. Please try again from the beginning.",
         "vless_success_caption": "✅ Your VLESS link named '<b>{name}</b>' is ready:\n\n<code>{url}</code>",
@@ -1643,7 +2140,9 @@ STRINGS = {
         "vless_error_not_text": "⛔ Please send a <b>text name</b>.",
         "xray_detecting": "🔍 Detecting installed Xray client...",
         "xray_detect_fail": "❌ Could not detect a supported Xray client (Marzban, Amnezia, 3X-UI). Update aborted.",
-        "xray_detected_start_update": "✅ Detected: <b>{client}</b> (container: <code>{container}</code>).\n\nUpdate Xray?",
+        "xray_detected_start_update": (
+            "✅ Detected: <b>{client}</b> (container: <code>{container}</code>).\n\nUpdate Xray?"
+        ),
         "xray_detected_start_update_native": "✅ Detected: <b>{client}</b>.\n\nUpdate Xray?",
         "btn_confirm_xray_update": "Confirm",
         "xray_updating": "🔄 Updating {client}... This may take a few minutes.",
@@ -1651,18 +2150,27 @@ STRINGS = {
         "xray_update_success": "✅ Xray for <b>{client}</b> successfully updated to version <b>{version}</b>",
         "xray_error_generic": "⚠️ <b>Xray Update Error:</b>\n\n{error}",
         "xray_version_unknown": "unknown",
-        "nodes_menu_header": "🖥 <b>Your Server List (Nodes):</b>\n\nSelect a server to view details or manage, or use the buttons below:",
+        "nodes_menu_header": (
+            "🖥 <b>Your Server List (Nodes):</b>\n\nSelect a server to view details or manage, or use the buttons below:"
+        ),
         "node_status_active": "Active 🟢",
         "node_status_offline": "Offline 🔴",
         "node_status_restarting": "Restarting 🔵",
         "node_last_seen": "Last active: {time}",
-        "node_details_offline": "🔴 <b>Server: {name}</b>\nStatus: <b>Offline</b>\nLast Seen: <b>{last_seen}</b>\nIP: {ip}\n\n📊 <b>Last Known Stats:</b>\nCPU: {cpu}%\nRAM: {ram}%\nDisk: {disk}%\n\n{uptime_report}",
+        "node_details_offline": (
+            "🔴 <b>Server: {name}</b>\nStatus: <b>Offline</b>\nLast Seen: <b>{last_seen}</b>\nIP: {ip}\n\n📊 <b>Last "
+            "Known Stats:</b>\nCPU: {cpu}%\nRAM: {ram}%\nDisk: {disk}%\n\n{uptime_report}"
+        ),
         "node_restarting_alert": "🔵 Server '{name}' is restarting. Please wait 1-2 minutes.",
         "node_management_menu": "🟢 <b>Managing Server: {name}</b>\nIP: {ip}\nUptime: {uptime}\n\nSelect an action:",
         "node_cmd_sent": "Command '{cmd}' sent to server '{name}'.",
         "node_btn_add": "➕ Add Node",
         "node_btn_delete": "➖ Delete Node",
-        "node_add_success_token": "✅ <b>Node Created!</b>\n\nName: <b>{name}</b>\nToken: <code>{token}</code>\n\n<b>Installation command:</b>\n<pre><code class='language-bash'>{command}</code></pre>\n\n<i>Paste this command into your server terminal.</i>",
+        "node_add_success_token": (
+            "✅ <b>Node Created!</b>\n\nName: <b>{name}</b>\nToken: <code>{token}</code>\n\n<b>Installation "
+            "command:</b>\n<pre><code class='language-bash'>{command}</code></pre>\n\n<i>Paste this command into your "
+            "server terminal.</i>"
+        ),
         "node_delete_select": "🗑 <b>Delete Node</b>\n\nSelect a server you want to delete:",
         "node_deleted": "✅ Node '{name}' successfully deleted.",
         "node_traffic_stopped_alert": "✅ Traffic monitoring for node '{name}' stopped.",
@@ -1704,7 +2212,11 @@ STRINGS = {
         "unit_hour_short": "h",
         "unit_minute_short": "m",
         "unit_second_short": "s",
-        "start_support_message": 'This is an open-source project, the author is <a href="https://t.me/faridshykhaliev">@faridshykhaliev</a>. If you wish, you can support the author. This motivates the author to continue developing the project.',
+        "start_support_message": (
+            'This is an open-source project, the author is <a href="https://t.me/faridshykhaliev">@faridshykhaliev</'
+            'a>. If you wish, you can support the author. This motivates the author to continue developing the '
+            'project.'
+        ),
         "start_support_button": " ❤️ Support the developer",
         "web_add_user_prompt": "Enter User Telegram ID:",
         "web_title": "Bot Web-agent",
@@ -1903,7 +2415,9 @@ STRINGS = {
         "web_notifications_title": "Notifications",
         "web_clear_notifications": "Clear all",
         "web_push_title": "Web Push",
-        "web_push_desc": "Background Push notifications for browsers and PWA (Android, iOS PWA, PC) even when the app is closed.",
+        "web_push_desc": (
+            "Background Push notifications for browsers and PWA (Android, iOS PWA, PC) even when the app is closed."
+        ),
         "web_push_status_active": "Active",
         "web_push_status_inactive": "Disabled",
         "web_push_status_waiting": "Waiting for confirmation",
@@ -2000,11 +2514,16 @@ STRINGS = {
         "web_logs_cleared_alert": "Cleared!",
         "web_hint_cpu_threshold": "The percentage of CPU usage above which a notification will be sent (minimum 50%).",
         "web_hint_ram_threshold": "The percentage of RAM usage above which a notification will be sent (minimum 50%).",
-        "web_hint_disk_threshold": "The percentage of disk usage above which a notification will be sent (minimum 50%).",
+        "web_hint_disk_threshold": (
+            "The percentage of disk usage above which a notification will be sent (minimum 50%)."
+        ),
         "web_hint_traffic_interval": "Frequency of current traffic speed updates in Telegram (minimum 5 sec).",
         "web_hint_services_interval": "Frequency of service status updates in the Web Panel (minimum 2 sec).",
         "web_hint_ping_interval": "Frequency of ping checks to 8.8.8.8 (minimum 10 sec).",
-        "web_hint_node_timeout": "Time in seconds after which a Node (remote server) without response is considered offline and generates an alert (minimum 20 sec).",
+        "web_hint_node_timeout": (
+            "Time in seconds after which a Node (remote server) without response is considered offline and generates "
+            "an alert (minimum 20 sec)."
+        ),
         "web_hint_cpu_usage": "Current utilization of the Central Processing Unit.",
         "web_hint_ram_usage": "Current RAM utilization (in percentage).",
         "web_hint_disk_usage": "Current disk space usage (on the root partition '/').",
@@ -2057,6 +2576,7 @@ STRINGS = {
         "web_error_loading_sessions": "Error loading sessions",
         "web_status_restart": "RESTARTING",
         "web_click_copy": "Click text to copy",
+        "web_server_name_placeholder": "Server name",
         "web_weak_conn": "Weak internet connection...",
         "web_conn_problem": "Possible internet connection problems",
         "web_refresh_stream": "Refresh",
@@ -2099,13 +2619,25 @@ STRINGS = {
         "btn_backup_logs": "📜 Logs",
         "btn_backup_nodes": "🖥 Nodes",
         "backup_in_dev": "🛠 Under development.",
-        "traffic_backup_explanation": "ℹ️ <b>How it works:</b>\n<i>• Backups are auto-created every {auto_interval}.\n• You can create a restore point manually.\n• Traffic restores from the latest file on reboot.</i>\n\n",
+        "traffic_backup_explanation": (
+            "ℹ️ <b>How it works:</b>\n<i>• Backups are auto-created every {auto_interval}.\n• You can create a restore "
+            "point manually.\n• Traffic restores from the latest file on reboot.</i>\n\n"
+        ),
         "traffic_backup_menu_title": "<b>📶 Traffic Backup Management</b>",
-        "config_backup_explanation": "ℹ️ <b>How it works:</b>\n<i>• Backups are auto-created every {auto_interval}.\n• A snapshot of the config directory is saved.\n• Only 5 latest copies are kept.</i>\n\n",
+        "config_backup_explanation": (
+            "ℹ️ <b>How it works:</b>\n<i>• Backups are auto-created every {auto_interval}.\n• A snapshot of the config "
+            "directory is saved.\n• Only 5 latest copies are kept.</i>\n\n"
+        ),
         "config_backup_menu_title": "<b>⚙️ Config Backup Management</b>",
-        "logs_backup_explanation": "ℹ️ <b>How it works:</b>\n<i>• Backups are auto-created every {auto_interval}.\n• Logs directory is archived (excluding backup folders).\n• Only 5 latest copies are kept.</i>\n\n",
+        "logs_backup_explanation": (
+            "ℹ️ <b>How it works:</b>\n<i>• Backups are auto-created every {auto_interval}.\n• Logs directory is "
+            "archived (excluding backup folders).\n• Only 5 latest copies are kept.</i>\n\n"
+        ),
         "logs_backup_menu_title": "<b>📜 Logs Backup Management</b>",
-        "nodes_backup_explanation": "ℹ️ <b>How it works:</b>\n<i>• Backups are auto-created every {auto_interval}.\n• Node DB and legacy nodes.json (if present) are saved.\n• Only 5 latest copies are kept.</i>\n\n",
+        "nodes_backup_explanation": (
+            "ℹ️ <b>How it works:</b>\n<i>• Backups are auto-created every {auto_interval}.\n• Node DB and legacy "
+            "nodes.json (if present) are saved.\n• Only 5 latest copies are kept.</i>\n\n"
+        ),
         "nodes_backup_menu_title": "<b>🖥 Nodes Backup Management</b>",
         "no_backups": "No backups available.",
         "btn_create_backup": "➕ Create Backup",
@@ -2132,11 +2664,17 @@ STRINGS = {
         "backup_toggle_disabled_toast": "Auto-backup disabled.",
         "backup_next_due_alert": "Next backup due in {value}.",
         "backup_delete_menu_text": "<b>🗑 Backup Deletion</b>\n\nSelect a category to delete or restore a backup file.",
-        "backup_delete_all_confirm_text": "⚠️ <b>Delete Confirmation</b>\n\nAre you sure you want to delete <b>all</b> backups (traffic, config, logs, nodes)?",
+        "backup_delete_all_confirm_text": (
+            "⚠️ <b>Delete Confirmation</b>\n\nAre you sure you want to delete <b>all</b> backups (traffic, config, "
+            "logs, nodes)?"
+        ),
         "backup_delete_all_done": "Deleted backups: {count}",
         "backup_restored": "✅ Backup restored successfully.",
         "backup_restore_failed": "❌ Failed to restore backup.",
-        "backup_timer_settings_text": "<b>⏱ Auto-backup Timer Settings</b>\n\nCurrent value: <b>{current}</b>\n\n• Up to 10 minutes step: 30 seconds\n• After 10 minutes: + doubles, - halves\n• Below 30 seconds: auto-backup is disabled",
+        "backup_timer_settings_text": (
+            "<b>⏱ Auto-backup Timer Settings</b>\n\nCurrent value: <b>{current}</b>\n\n• Up to 10 minutes step: 30 "
+            "seconds\n• After 10 minutes: + doubles, - halves\n• Below 30 seconds: auto-backup is disabled"
+        ),
         "time_part_days": "{value}d",
         "time_part_hours": "{value}h",
         "time_part_minutes": "{value}m",
@@ -2165,7 +2703,10 @@ STRINGS = {
         "web_seo_keywords_label": "Keywords",
         "web_seo_lock_label": "Lock Configuration Forever",
         "web_seo_lock_desc": "If checked, this button will disappear forever.",
-        "web_meta_lock_confirm": "WARNING: You are about to lock SEO settings forever. The SEO Config button will disappear and you won't be able to change this data anymore. Continue?",
+        "web_meta_lock_confirm": (
+            "WARNING: You are about to lock SEO settings forever. The SEO Config button will disappear and you won't "
+            "be able to change this data anymore. Continue?"
+        ),
         "web_seo_btn_default": "Default",
         "web_seo_paste_help": "Paste image (Ctrl+V) supported",
         "web_image_pasted": "Image pasted from clipboard!",
@@ -2173,25 +2714,43 @@ STRINGS = {
         "web_meta_locked_alert": "Settings saved and LOCKED forever. Reloading...",
         "web_image_uploaded": "Image uploaded successfully!",
         "login_access_denied": "Access Denied",
-        "login_unauthorized": "User <b>@{username}</b> is not authorized.<br><br>Please ask the administrator to add your ID: <b>{id}</b>",
+        "login_unauthorized": (
+            "User <b>@{username}</b> is not authorized.<br><br>Please ask the administrator to add your ID: <b>{id}</b>"
+        ),
         "login_webapp_auth_failed": "Web App auth failed",
         "login_webapp_auth_error": "Web App Auth Error",
-        "traffic_report_node": "📡 <b>Traffic:</b>\n⬇️ Inbound: {rx}\n⬆️ Outbound: {tx}\n\n⚡️ <b>Speed:</b>\n⬇️ {speed_rx} Mbit/s\n⬆️ {speed_tx} Mbit/s",
+        "traffic_report_node": (
+            "📡 <b>Traffic:</b>\n⬇️ Inbound: {rx}\n⬆️ Outbound: {tx}\n\n⚡️ <b>Speed:</b>\n⬇️ {speed_rx} Mbit/s\n⬆️ "
+            "{speed_tx} Mbit/s"
+        ),
         "node_response_template": "🖥 <b>Response from {name}:</b>\n\n{text}",
         "notif_menu_title": "🔔 <b>Notification Center</b>\n\nSelect a section:",
         "notif_btn_global": "🌐 Global Settings",
         "notif_btn_nodes": "🖥 Node Settings",
         "notif_global_title": "🌐 <b>Global Settings</b>\n\nThese settings apply to all nodes unless overridden.",
         "notif_nodes_list_title": "🖥 <b>Select a node to configure:</b>",
-        "notif_node_settings_title": "⚙️ <b>Settings for node: {name}</b>\n\nToggle notifications specifically for this server.",
+        "notif_node_settings_title": (
+            "⚙️ <b>Settings for node: {name}</b>\n\nToggle notifications specifically for this server."
+        ),
         "notif_override_on": "Custom settings for '{name}' saved.",
         "notif_btn_toggle_all_agent": "🤖 Toggle All Agent",
         "notif_btn_toggle_all_nodes": "🌐 Toggle All Nodes",
         "notif_all_agent_switched": "Agent Notifications: {status}",
         "notif_all_nodes_switched": "Global Node Notifications: {status}",
-        "alert_ssh_login_node": "🔔 <b>SSH login on node</b>\n🌐 <b>Node:</b> {node_name}\n👤 <b>User:</b> {user}\n🛡 <b>Method:</b> {method}\n🌍 <b>IP:</b> {ip_flag} {ip}\n⏰ <b>Time:</b> {node_time} ({node_tz}) / 📍 {server_time} {server_tz}",
-        "alert_agent_down": "🚨 <b>CRITICAL: Main agent (primary server) is UNREACHABLE!</b>\n\n🌐 <b>Reported by node:</b> {node_name}\n💭 <b>Status:</b> Agent unreachable (no heartbeat response)\n⚠️ <b>Action:</b> Check main server availability and bot service status",
-        "alert_agent_recovered": "✅ <b>Main agent recovered!</b>\n\n💚 <b>Status:</b> All nodes successfully connected to agent\n📡 <b>System stabilized</b>",
+        "alert_ssh_login_node": (
+            "🔔 <b>SSH login on node</b>\n🌐 <b>Node:</b> {node_name}\n👤 <b>User:</b> {user}\n🛡 <b>Method:</b> "
+            "{method}\n🌍 <b>IP:</b> {ip_flag} {ip}\n⏰ <b>Time:</b> {node_time} ({node_tz}) / 📍 {server_time} "
+            "{server_tz}"
+        ),
+        "alert_agent_down": (
+            "🚨 <b>CRITICAL: Main agent (primary server) is UNREACHABLE!</b>\n\n🌐 <b>Reported by node:</b> "
+            "{node_name}\n💭 <b>Status:</b> Agent unreachable (no heartbeat response)\n⚠️ <b>Action:</b> Check main "
+            "server availability and bot service status"
+        ),
+        "alert_agent_recovered": (
+            "✅ <b>Main agent recovered!</b>\n\n💚 <b>Status:</b> All nodes successfully connected to agent\n📡 <b>System "
+            "stabilized</b>"
+        ),
         "web_nodes_monitor_title": "Nodes Monitor",
         "web_nodes_monitor_mass_actions": "Mass Actions",
         "web_nodes_monitor_select_all": "Select All",
@@ -2275,7 +2834,10 @@ STRINGS = {
         "web_nodes_monitor_confirm_reboot": "Are you sure you want to reboot this server?",
         "node_reboot_confirm": "⚠️ Reboot server <b>{name}</b>?\n\nThe server will be temporarily unavailable.",
         "node_update_confirm": "⚠️ Update system on server <b>{name}</b>?\n\nThe update may take some time.",
-        "node_service_restart_confirm": "⚠️ Restart service <b>{service}</b> on server <b>{name}</b>?\n\nThe service will be temporarily unavailable.",
+        "node_service_restart_confirm": (
+            "⚠️ Restart service <b>{service}</b> on server <b>{name}</b>?\n\nThe service will be temporarily "
+            "unavailable."
+        ),
         "web_nodes_monitor_confirm_mass_reboot": "Are you sure you want to reboot selected servers?",
         "web_nodes_monitor_confirm_mass_command": "Execute {command} on {count} servers?",
         "web_nodes_monitor_confirm_service": "Execute {action} for service {name}?",
@@ -2300,7 +2862,10 @@ STRINGS = {
         "web_notif_node_label": "Node",
         "web_notif_nodes_list_title": "Select a node for individual configuration:",
         "web_notif_node_settings_title": "Individual settings override global rules for this server.",
-        "web_notif_menu_desc": "Here you can flexibly configure the notification system. Global rules apply to the main server and all nodes by default. If you need to override alerts for a specific node, go to individual settings.",
+        "web_notif_menu_desc": (
+            "Here you can flexibly configure the notification system. Global rules apply to the main server and all "
+            "nodes by default. If you need to override alerts for a specific node, go to individual settings."
+        ),
         "web_terminal_btn": "Terminal",
         "web_terminal_title": "Web Terminal (SSH)",
         "web_terminal_ip": "IP Address:",
@@ -2345,7 +2910,9 @@ STRINGS = {
         "web_terminal_err_missing_host_user": "Missing host or username",
         "web_terminal_err_access_denied": "Access denied: Unknown host",
         "web_terminal_err_invalid_key": "Invalid SSH Key",
-        "web_terminal_err_bcrypt_required": "The bcrypt package is required to decrypt OpenSSH keys with KDF. Install it: pip install bcrypt",
+        "web_terminal_err_bcrypt_required": (
+            "The bcrypt package is required to decrypt OpenSSH keys with KDF. Install it: pip install bcrypt"
+        ),
         "web_terminal_err_passphrase_required": "Passphrase is required or invalid passphrase provided",
         "web_terminal_passphrase_placeholder": "Passphrase",
         "web_terminal_unit_hour": "h",
@@ -2353,8 +2920,16 @@ STRINGS = {
         "web_ping_error_title": "Error: ping unavailable",
         "web_ping_error_desc": "The system could not measure network latency using primary or fallback methods.",
         "web_ping_how_to_fix_btn": "How to fix?",
-        "web_ping_fix_tcp": "<b>TCP</b> mode is selected.<br><br>1. Ensure your provider's firewall does not block outbound traffic to port <b>53</b>.<br>2. Make sure the <code>ping</code> utility is installed (the system tried an ICMP fallback, but it also failed).",
-        "web_ping_fix_http": "<b>HTTP</b> mode is selected.<br><br>1. Ensure the server has internet access (port <b>443</b>).<br>2. Make sure the <code>ping</code> utility is installed (the system tried an ICMP fallback, but it also failed).",
+        "web_ping_fix_tcp": (
+            "<b>TCP</b> mode is selected.<br><br>1. Ensure your provider's firewall does not block outbound traffic "
+            "to port <b>53</b>.<br>2. Make sure the <code>ping</code> utility is installed (the system tried an ICMP "
+            "fallback, but it also failed)."
+        ),
+        "web_ping_fix_http": (
+            "<b>HTTP</b> mode is selected.<br><br>1. Ensure the server has internet access (port <b>443</b>).<br>2. "
+            "Make sure the <code>ping</code> utility is installed (the system tried an ICMP fallback, but it also "
+            "failed)."
+        ),
         "billing_setup": "Setup billing",
         "billing_change_amount": "Change amount",
         "billing_change_currency": "Change currency",
@@ -2365,28 +2940,56 @@ STRINGS = {
         "billing_shift_date": "Shift payment date",
         "billing_prompt_amount": "Enter the new billing amount:",
         "billing_prompt_date_shift": "How many days to shift the payment date? (Enter a number)",
-        "billing_notification": "⚠️ Payment reminder! Server: {node_name} ({provider}). To pay: {amount} {currency} by {date}.",
+        "billing_notification": (
+            "⚠️ Payment reminder! Server: {node_name} ({provider}). To pay: {amount} {currency} by {date}."
+        ),
         "btn_billing": "💳 Billing",
         "billing_toggle_reminder": "Payment Reminder",
         "billing_date_not_set": "Not set",
         "billing_free": "Free",
         "billing_date_past_error": "Date cannot be in the past. Please enter a date starting from today.",
         "billing_menu_text": "💳 <b>{name}</b>\n\n💰 <b>Amount due:</b> {amount}\n📅 <b>Payment date:</b> {date}",
-        "billing_menu_text_node": "💳 <b>{name}</b>\n🏢 <b>Provider:</b> {provider}\n\n💰 <b>Amount due:</b> {amount}\n📅 <b>Payment date:</b> {date}",
+        "billing_menu_text_node": (
+            "💳 <b>{name}</b>\n🏢 <b>Provider:</b> {provider}\n\n💰 <b>Amount due:</b> {amount}\n📅 <b>Payment date:</b> "
+            "{date}"
+        ),
         "billing_menu_header": "💳 <b>Server Billing</b>\nSelect a server to manage payments:",
         "master_server_name": "My Server (Agent)",
         "alert_node_status_restarting": "🔄 Restarting",
         "alert_node_status_offline": "🔴 Offline",
         "alert_node_status_online": "🟢 Online",
-        "alert_node_broadcast_down": "⚠️ <b>Attention, technical issues!</b>\nNode <b>{node_name}</b> is temporarily unavailable.\n\n<b>Current Server Status:</b>\n{list}",
-        "alert_node_broadcast_up": "✅ <b>Great news!</b>\nNode <b>{node_name}</b> is back online and operating normally!\n\n<b>Current Server Status:</b>\n{list}",
+        "alert_node_broadcast_down": (
+            "⚠️ <b>Attention, technical issues!</b>\nNode <b>{node_name}</b> is temporarily unavailable.\n\n<b>Current "
+            "Server Status:</b>\n{list}"
+        ),
+        "alert_node_broadcast_up": (
+            "✅ <b>Great news!</b>\nNode <b>{node_name}</b> is back online and operating normally!\n\n<b>Current Server "
+            "Status:</b>\n{list}"
+        ),
         "alert_btn_settings": "⚙️ Settings",
-        "alert_welcome_new": "👋 Welcome!\n\nYou are now subscribed to admin notifications.\n⚠️ <b>Attention:</b> You can only write to this bot <b>in reply</b> to messages from the admin (use Telegram's «Reply» feature).\nThe bot does not accept regular messages.",
-        "alert_welcome_existing": "✅ You are already subscribed to notifications.\n⚠️ Reminder: to write to us, use the «Reply» function on any message from the admin.",
-        "alert_settings_text": "⚙️ <b>Notification Settings</b>\n\nHere you can choose which servers to receive automated system notifications from.",
-        "alert_reply_error_not_reply": "⚠️ Error: please use the <b>«Reply»</b> function on a message from the admin so we can receive your response.",
-        "alert_reply_error_self": "⚠️ Error: You replied to your own message. Please reply to a message from the admin.",
-        "alert_reply_error_bot": "⚠️ Error: You replied to a system bot message. Please reply to a message from the admin.",
+        "alert_welcome_new": (
+            "👋 Welcome!\n\nYou are now subscribed to admin notifications.\n⚠️ <b>Attention:</b> You can only write to "
+            "this bot <b>in reply</b> to messages from the admin (use Telegram's «Reply» feature).\nThe bot does not "
+            "accept regular messages."
+        ),
+        "alert_welcome_existing": (
+            "✅ You are already subscribed to notifications.\n⚠️ Reminder: to write to us, use the «Reply» function on "
+            "any message from the admin."
+        ),
+        "alert_settings_text": (
+            "⚙️ <b>Notification Settings</b>\n\nHere you can choose which servers to receive automated system "
+            "notifications from."
+        ),
+        "alert_reply_error_not_reply": (
+            "⚠️ Error: please use the <b>«Reply»</b> function on a message from the admin so we can receive your "
+            "response."
+        ),
+        "alert_reply_error_self": (
+            "⚠️ Error: You replied to your own message. Please reply to a message from the admin."
+        ),
+        "alert_reply_error_bot": (
+            "⚠️ Error: You replied to a system bot message. Please reply to a message from the admin."
+        ),
         "alert_flood_wait": "⏳ Please wait a few seconds before sending the next message.",
         "alert_msg_sent": "✅ Message sent.",
         "alert_btn_notifications_disabled": "🔕 Notifications: Disabled",
@@ -2395,17 +2998,39 @@ STRINGS = {
         "alert_btn_mute_all_off": "🔔 All messages: Active",
         "alert_btn_broadcasts_on": "🔔 Broadcasts: Enabled",
         "alert_btn_broadcasts_off": "🔕 Broadcasts: Disabled",
-        "alert_mute_all_warning": "🤫 <b>Activating Total Radio Silence?</b>\n\nAre you sure you want to mute <b>all</b> messages?\n\nNot only announcements, but also <b>real server down alerts and critical incident notifications</b> will no longer be delivered to this chat! The datacenter could be on fire while you sleep peacefully, completely unaware.\n\nMute everything?",
+        "alert_mute_all_warning": (
+            "🤫 <b>Activating Total Radio Silence?</b>\n\nAre you sure you want to mute <b>all</b> messages?\n\nNot "
+            "only announcements, but also <b>real server down alerts and critical incident notifications</b> will no "
+            "longer be delivered to this chat! The datacenter could be on fire while you sleep peacefully, "
+            "completely unaware.\n\nMute everything?"
+        ),
         "alert_btn_confirm_mute": "✅ OK",
         "alert_btn_cancel_mute": "❌ Cancel",
         "alert_mute_all_confirmed": "🔕 All messages muted. Peace and quiet!",
         "alert_mute_all_cancelled": "🔔 Mute cancelled.",
         "alert_unmuted_all_notify": "🔔 Notifications active!",
-        "alert_broadcast_err_unsupported": "⚠️ <b>This message type is not supported for broadcasting.</b>\n\nPlease use standard text or media (photo, video, document, audio, voice, video note, sticker, animation, or poll).",
-        "alert_reaction_notify": "❤️ <b>Reaction to message</b>\n👤 <b>{user_name}</b> ({username_str})\n🆔 ID: <code>{user_id}</code>\n━━━━━━━━━━━━━━━━━━━━━━━━\nReaction: <b>{reaction}</b>",
-        "alert_reaction_removed": "💔 <b>Reaction removed</b>\n👤 <b>{user_name}</b> ({username_str})\n🆔 ID: <code>{user_id}</code>\n━━━━━━━━━━━━━━━━━━━━━━━━\nWas: {old_reaction}",
-        "alert_poll_answer_notify": "📊 <b>Poll answer</b>\n👤 <b>{user_name}</b> ({username_str})\n🆔 ID: <code>{user_id}</code>\n━━━━━━━━━━━━━━━━━━━━━━━━\n<b>Poll:</b> {question}\n<b>Selection:</b> <b>{options}</b>",
-        "alert_poll_answer_retracted": "📊 <b>Poll vote retracted</b>\n👤 <b>{user_name}</b> ({username_str})\n🆔 ID: <code>{user_id}</code>\n━━━━━━━━━━━━━━━━━━━━━━━━\n<b>Poll:</b> {question}\n<i>Client retracted their vote.</i>",
+        "alert_broadcast_err_unsupported": (
+            "⚠️ <b>This message type is not supported for broadcasting.</b>\n\nPlease use standard text or media "
+            "(photo, video, document, audio, voice, video note, sticker, animation, or poll)."
+        ),
+        "alert_reaction_notify": (
+            "❤️ <b>Reaction to message</b>\n👤 <b>{user_name}</b> ({username_str})\n🆔 ID: "
+            "<code>{user_id}</code>\n━━━━━━━━━━━━━━━━━━━━━━━━\nReaction: <b>{reaction}</b>"
+        ),
+        "alert_reaction_removed": (
+            "💔 <b>Reaction removed</b>\n👤 <b>{user_name}</b> ({username_str})\n🆔 ID: "
+            "<code>{user_id}</code>\n━━━━━━━━━━━━━━━━━━━━━━━━\nWas: {old_reaction}"
+        ),
+        "alert_poll_answer_notify": (
+            "📊 <b>Poll answer</b>\n👤 <b>{user_name}</b> ({username_str})\n🆔 ID: "
+            "<code>{user_id}</code>\n━━━━━━━━━━━━━━━━━━━━━━━━\n<b>Poll:</b> {question}\n<b>Selection:</b> "
+            "<b>{options}</b>"
+        ),
+        "alert_poll_answer_retracted": (
+            "📊 <b>Poll vote retracted</b>\n👤 <b>{user_name}</b> ({username_str})\n🆔 ID: "
+            "<code>{user_id}</code>\n━━━━━━━━━━━━━━━━━━━━━━━━\n<b>Poll:</b> {question}\n<i>Client retracted their "
+            "vote.</i>"
+        ),
         "alert_poll_results_header": "📊 <b>Poll Results:</b>\n<i>\"{question}\"</i>\n",
         "alert_poll_total_voters": "👥 Total votes: <b>{total}</b>",
         "alert_reactions_header": "❤️ <b>Subscribers Reactions:</b>\n",
@@ -2436,7 +3061,10 @@ STRINGS = {
         "alert_btn_button_info": "🔘 Button: {info}…",
         "alert_btn_send_all": "✅ Send to all",
         "alert_btn_edit": "✏️ Edit",
-        "alert_broadcast_params_title": "⚠️ <b>Broadcast Parameters</b>\n\n👥 Recipients: <b>{count}</b>\n📌 Pin for all: <b>{pin}</b>\n{sound}\n{button}\n\nAdjust options below and click <b>Send to all</b>:",
+        "alert_broadcast_params_title": (
+            "⚠️ <b>Broadcast Parameters</b>\n\n👥 Recipients: <b>{count}</b>\n📌 Pin for all: "
+            "<b>{pin}</b>\n{sound}\n{button}\n\nAdjust options below and click <b>Send to all</b>:"
+        ),
         "alert_sound_line_silent": "\n🔕 Delivery: <b>Silent</b>",
         "alert_sound_line_loud": "\n🔔 Delivery: <b>With sound</b>",
         "alert_button_line_set": "\n🔘 Button: <b>{title}</b> (<code>{url}</code>)",
@@ -2445,31 +3073,65 @@ STRINGS = {
         "alert_no": "No",
         "alert_admin_access_denied": "⛔ Access denied",
         "alert_admin_no_subscribers": "📭 No subscribers to broadcast to.",
-        "alert_broadcast_prompt": "📣 <b>Broadcast</b>\n\nSubscribers: <b>{count}</b>\n\nSend message to broadcast (text, photo, video, etc.):",
-        "alert_subscribers_title": "📣 <b>Alert Module — Subscribers</b>\n\n👥 Total: <b>{total}</b>\n📄 Page {page} of {total_pages}\n\n{list}\n",
-        "alert_subscribers_empty": "📣 <b>Alert Module — Control Panel</b>\n\n📭 No subscribers yet.\n\nChoose an action:",
-        "alert_button_setup_prompt": "🔘 <b>Configure Broadcast Button</b>\n\nSend button title and link separated by <code>|</code>:\n<code>Example: Our Channel | https://t.me/telegram</code>\n\nOr send <code>-</code> (hyphen) to remove button.",
-        "alert_button_err_invalid_url": "⚠️ Invalid link! The link must start with <code>http://</code>, <code>https://</code> or <code>tg://</code>",
+        "alert_broadcast_prompt": (
+            "📣 <b>Broadcast</b>\n\nSubscribers: <b>{count}</b>\n\nSend message to broadcast (text, photo, video, etc.):"
+        ),
+        "alert_subscribers_title": (
+            "📣 <b>Alert Module — Subscribers</b>\n\n👥 Total: <b>{total}</b>\n📄 Page {page} of {total_pages}\n\n{list}\n"
+        ),
+        "alert_subscribers_empty": (
+            "📣 <b>Alert Module — Control Panel</b>\n\n📭 No subscribers yet.\n\nChoose an action:"
+        ),
+        "alert_button_setup_prompt": (
+            "🔘 <b>Configure Broadcast Button</b>\n\nSend button title and link separated by "
+            "<code>|</code>:\n<code>Example: Our Channel | https://t.me/telegram</code>\n\nOr send <code>-</code> "
+            "(hyphen) to remove button."
+        ),
+        "alert_button_err_invalid_url": (
+            "⚠️ Invalid link! The link must start with <code>http://</code>, <code>https://</code> or "
+            "<code>tg://</code>"
+        ),
         "alert_button_err_format": "⚠️ Format: <code>Button title | https://link</code> or <code>-</code> to remove.",
         "alert_bot_not_active": "⚠️ Alert Bot is inactive.",
         "alert_broadcast_starting": "📤 Broadcast started...",
         "alert_broadcast_progress": "⏳ <b>Broadcast in progress...</b>\nPlease wait.",
-        "alert_broadcast_finished": "✅ <b>Broadcast Finished</b>\n\n📤 Successful: <b>{sent_ok}</b>\n❌ Failed: <b>{sent_fail}</b>\n\nChoose an action:",
+        "alert_broadcast_finished": (
+            "✅ <b>Broadcast Finished</b>\n\n📤 Successful: <b>{sent_ok}</b>\n❌ Failed: <b>{sent_fail}</b>\n\nChoose an "
+            "action:"
+        ),
         "alert_history_empty": "📭 Broadcast history is empty (no active messages).",
-        "alert_history_title": "🗑 <b>Delete Messages for Clients</b>\n\nSelect a broadcast to delete from private messages for all subscribers:\n",
+        "alert_history_title": (
+            "🗑 <b>Delete Messages for Clients</b>\n\nSelect a broadcast to delete from private messages for all "
+            "subscribers:\n"
+        ),
         "alert_broadcast_not_found": "⚠️ Broadcast not found or already deleted.",
-        "alert_delete_confirm_prompt": "🗑 <b>Delete Broadcast for Clients</b>\n\n📅 Date: <b>{date}</b>\n💬 Text/media: <i>{preview}</i>\n👥 Recipients: <b>{recipients}</b>{extra}\n\n⚠️ This message will be permanently deleted for all {recipients} subscribers. Proceed?",
+        "alert_delete_confirm_prompt": (
+            "🗑 <b>Delete Broadcast for Clients</b>\n\n📅 Date: <b>{date}</b>\n💬 Text/media: <i>{preview}</i>\n👥 "
+            "Recipients: <b>{recipients}</b>{extra}\n\n⚠️ This message will be permanently deleted for all "
+            "{recipients} subscribers. Proceed?"
+        ),
         "alert_deleting_progress": "⏳ <b>Deleting messages for all subscribers...</b>\nPlease wait.",
-        "alert_delete_result": "✅ <b>Broadcast Deleted for Clients</b>\n\n🗑 Deleted messages: <b>{del_ok}</b>\n⚠️ Failed (already deleted by user): <b>{del_fail}</b>\n\nChoose an action:",
-        "alert_reply_prompt": "✏️ <b>Reply to client</b> <code>{user_id}</code>\n\nSend your reply (text, photo, voice, etc.):",
+        "alert_delete_result": (
+            "✅ <b>Broadcast Deleted for Clients</b>\n\n🗑 Deleted messages: <b>{del_ok}</b>\n⚠️ Failed (already deleted "
+            "by user): <b>{del_fail}</b>\n\nChoose an action:"
+        ),
+        "alert_reply_prompt": (
+            "✏️ <b>Reply to client</b> <code>{user_id}</code>\n\nSend your reply (text, photo, voice, etc.):"
+        ),
         "alert_reply_client_not_found": "⚠️ Error: Client ID not found.",
         "alert_reply_bot_inactive": "⚠️ Alert Bot is inactive — cannot reply.",
         "alert_reply_success": "✅ <b>Reply sent</b> to client <code>{user_id}</code>.",
         "alert_reply_fail": "❌ Send error <code>{user_id}</code>: {error}",
-        "alert_ticket_header": "📨 <b>Client replied to notification</b>\n👤 <b>{user_name}</b> ({username_str})\n🆔 ID: <code>{user_id}</code>\n━━━━━━━━━━━━━━━━━━━━━━━━\n",
+        "alert_ticket_header": (
+            "📨 <b>Client replied to notification</b>\n👤 <b>{user_name}</b> ({username_str})\n🆔 ID: "
+            "<code>{user_id}</code>\n━━━━━━━━━━━━━━━━━━━━━━━━\n"
+        ),
         "alert_fsm_button_cancelled": "Button setup cancelled.",
         "alert_fsm_cancelled": "Cancelled.",
-        "alert_user_info_not_admin": "📣 <b>Alert Bot</b>\n\nThis section is intended for sending tickets to administrator.\nYou can send your messages directly to our bot.",
+        "alert_user_info_not_admin": (
+            "📣 <b>Alert Bot</b>\n\nThis section is intended for sending tickets to administrator.\nYou can send your "
+            "messages directly to our bot."
+        ),
         "alert_btn_client_lang": "🌐 Language: 🇬🇧 English",
         "btn_page_prev": "⬅️",
         "btn_page_next": "➡️",
@@ -2662,7 +3324,9 @@ LOG_STRINGS = {
         "agent_availability_loaded": "Agent availability loaded from bot.db.",
         "orchestrator_setup_start": "🧠 Memory Orchestrator: Setting up...",
         "orchestrator_module_always_on": "  ✅ {module} (always-on) loaded.",
-        "orchestrator_module_on_demand": "  ⏸️  {module} (on-demand) — {msg} msg + {cb} cb handlers registered as proxies.",
+        "orchestrator_module_on_demand": (
+            "  ⏸️  {module} (on-demand) — {msg} msg + {cb} cb handlers registered as proxies."
+        ),
         "orchestrator_setup_complete": "🧠 Memory Orchestrator: Setup complete. {loaded}/{total} modules loaded.",
         "orchestrator_gc_started": "🧠 Memory Orchestrator GC loop started.",
         "web_server_starting": "Starting Agent Web Server...",
@@ -2672,12 +3336,16 @@ LOG_STRINGS = {
         "web_server_started": "Web server started on {host}:{port}",
         "polling_starting": "Starting polling...",
         "client_alerts_polling_start": "[client_alerts] Starting Alert Bot polling...",
-        "translate_google_error": "Google Translate error (status {status}). Attempting translation via MyMemory API...",
+        "translate_google_error": (
+            "Google Translate error (status {status}). Attempting translation via MyMemory API..."
+        ),
         "translate_mymemory_error": "MyMemory API error (status {status})",
         "translate_error": "Translation API error: {error}",
     },
     "ru": {
-        "logging_initialized": "Логирование инициализировано. Режим: {mode}. Скрытие чувствительных данных: {redaction}",
+        "logging_initialized": (
+            "Логирование инициализировано. Режим: {mode}. Скрытие чувствительных данных: {redaction}"
+        ),
         "bot_starting_mode": "Бот запускается в режиме: {mode}",
         "orm_initialized": "ORM инициализирован. БД: {db}",
         "users_loaded": "Пользователи загружены: {count}",
@@ -2688,8 +3356,12 @@ LOG_STRINGS = {
         "agent_availability_loaded": "Доступность агента загружена из bot.db.",
         "orchestrator_setup_start": "🧠 Memory Orchestrator: настройка...",
         "orchestrator_module_always_on": "  ✅ {module} (постоянный) загружен.",
-        "orchestrator_module_on_demand": "  ⏸️  {module} (по требованию) — {msg} msg + {cb} cb обработчиков зарегистрировано как прокси.",
-        "orchestrator_setup_complete": "🧠 Memory Orchestrator: настройка завершена. {loaded}/{total} модулей загружено.",
+        "orchestrator_module_on_demand": (
+            "  ⏸️  {module} (по требованию) — {msg} msg + {cb} cb обработчиков зарегистрировано как прокси."
+        ),
+        "orchestrator_setup_complete": (
+            "🧠 Memory Orchestrator: настройка завершена. {loaded}/{total} модулей загружено."
+        ),
         "orchestrator_gc_started": "🧠 Memory Orchestrator: цикл сборки мусора запущен.",
         "web_server_starting": "Запуск веб-сервера агента...",
         "web_routes_registered": "Таблицы веб-маршрутов успешно зарегистрированы",
@@ -2698,7 +3370,9 @@ LOG_STRINGS = {
         "web_server_started": "Веб-сервер запущен на {host}:{port}",
         "polling_starting": "Запуск поллинга...",
         "client_alerts_polling_start": "[client_alerts] Запуск поллинга Alert Bot...",
-        "translate_google_error": "Ошибка перевода через Google Translate (статус {status}). Попытка перевода через MyMemory API...",
+        "translate_google_error": (
+            "Ошибка перевода через Google Translate (статус {status}). Попытка перевода через MyMemory API..."
+        ),
         "translate_mymemory_error": "Ошибка MyMemory API (статус {status})",
         "translate_error": "Общая ошибка API перевода: {error}",
     },

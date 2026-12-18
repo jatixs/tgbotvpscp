@@ -95,7 +95,6 @@ orchestrator = ModuleOrchestrator(dp, bot, MODULE_CONFIG, unload_ttl=UNLOAD_TTL)
 shared_state.ORCHESTRATOR = orchestrator
 
 
-
 async def show_main_menu(
     user_id: int,
     chat_id: int,
@@ -421,6 +420,7 @@ async def memstats_handler(message: types.Message):
     from core.shared_state import LAST_MESSAGE_IDS
     LAST_MESSAGE_IDS.setdefault(user_id, {})["memstats"] = msg.message_id
 
+
 @dp.callback_query(F.data == "cmd_memstats")
 async def memstats_callback(callback: types.CallbackQuery):
     user_id = callback.from_user.id
@@ -437,56 +437,75 @@ async def memstats_callback(callback: types.CallbackQuery):
 
 # ─── Catch-all / Unrecognized Message Handler ────────────────────────────
 # Note: Registered manually in main() after orchestrator setup so it acts as a true fallback
+async def _translate_fact(session, fact, lang):
+    import urllib.parse
+
+    try:
+        import json as _json
+
+        translate_url = (
+            f"https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl={lang}&dt=t&"
+            f"q={urllib.parse.quote(fact)}"
+        )
+        headers = {
+            "User-Agent": (
+                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/120.0.0.0 Safari/537.36"
+            )
+        }
+
+        translated_text = ""
+        # 1. Try Google Translate
+        async with session.get(translate_url, headers=headers) as tr_resp:
+            raw_body = await tr_resp.text()
+            if tr_resp.status == 200:
+                try:
+                    tr_data = _json.loads(raw_body)
+                    if tr_data and isinstance(tr_data, list) and len(tr_data) > 0:
+                        translated_text = "".join(
+                            [part[0] for part in tr_data[0] if part and part[0]]
+                        )
+                except _json.JSONDecodeError:
+                    logging.warning(log_text("translate_google_error", status=tr_resp.status))
+            else:
+                logging.warning(log_text("translate_google_error", status=tr_resp.status))
+
+        # 2. Fallback to MyMemory if Google fails (e.g., 429 Too Many Requests)
+        if not translated_text:
+            mymemory_url = (
+                f"https://api.mymemory.translated.net/get?q={urllib.parse.quote(fact)}&"
+                f"langpair=en|{lang}"
+            )
+            async with session.get(mymemory_url, headers=headers) as mm_resp:
+                if mm_resp.status == 200:
+                    mm_data = await mm_resp.json()
+                    if mm_data and mm_data.get("responseData"):
+                        translated_text = mm_data["responseData"].get("translatedText", "")
+                else:
+                    logging.warning(log_text("translate_mymemory_error", status=mm_resp.status))
+
+        if translated_text:
+            fact = translated_text
+    except Exception as tr_e:
+        logging.error(log_text("translate_error", error=str(tr_e)))
+    return fact
+
+
 async def unrecognized_message_handler(message: types.Message):
     """Fallback handler for any unrecognized text/commands. Fetches a useless fact."""
     user_id = message.from_user.id
     lang = i18n.get_user_lang(user_id)
     try:
-        import urllib.parse
-
         import aiohttp
         async with aiohttp.ClientSession() as session:
             async with session.get("https://uselessfacts.jsph.pl/api/v2/facts/random") as resp:
                 if resp.status == 200:
                     data = await resp.json()
                     fact = data.get("text", "")
-                    
+
                     if fact and lang != "en":
                         # Translate the fact if the user's language is not English
-                        try:
-                            import json as _json
-                            translate_url = f"https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl={lang}&dt=t&q={urllib.parse.quote(fact)}"
-                            headers = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"}
-                            
-                            translated_text = ""
-                            # 1. Try Google Translate
-                            async with session.get(translate_url, headers=headers) as tr_resp:
-                                raw_body = await tr_resp.text()
-                                if tr_resp.status == 200:
-                                    try:
-                                        tr_data = _json.loads(raw_body)
-                                        if tr_data and isinstance(tr_data, list) and len(tr_data) > 0:
-                                            translated_text = "".join([part[0] for part in tr_data[0] if part and part[0]])
-                                    except _json.JSONDecodeError:
-                                        logging.warning(log_text("translate_google_error", status=tr_resp.status))
-                                else:
-                                    logging.warning(log_text("translate_google_error", status=tr_resp.status))
-                                    
-                            # 2. Fallback to MyMemory if Google fails (e.g., 429 Too Many Requests)
-                            if not translated_text:
-                                mymemory_url = f"https://api.mymemory.translated.net/get?q={urllib.parse.quote(fact)}&langpair=en|{lang}"
-                                async with session.get(mymemory_url, headers=headers) as mm_resp:
-                                    if mm_resp.status == 200:
-                                        mm_data = await mm_resp.json()
-                                        if mm_data and mm_data.get("responseData"):
-                                            translated_text = mm_data["responseData"].get("translatedText", "")
-                                    else:
-                                        logging.warning(log_text("translate_mymemory_error", status=mm_resp.status))
-                                            
-                            if translated_text:
-                                fact = translated_text
-                        except Exception as tr_e:
-                            logging.error(log_text("translate_error", error=str(tr_e)))
+                        fact = await _translate_fact(session, fact, lang)
 
                     if fact:
                         import html
@@ -501,13 +520,13 @@ async def unrecognized_message_handler(message: types.Message):
                         chat_id = message.chat.id
                         bot_token = message.bot.token
                         api_url = f"https://api.telegram.org/bot{bot_token}/sendMessageDraft"
-                        
+
                         full_text = ""
                         chunk_size = 6
                         chunk_delay = 0.04
                         draft_interval = 0.08
                         last_draft_ts = 0.0
-                        
+
                         for i in range(0, len(safe_fact), chunk_size):
                             chunk = safe_fact[i:i+chunk_size]
                             full_text += chunk
@@ -524,7 +543,7 @@ async def unrecognized_message_handler(message: types.Message):
                                     logging.debug("Could not send Telegram typing draft: %s", exc)
                                 last_draft_ts = now
                             await asyncio.sleep(chunk_delay)
-                            
+
                         final_text = i18n._("unrecognized_command_fact", lang, fact=safe_fact)
                         await message.answer(final_text, parse_mode="HTML")
                     else:
@@ -533,6 +552,25 @@ async def unrecognized_message_handler(message: types.Message):
     except Exception as e:
         logging.error(f"Failed to fetch useless fact: {e}")
         await message.answer(i18n._("unrecognized_command", lang), parse_mode="HTML")
+
+
+async def _cancel_background_tasks():
+    all_tasks = background_tasks | orchestrator.background_tasks
+    cancelled_tasks = []
+    for task in list(all_tasks):
+        if task and (not task.done()):
+            task.cancel()
+            cancelled_tasks.append(task)
+    if cancelled_tasks:
+        logging.info(f"Cancelling {len(cancelled_tasks)} background tasks...")
+        try:
+            await asyncio.wait_for(
+                asyncio.gather(*cancelled_tasks, return_exceptions=True), timeout=5.0
+            )
+        except asyncio.TimeoutError:
+            logging.warning("Background tasks cancellation timed out.")
+        except Exception as e:
+            logging.error(f"Error during tasks cancellation: {e}")
 
 
 async def shutdown(dispatcher: Dispatcher, bot_instance: Bot, web_runner=None):
@@ -552,22 +590,7 @@ async def shutdown(dispatcher: Dispatcher, bot_instance: Bot, web_runner=None):
     # Shutdown orchestrator
     await orchestrator.shutdown()
     # Cancel all background tasks (both orchestrator + legacy)
-    all_tasks = background_tasks | orchestrator.background_tasks
-    cancelled_tasks = []
-    for task in list(all_tasks):
-        if task and (not task.done()):
-            task.cancel()
-            cancelled_tasks.append(task)
-    if cancelled_tasks:
-        logging.info(f"Cancelling {len(cancelled_tasks)} background tasks...")
-        try:
-            await asyncio.wait_for(
-                asyncio.gather(*cancelled_tasks, return_exceptions=True), timeout=5.0
-            )
-        except asyncio.TimeoutError:
-            logging.warning("Background tasks cancellation timed out.")
-        except Exception as e:
-            logging.error(f"Error during tasks cancellation: {e}")
+    await _cancel_background_tasks()
     logging.info("Closing DB connections...")
     try:
         await asyncio.wait_for(Tortoise.close_connections(), timeout=5.0)

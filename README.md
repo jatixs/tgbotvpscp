@@ -161,7 +161,7 @@
 ```
 
 **Технологический стек:**
-- **Backend:** Python 3.10+, Aiogram 3.x, Aiohttp, Tortoise ORM
+- **Backend:** Python 3.11+, Aiogram 3.x, Aiohttp, Tortoise ORM
 - **Database:** SQLite (aiosqlite)
 - **Frontend:** Tailwind CSS, Vanilla JavaScript, Chart.js
 - **Real-time:** Server-Sent Events (SSE)
@@ -178,7 +178,7 @@
 
 **Минимальные:**
 - Ubuntu 20.04+ / Debian 11+
-- Python 3.10+
+- Python 3.11+
 - 1 GB RAM
 - 10 GB Disk
 
@@ -262,6 +262,7 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 - Графики CPU/RAM/Disk в реальном времени
 - Список всех нод с текущими статусами
 - Сетевой трафик (текущий и исторический)
+- В ветке 1.29.0 в списке нод показана скорость. Нажмите ⓘ рядом с именем ноды, чтобы увидеть объём трафика. В окне ноды оба объёма показаны в одну строку, а подсказка «Трафик» показывает текущую скорость. ↓ означает входящий трафик, ↑ — исходящий.
 - Выбор периода графиков от 3 минут до 7 дней (агент и окна нод), история хранится в базе скользящим окном
 - Быстрые действия (перезагрузка, обновление)
 - Перетаскивание (Drag & Drop) для сортировки нод
@@ -488,7 +489,7 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 │   └── endpoint_migration.py # Проверка same-host перехода на HTTPS
 ├── scripts/                 # Host-side helpers установщика и CLI
 │   └── tls_finalize.py      # Закрытие legacy bridge, в том числе в Docker
-└── tests/                   # Unit tests для TLS и миграции агентов
+└── tests/test_all.py        # Тесты Python, интеграционные проверки и JavaScript
 ```
 
 📖 Подробная документация: [ARCHITECTURE.md](docs/ARCHITECTURE.md)
@@ -632,13 +633,11 @@ source venv/bin/activate
 # Установка зависимостей
 pip install -r requirements.txt
 
-# Настройка .env
-cp .env.example .env
-nano .env
-
-# Запуск
-python bot.py
+# Проверки в чистой копии проекта (Node.js 18+ и Bash)
+python -m unittest discover -s tests -v
 ```
+
+Для запуска бота с тестовыми данными см. [настройку окружения](CONTRIBUTING.md).
 
 ---
 

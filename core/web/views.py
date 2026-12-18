@@ -138,6 +138,7 @@ def _encrypt_operation_display(row):
     return {key: encrypt_for_web(str(value)) if key in {"command", "node_name", "requested_by", "result"} else value
             for key, value in row.items()}
 
+
 TEMPLATE_DIR: Final[Path] = Path(BASE_DIR) / "core" / "templates"
 CUSTOM_TEMPLATE_DIR: Final[Path] = Path(BASE_DIR) / "custom" / "web" / "templates"
 
@@ -157,7 +158,9 @@ class _PluginAwareTemplateLoader(FileSystemLoader):
         return super().get_source(environment, template)
 
 
-_template_paths: list[str] = [str(CUSTOM_TEMPLATE_DIR), str(TEMPLATE_DIR)] if CUSTOM_TEMPLATE_DIR.is_dir() else [str(TEMPLATE_DIR)]
+_template_paths: list[str] = (
+    [str(CUSTOM_TEMPLATE_DIR), str(TEMPLATE_DIR)] if CUSTOM_TEMPLATE_DIR.is_dir() else [str(TEMPLATE_DIR)]
+)
 
 JINJA_ENV = Environment(
     loader=_PluginAwareTemplateLoader(_template_paths, TEMPLATE_DIR, CUSTOM_TEMPLATE_DIR),
@@ -223,7 +226,12 @@ def _collect_raw_ipv4_addresses() -> list[str]:
                 if netifaces.AF_INET in addrs:
                     for addr_info in addrs[netifaces.AF_INET]:
                         ip = str(addr_info.get("addr", "")).strip()
-                        if ip and ip != "127.0.0.1" and not ip.startswith("169.254.") and not ip.startswith("172.17.0.1"):
+                        if (
+                            ip
+                            and ip != "127.0.0.1"
+                            and not ip.startswith("169.254.")
+                            and not ip.startswith("172.17.0.1")
+                        ):
                             ips.append(ip)
             except Exception as exc:
                 logging.debug("Could not collect interface addresses for %s: %s", iface, exc)
@@ -324,10 +332,19 @@ def _build_role_badge_html(user: dict[str, Any] | None, lang: str) -> str:
         return ""
     role = str(user.get("role", ROLE_USER))
     if _is_root(user):
-        return f'<span class="role-badge-owner inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{_("web_role_owner", lang)}</span>'
+        return (
+            '<span class="role-badge-owner inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">'
+            f'{_("web_role_owner", lang)}</span>'
+        )
     if role == "admins":
-        return f'<span class="role-badge-admin inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{_("web_role_admins", lang)}</span>'
-    return f'<span class="role-badge-user inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{_("web_role_users", lang)}</span>'
+        return (
+            '<span class="role-badge-admin inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">'
+            f'{_("web_role_admins", lang)}</span>'
+        )
+    return (
+        '<span class="role-badge-user inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">'
+        f'{_("web_role_users", lang)}</span>'
+    )
 
 
 def _enrich_shell_context(template_name: str, context: dict[str, Any], request: web.Request) -> None:
@@ -434,7 +451,9 @@ def _build_api_root_notice() -> web.Response:
     return web.json_response(
         {
             "status": "info",
-            "message": "Это обычный HTTP/HTTPS-запрос. Базовый путь /api не отдает метрики или потоковые данные напрямую.",
+            "message": (
+                "Это обычный HTTP/HTTPS-запрос. Базовый путь /api не отдает метрики или потоковые данные напрямую."
+            ),
             "usage": "Используйте документированные endpoints из README.md и ARCHITECTURE.md.",
             "routes": {
                 "auth": "/api/login/*, /api/auth/*, /api/sessions/*",
@@ -610,21 +629,48 @@ async def handle_dashboard(request: web.Request) -> web.StreamResponse:
 
     if is_main_admin:
         role_text = _("web_role_owner", lang)
-        role_badge_html = f'<span class="role-badge-owner inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{role_text}</span>'
+        role_badge_html = (
+            '<span class="role-badge-owner inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">'
+            f'{role_text}</span>'
+        )
     elif role == "admins":
         role_text = _("web_role_admins", lang)
-        role_badge_html = f'<span class="role-badge-admin inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{role_text}</span>'
+        role_badge_html = (
+            '<span class="role-badge-admin inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">'
+            f'{role_text}</span>'
+        )
     else:
         role_text = _("web_role_users", lang)
-        role_badge_html = f'<span class="role-badge-user inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{role_text}</span>'
+        role_badge_html = (
+            '<span class="role-badge-user inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">'
+            f'{role_text}</span>'
+        )
 
     node_action_btn = ""
     settings_btn = ""
     if is_main_admin:
-        node_action_btn = f"""<button onclick="openAddNodeModal()" class="inline-flex items-center gap-2 py-1.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition shadow-lg shadow-blue-500/20"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path></svg>{_('web_add_node_section', lang)}</button>"""
-        
+        node_action_btn = (
+            """<button onclick="openAddNodeModal()" class="inline-flex items-center gap-2 py-1.5 px-3 rounded-lg """
+            """bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition shadow-lg shadow-blue-500/"""
+            """20"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path """
+            """stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></"""
+            f"""path></svg>{_("web_add_node_section", lang)}</button>"""
+        )
+
     if is_admin:
-        settings_btn = f'<a href="/settings" rel="nofollow" class="flex items-center justify-center w-8 h-8 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition text-gray-600 dark:text-gray-400" title="{_("web_settings_button", lang)}"><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg></a>'
+        settings_btn = (
+            '<a href="/settings" rel="nofollow" class="flex items-center justify-center w-8 h-8 rounded-lg '
+            'hover:bg-black/5 dark:hover:bg-white/10 transition text-gray-600 dark:text-gray-400" title="'
+            f'{_("web_settings_button", lang)}"><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" '
+            'viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" '
+            'stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 '
+            '3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 '
+            '2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 '
+            '1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 '
+            '00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 '
+            '2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path stroke-linecap="round" stroke-linejoin="round" '
+            'stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg></a>'
+        )
 
     clean_version = APP_VERSION.lstrip("v")
     display_version = f"v{clean_version}"
@@ -637,7 +683,7 @@ async def handle_dashboard(request: web.Request) -> web.StreamResponse:
 
     from modules import traffic as traffic_module
     can_reset = traffic_module.can_reset_traffic() and is_main_admin
-    
+
     from core.config import get_bot_config
     mb_config = await get_bot_config("master_billing") or {}
     master_billing_json = json.dumps(mb_config)
@@ -744,6 +790,9 @@ async def handle_dashboard(request: web.Request) -> web.StreamResponse:
         "web_logs_protected_desc": _("web_logs_protected_desc", lang),
         "web_node_last_seen_label": _("web_node_last_seen", lang),
         "web_node_traffic": _("web_node_traffic", lang),
+        "web_node_speed": _("web_node_speed", lang),
+        "web_traffic_in": _("web_nodes_monitor_traffic_in", lang),
+        "web_traffic_out": _("web_nodes_monitor_traffic_out", lang),
         "web_reset_traffic_btn": _("web_reset_traffic_btn", lang),
         "web_reset_uptime": _("web_reset_uptime", lang),
         "user_role_js": build_user_role_js(role, user_id),
@@ -959,13 +1008,22 @@ async def handle_nodes_monitor_page(request: web.Request) -> web.StreamResponse:
 
     if is_main_admin:
         role_text = _("web_role_owner", lang)
-        role_badge_html = f'<span class="role-badge-owner inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{role_text}</span>'
+        role_badge_html = (
+            '<span class="role-badge-owner inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">'
+            f'{role_text}</span>'
+        )
     elif role == "admins":
         role_text = _("web_role_admins", lang)
-        role_badge_html = f'<span class="role-badge-admin inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{role_text}</span>'
+        role_badge_html = (
+            '<span class="role-badge-admin inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">'
+            f'{role_text}</span>'
+        )
     else:
         role_text = _("web_role_users", lang)
-        role_badge_html = f'<span class="role-badge-user inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{role_text}</span>'
+        role_badge_html = (
+            '<span class="role-badge-user inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">'
+            f'{role_text}</span>'
+        )
 
     web_meta = getattr(current_config, "WEB_METADATA", {})
     custom_title = web_meta.get("title", "")
@@ -988,8 +1046,19 @@ async def handle_nodes_monitor_page(request: web.Request) -> web.StreamResponse:
 
     settings_btn = ""
     if is_admin:
-        settings_btn = f'<a href="/settings?return_to=/nodes" rel="nofollow" class="flex items-center justify-center w-8 h-8 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition text-gray-600 dark:text-gray-400" title="{_("web_settings_button", lang)}"><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg></a>'
-
+        settings_btn = (
+            '<a href="/settings?return_to=/nodes" rel="nofollow" class="flex items-center justify-center w-8 h-8 '
+            'rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition text-gray-600 dark:text-gray-400" title="'
+            f'{_("web_settings_button", lang)}"><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" '
+            'viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" '
+            'stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 '
+            '3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 '
+            '2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 '
+            '1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 '
+            '00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 '
+            '2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path stroke-linecap="round" stroke-linejoin="round" '
+            'stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg></a>'
+        )
 
     context = {
         "lang": lang,
@@ -1221,7 +1290,7 @@ async def handle_settings_page(request: web.Request) -> web.StreamResponse:
     meta_locked = web_meta.get("locked", False)
     users_json = "null"
     nodes_json = "null"
-    
+
     from core.config import get_bot_config
     mb_config = await get_bot_config("master_billing") or {}
     master_billing_enabled = mb_config.get("reminder_enabled", False)
@@ -1243,14 +1312,18 @@ async def handle_settings_page(request: web.Request) -> web.StreamResponse:
         users_json = json.dumps(ulist)
         nlist = [
             {
-            "id": node["id"],
+                "id": node["id"],
                 "name": node.get("name", "Unknown"),
                 "ip": encrypt_for_web(node.get("ip", "Unknown")),
                 "reminder_enabled": node.get("reminder_enabled", False),
                 "billing_amount": node.get("billing_amount"),
                 "currency": node.get("currency", "$"),
-                "next_payment_date": node.get("next_payment_date").isoformat() if hasattr(node.get("next_payment_date"), "isoformat") else str(node.get("next_payment_date")) if node.get("next_payment_date") else None,
-                "provider_name": node.get("provider_name", "Unknown")
+                "next_payment_date": node.get("next_payment_date").isoformat()
+                if hasattr(node.get("next_payment_date"), "isoformat")
+                else str(node.get("next_payment_date"))
+                if node.get("next_payment_date")
+                else None,
+                "provider_name": node.get("provider_name", "Unknown"),
             }
             for token, node in all_nodes.items()
         ]
@@ -1341,7 +1414,17 @@ async def handle_settings_page(request: web.Request) -> web.StreamResponse:
         "web_node_client_update_cancel": _("web_node_client_update_cancel", lang),
         **{
             f"node_client_update_{key}": _(f"node_client_update_{key}", lang)
-            for key in ("confirm", "skipped", "queued", "pending", "current", "updated", "failed", "expired", "superseded")
+            for key in (
+                "confirm",
+                "skipped",
+                "queued",
+                "pending",
+                "current",
+                "updated",
+                "failed",
+                "expired",
+                "superseded",
+            )
         },
         "web_update_error": _("web_update_error", lang),
         "web_no_notifications": _("web_no_notifications", lang),

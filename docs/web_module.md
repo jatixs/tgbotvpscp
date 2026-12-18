@@ -28,6 +28,10 @@ custom/
 > Создать заготовку можно командой `tgcp-bot integrity new-page my_plugin`.
 > Если в `custom/web/templates/` размещён шаблон без одноимённого файла в `custom/web/routes/` (например, переопределение системного шаблона), он появится отдельной строкой в категории **Шаблоны WebUI** (`tpl:<путь>`) и будет переключаться через `_PluginAwareTemplateLoader`.
 
+### Оформление в списке плагинов
+
+Для `my_plugin.py` реестр ищет акцентный цвет в `custom/web/static/my_plugin.svg`, затем в `my_plugin.css` и одноимённом HTML-шаблоне. Для тёмной темы в CSS используйте селекторы с `.dark` или `.amoled`. Явный `PLUGIN_COLOR` имеет приоритет. Принимаются цвета `#RGB` и `#RRGGBB`. Значение `PLUGIN_ICON` выбирает встроенный значок. [Пример метаданных](custom_module.md).
+
 ### Шаг 1: Маршруты и инъекция виджета (`custom/web/routes/my_plugin.py`)
 
 ```python

@@ -52,7 +52,10 @@ def _read_log_tail_sync(log_path: str, limit: int = 300) -> list[str]:
     with open(log_path, "r", encoding="utf-8", errors="ignore") as file_obj:
         lines = list(deque(file_obj, limit))
     import re
-    emoji_pattern = re.compile(r'[\u2600-\u27bf\u2b50\u2b55\u23e9-\u23f3\u23f8-\u23fa\u25b6\u25c0\u2328\U00010000-\U0010ffff]')
+
+    emoji_pattern = re.compile(
+        r"[\u2600-\u27bf\u2b50\u2b55\u23e9-\u23f3\u23f8-\u23fa\u25b6\u25c0\u2328\U00010000-\U0010ffff]"
+    )
     return [emoji_pattern.sub('', line).replace('\ufe0f', '') for line in lines]
 
 
@@ -97,7 +100,7 @@ async def handle_get_logs(request: web.Request) -> web.StreamResponse:
             ]
         else:
             logs = await asyncio.to_thread(_read_log_tail_sync, log_path, 300)
-            
+
         payload = json.dumps({"logs": [encrypt_for_web(line) for line in logs]})
         event_str = f"event: logs\ndata: {payload}\n\n"
         await response.write(event_str.encode("utf-8"))
@@ -156,6 +159,39 @@ async def handle_clear_logs(request: web.Request) -> web.StreamResponse:
         return encrypted_json_response({"error": "Internal Server Error"}, status=500)
 
 
+async def _apply_notification_preferences(data, user, uid):
+    for key, value in data.items():
+        if key == "master_billing":
+            if not _is_admin(user):
+                continue
+            from core.config import get_bot_config, set_bot_config
+            mb = await get_bot_config("master_billing") or {}
+            mb["reminder_enabled"] = bool(value)
+            await set_bot_config("master_billing", mb)
+        elif key in {"node_resources", "node_logins"}:
+            ALERTS_CONFIG[uid][key] = bool(value)
+        elif key.startswith("node_"):
+            parts = key.split("_", 2)
+            if len(parts) != 3 or not parts[1].isdigit():
+                continue
+            node_id = int(parts[1])
+            setting = parts[2]
+            node = await nodes_db.get_node_by_id(node_id)
+            if not node:
+                continue
+            if setting == "billing":
+                if not _is_admin(user):
+                    continue
+                node_obj = await nodes_db.Node.get_or_none(id=node_id)
+                if node_obj:
+                    node_obj.reminder_enabled = bool(value)
+                    await node_obj.save(update_fields=["reminder_enabled"])
+            elif setting in {"downtime", "node_resources", "node_logins"}:
+                ALERTS_CONFIG[uid][f"node_{node['token']}_{setting}"] = bool(value)
+        else:
+            ALERTS_CONFIG[uid][key] = bool(value)
+
+
 @routes.post("/api/settings/save")
 async def handle_save_notifications(request: web.Request) -> web.StreamResponse:
     user = get_current_user(request)
@@ -168,36 +204,7 @@ async def handle_save_notifications(request: web.Request) -> web.StreamResponse:
         if uid not in ALERTS_CONFIG:
             ALERTS_CONFIG[uid] = {}
 
-        for key, value in data.items():
-            if key == "master_billing":
-                if not _is_admin(user):
-                    continue
-                from core.config import get_bot_config, set_bot_config
-                mb = await get_bot_config("master_billing") or {}
-                mb["reminder_enabled"] = bool(value)
-                await set_bot_config("master_billing", mb)
-            elif key in {"node_resources", "node_logins"}:
-                ALERTS_CONFIG[uid][key] = bool(value)
-            elif key.startswith("node_"):
-                parts = key.split("_", 2)
-                if len(parts) != 3 or not parts[1].isdigit():
-                    continue
-                node_id = int(parts[1])
-                setting = parts[2]
-                node = await nodes_db.get_node_by_id(node_id)
-                if not node:
-                    continue
-                if setting == "billing":
-                    if not _is_admin(user):
-                        continue
-                    node_obj = await nodes_db.Node.get_or_none(id=node_id)
-                    if node_obj:
-                        node_obj.reminder_enabled = bool(value)
-                        await node_obj.save(update_fields=["reminder_enabled"])
-                elif setting in {"downtime", "node_resources", "node_logins"}:
-                    ALERTS_CONFIG[uid][f"node_{node['token']}_{setting}"] = bool(value)
-            else:
-                ALERTS_CONFIG[uid][key] = bool(value)
+        await _apply_notification_preferences(data, user, uid)
 
         await save_alerts_config_async()
         return encrypted_json_response({"status": "ok"})
@@ -250,7 +257,9 @@ async def handle_get_plugins_config(request: web.Request) -> web.StreamResponse:
         from .app import extract_custom_web_assets
         enabled_web_ids = [p["id"] for p in items if p["category"] == "web_routes" and p["enabled"]]
         web_assets = extract_custom_web_assets(request, enabled_web_ids)
-        return encrypted_json_response({"status": "ok", "plugins": items, "config": state_map, "web_assets": web_assets})
+        return encrypted_json_response(
+            {"status": "ok", "plugins": items, "config": state_map, "web_assets": web_assets}
+        )
     except Exception as exc:
         logging.error("Internal API error: %s", exc)
         return encrypted_json_response({"error": "Internal Server Error"}, status=500)
@@ -273,7 +282,9 @@ async def handle_save_plugins_config(request: web.Request) -> web.StreamResponse
         from .app import extract_custom_web_assets
         enabled_web_ids = [p["id"] for p in items if p["category"] == "web_routes" and p["enabled"]]
         web_assets = extract_custom_web_assets(request, enabled_web_ids)
-        return encrypted_json_response({"status": "ok", "plugins": items, "config": state_map, "web_assets": web_assets})
+        return encrypted_json_response(
+            {"status": "ok", "plugins": items, "config": state_map, "web_assets": web_assets}
+        )
     except Exception as exc:
         logging.error("Internal API error: %s", exc)
         return encrypted_json_response({"error": "Internal Server Error"}, status=500)
@@ -293,7 +304,9 @@ async def handle_save_metadata(request: web.Request) -> web.StreamResponse:
 
         new_favicon_url = str(data.get("favicon", "")).strip()
         if new_favicon_url and not new_favicon_url.startswith(("http://", "https://", "/", "data:image")):
-            return encrypted_json_response({"error": "Favicon URL must start with http://, https://, / or data:image"}, status=400)
+            return encrypted_json_response(
+                {"error": "Favicon URL must start with http://, https://, / or data:image"}, status=400
+            )
 
         new_meta = {
             "favicon": new_favicon_url,
@@ -381,7 +394,7 @@ async def api_check_update(request: web.Request) -> web.StreamResponse:
     user = get_current_user(request)
     if not user:
         return web.Response(status=401)
-        
+
     response = await prepare_event_stream(request)
 
     try:
@@ -411,9 +424,8 @@ async def api_check_update(request: web.Request) -> web.StreamResponse:
         await response.write(event_str.encode("utf-8"))
     except Exception as exc:
         logging.error("Internal API error: %s", exc)
-        
-    return response
 
+    return response
 
 
 @routes.post("/api/update/run")
@@ -438,7 +450,9 @@ async def api_run_update(request: web.Request) -> web.StreamResponse:
                 return web.json_response({"error": "Unauthorized"}, status=403)
             plan = node_updates.consume(confirmation, user_id, branch) if isinstance(confirmation, str) else None
             if not plan:
-                return web.json_response({"error": _("node_client_update_plan_expired", get_user_lang(user_id))}, status=409)
+                return web.json_response(
+                    {"error": _("node_client_update_plan_expired", get_user_lang(user_id))}, status=409
+                )
             node_ids = plan.nodes
         queued = await update_module.execute_bot_update(
             branch, restart_source="web:admin", node_ids=node_ids, user_id=user_id,
@@ -458,7 +472,7 @@ async def api_get_notifications(request: web.Request) -> web.StreamResponse:
     user = get_current_user(request)
     if not user:
         return web.Response(status=401)
-        
+
     response = await prepare_event_stream(request)
 
     uid = int(user["id"])
@@ -466,7 +480,7 @@ async def api_get_notifications(request: web.Request) -> web.StreamResponse:
     payload = json.dumps(get_user_notifications(uid, lang, current_config.DEFAULT_LANGUAGE))
     event_str = f"event: notifications\ndata: {payload}\n\n"
     await response.write(event_str.encode("utf-8"))
-    
+
     return response
 
 
@@ -652,7 +666,6 @@ async def api_push_status(request: web.Request) -> web.StreamResponse:
     except Exception as exc:
         logging.error("Failed to check push status: %s", exc)
         return encrypted_json_response({"error": "Internal Server Error"}, status=500)
-
 
 
 __all__ = [

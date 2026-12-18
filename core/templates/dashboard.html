@@ -907,10 +907,10 @@
          class="network-hint fixed z-[9999] hidden opacity-0">
         <p class="text-xs font-bold text-gray-900 dark:text-white mb-2">{{ web_node_traffic }} <span data-interface-name></span></p>
         <div class="flex items-center justify-between gap-2 text-xs font-bold text-green-600 dark:text-green-400">
-            <span>↓ {{ web_label_rx }}</span><span class="font-mono" data-volume="rx">—</span>
+            <span>↓ {{ web_traffic_in }}</span><span class="font-mono" data-volume="rx">—</span>
         </div>
         <div class="flex items-center justify-between gap-2 text-xs font-bold text-blue-600 dark:text-blue-400 mt-1">
-            <span>↑ {{ web_label_tx }}</span><span class="font-mono" data-volume="tx">—</span>
+            <span>↑ {{ web_traffic_out }}</span><span class="font-mono" data-volume="tx">—</span>
         </div>
     </div>
 
@@ -918,10 +918,10 @@
          class="network-hint fixed z-[9999] hidden opacity-0">
         <p class="text-xs font-bold text-gray-900 dark:text-white mb-2">{{ web_node_speed }}</p>
         <div class="flex items-center justify-between gap-2 text-xs font-bold text-green-600 dark:text-green-400">
-            <span>↓ {{ web_label_rx }}</span><span class="font-mono" data-rate="rx">—</span>
+            <span>↓ {{ web_traffic_in }}</span><span class="font-mono" data-rate="rx">—</span>
         </div>
         <div class="flex items-center justify-between gap-2 text-xs font-bold text-blue-600 dark:text-blue-400 mt-1">
-            <span>↑ {{ web_label_tx }}</span><span class="font-mono" data-rate="tx">—</span>
+            <span>↑ {{ web_traffic_out }}</span><span class="font-mono" data-rate="tx">—</span>
         </div>
     </div>
 

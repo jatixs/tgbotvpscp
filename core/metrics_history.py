@@ -192,7 +192,9 @@ async def flush_pending() -> int:
             if ping_batch:
                 await PingSample.bulk_create(ping_batch, using_db=conn)
     except Exception:
-        logging.debug("Metrics flush failed, %d samples dropped", len(batch) + len(network_batch) + len(ping_batch), exc_info=True)
+        logging.debug(
+            "Metrics flush failed, %d samples dropped", len(batch) + len(network_batch) + len(ping_batch), exc_info=True
+        )
         return 0
     return len(batch)
 
@@ -345,7 +347,9 @@ async def query_network_series(source: str, range_key: str, interface: str, sinc
     if span >= 3 * 86400:
         start = start // RES_FIVE_MIN * RES_FIVE_MIN
     samples = NetworkSample.filter(source=source, res=tier, t__gte=start)
-    interfaces = await samples.exclude(interface="").distinct().order_by("interface").values_list("interface", flat=True)
+    interfaces = (
+        await samples.exclude(interface="").distinct().order_by("interface").values_list("interface", flat=True)
+    )
     if since is not None:
         start = max(start, since)
 

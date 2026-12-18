@@ -13,6 +13,13 @@
 ## [1.29.0] - Unreleased
 
 ### ✨ Changed
+* **Traffic tooltips** — reduced the width from 264 to 224 pixels and moved direction labels closer to the values.
+* **Translations** — removed duplicate restart messages and added missing IP and server name labels. A regression test checks that the Russian and English catalogs have matching keys.
+* **Maintenance** — upgraded aiogram to 3.29.1. Split command, billing, notification and WebUI stream handlers into smaller functions. Added tests for reading historical and live bot, Docker and systemd logs.
+* **Node traffic** — the card, chart and details share a saved interface selection per node. Both totals fit on one line. Tooltips identify inbound and outbound values for rates and totals.
+* **Plugins** — administrators can toggle extensions from Telegram and the WebUI without restarting. Icons use plugin metadata and colors from SVG and CSS.
+* **Updates** — local changes are compared against the installed revision. Installers handle APT lock checks when `fuser` is absent.
+* **Tests** — initializing plugin configuration before the async tests start resolves `init_bot_db() must be awaited in async code`.
 * **WebUI Redesign** — the dashboard, node monitor, Operations, Settings, Terminal, and sign-in screen now share the Cyber Glow Glass design. Cards, buttons, and dialogs use consistent styling across light, dark, and AMOLED themes. Performance Mode uses simpler visual effects.
 * **Desktop Navigation** — keep the sidebar expanded, collapse it to icons with expansion on hover, or show icons only. The panel remembers the selected mode.
 * **Mobile Navigation and Liquid Glass** — the header, bottom bar, and More menu blur and refract the content behind them. On phones and tablets, keep the bottom bar fixed, hide it when scrolling down, or show icons only. Swipe down to dismiss the More menu. The Online badge in the header shows connection retry attempts.

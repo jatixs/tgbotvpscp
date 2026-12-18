@@ -27,7 +27,7 @@ This project is divided into several logical components:
 
 ## Development Setup
 
-1. **Prerequisites**: Python 3.10 or higher.
+1. **Prerequisites**: Python 3.11 or higher.
 2. **Clone the repository**:
    ```bash
    git clone https://github.com/jatixs/tgbotvpscp.git
@@ -43,9 +43,17 @@ This project is divided into several logical components:
    pip install -r requirements.txt
    ```
 5. **Configuration**:
-   Never put production secrets in a development checkout. Create a local `.env` using the variables read by `core/config.py`; the repository does not include `.env.example`. Use a dedicated test bot and isolated test data.
+   Use a separate checkout and a test bot. Copy `.env.example` to `.env`, set `TG_BOT_TOKEN` and a numeric `TG_ADMIN_ID`. For a new database, append a key once with the command below. Keep the original key for an existing database. Restrict access to this file because it contains secrets.
+   ```bash
+   chmod 600 .env
+   python -c 'from cryptography.fernet import Fernet; print("\nDATA_ENCRYPTION_KEY=" + Fernet.generate_key().decode())' >> .env
+   ```
+   For manual startup, export the variables into the process environment. The Bash example below requires a trusted, shell-compatible file. Quote values containing spaces.
 6. **Run the bot**:
    ```bash
+   set -a
+   source .env
+   set +a
    python bot.py
    ```
 
@@ -53,9 +61,10 @@ This project is divided into several logical components:
 
 ### Code Style
 - We follow **PEP 8** standards.
-- We use **Ruff** for linting. Please ensure your code passes checks before submitting:
+- CI runs Flake8 to check syntax and undefined names.
   ```bash
-   ruff check .
+  python -m pip install flake8
+  python -m flake8 . --extend-exclude=venv,.venv --count --select=E9,F63,F7,F82 --show-source --statistics
   ```
 - Use Python type hinting wherever possible (e.g., `def handler(message: types.Message) -> None:`).
 
@@ -69,7 +78,7 @@ We follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/)
 ### Pull Requests
 1. Fork the repo and create your branch from `main`.
 2. Name your branch logically: `feature/your-feature-name` or `bugfix/issue-number`.
-3. Run the relevant checks: `python -m unittest discover -s tests`; for charts, run `node --test tests/test_chart_range.cjs` (Node.js 18+); for installers, run `bash -n deploy.sh` and `bash -n deploy_en.sh` in Linux/macOS or Git Bash. The Python Telegram lifecycle test uses the installed aiogram from `requirements.txt`, without contacting Telegram.
+3. Run `python -m unittest discover -s tests -v` from the root of a clean checkout with project dependencies, Node.js 18+ and Bash installed. Append `-k test_02_javascript_and_spa` for JavaScript only. The runner in `tests/test_all.py` creates temporary test files and removes them after each run. Use separate checkouts for concurrent runs. Check both installers with `bash -n deploy.sh && bash -n deploy_en.sh`.
 4. Update `CHANGELOG.md`; for auth, node-protocol, or deployment changes, synchronize the Russian and English docs and security guidance.
 5. Open a Pull Request!
 

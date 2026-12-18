@@ -154,6 +154,7 @@ async def set_bot_config(key: str, data: dict | list):
 def set_bot_config_sync(key: str, data: dict | list):
     return _run_async_compat(set_bot_config(key, data), f"set_bot_config({key!r}, ...)")
 
+
 def _migrate_json_to_db():
     migration_map = {
         "users": os.path.join(CONFIG_DIR, "users.json"),
@@ -172,18 +173,20 @@ def _migrate_json_to_db():
                 data = {}
                 with open(file_path, "rb") as f:
                     raw = f.read()
-                if not raw: continue
+                if not raw:
+                    continue
                 try:
                     decrypted = CIPHER_SUITE.decrypt(raw)
                     data = json.loads(decrypted.decode("utf-8"))
                 except Exception:
                     data = json.loads(raw.decode("utf-8"))
-                
+
                 set_bot_config_sync(key, data)
                 os.rename(file_path, file_path + ".bak")
                 logging.info(f"Migrated {file_path} to DB key '{key}'")
             except Exception as e:
                 logging.error(f"Failed to migrate {file_path}: {e}")
+
 
 init_bot_db_sync()
 _migrate_json_to_db()
@@ -276,13 +279,13 @@ MANAGED_SERVICES = [
     {"name": "docker", "type": "systemd"},
     {"name": "ufw", "type": "systemd"},
     {"name": "fail2ban", "type": "systemd"},
-    
+
     # Web Servers
     {"name": "nginx", "type": "systemd"},
     {"name": "apache2", "type": "systemd"},
     {"name": "httpd", "type": "systemd"},
     {"name": "caddy", "type": "systemd"},
-    
+
     # Databases
     {"name": "mysql", "type": "systemd"},
     {"name": "mariadb", "type": "systemd"},
@@ -291,17 +294,17 @@ MANAGED_SERVICES = [
     {"name": "redis", "type": "systemd"},
     {"name": "mongodb", "type": "systemd"},
     {"name": "mongod", "type": "systemd"},
-    
+
     # VPN / Proxy
     {"name": "xray", "type": "systemd"},
     {"name": "v2ray", "type": "systemd"},
     {"name": "wg-quick@wg0", "type": "systemd"},
-    
+
     # Docker Containers (Common)
     {"name": "portainer", "type": "docker"},
     {"name": "nginx-proxy-manager", "type": "docker"},
     {"name": "watchtower", "type": "docker"},
-    
+
     # Bot itself if in docker
     {"name": "bot-core", "type": "docker"},
 ]
@@ -326,8 +329,23 @@ PLUGINS_CONFIG: dict[str, bool] = {}
 WEB_METADATA = {}
 # ---------------------------------
 
+
 def _apply_system_config(data):
-    global TRAFFIC_INTERVAL, BACKUP_INTERVAL, BACKUP_LAST_INTERVAL, SERVICES_INTERVAL, PING_INTERVAL, PING_MODE, PING_TARGET, RESOURCE_CHECK_INTERVAL, CPU_THRESHOLD, RAM_THRESHOLD, DISK_THRESHOLD, RESOURCE_ALERT_COOLDOWN, NODE_OFFLINE_TIMEOUT, WEB_METADATA
+    global \
+        TRAFFIC_INTERVAL, \
+        BACKUP_INTERVAL, \
+        BACKUP_LAST_INTERVAL, \
+        SERVICES_INTERVAL, \
+        PING_INTERVAL, \
+        PING_MODE, \
+        PING_TARGET, \
+        RESOURCE_CHECK_INTERVAL, \
+        CPU_THRESHOLD, \
+        RAM_THRESHOLD, \
+        DISK_THRESHOLD, \
+        RESOURCE_ALERT_COOLDOWN, \
+        NODE_OFFLINE_TIMEOUT, \
+        WEB_METADATA
     if not data:
         return
 
@@ -362,8 +380,30 @@ def load_system_config():
     return _run_async_compat(load_system_config_async(), "load_system_config_async()")
 
 
+def _apply_resource_thresholds(new_config):
+    global CPU_THRESHOLD, RAM_THRESHOLD, DISK_THRESHOLD, RESOURCE_ALERT_COOLDOWN
+    if "CPU_THRESHOLD" in new_config:
+        CPU_THRESHOLD = float(new_config["CPU_THRESHOLD"])
+    if "RAM_THRESHOLD" in new_config:
+        RAM_THRESHOLD = float(new_config["RAM_THRESHOLD"])
+    if "DISK_THRESHOLD" in new_config:
+        DISK_THRESHOLD = float(new_config["DISK_THRESHOLD"])
+    if "RESOURCE_ALERT_COOLDOWN" in new_config:
+        RESOURCE_ALERT_COOLDOWN = int(new_config["RESOURCE_ALERT_COOLDOWN"])
+
+
 async def save_system_config_async(new_config: dict):
-    global TRAFFIC_INTERVAL, BACKUP_INTERVAL, BACKUP_LAST_INTERVAL, SERVICES_INTERVAL, PING_INTERVAL, PING_MODE, PING_TARGET, RESOURCE_CHECK_INTERVAL, CPU_THRESHOLD, RAM_THRESHOLD, DISK_THRESHOLD, RESOURCE_ALERT_COOLDOWN, NODE_OFFLINE_TIMEOUT, WEB_METADATA
+    global \
+        TRAFFIC_INTERVAL, \
+        BACKUP_INTERVAL, \
+        BACKUP_LAST_INTERVAL, \
+        SERVICES_INTERVAL, \
+        PING_INTERVAL, \
+        PING_MODE, \
+        PING_TARGET, \
+        RESOURCE_CHECK_INTERVAL, \
+        NODE_OFFLINE_TIMEOUT, \
+        WEB_METADATA
     try:
         if "TRAFFIC_INTERVAL" in new_config:
             TRAFFIC_INTERVAL = int(new_config["TRAFFIC_INTERVAL"])
@@ -383,15 +423,8 @@ async def save_system_config_async(new_config: dict):
             RESOURCE_CHECK_INTERVAL = int(new_config["RESOURCE_CHECK_INTERVAL"])
         if "NODE_OFFLINE_TIMEOUT" in new_config:
             NODE_OFFLINE_TIMEOUT = int(new_config["NODE_OFFLINE_TIMEOUT"])
-        if "CPU_THRESHOLD" in new_config:
-            CPU_THRESHOLD = float(new_config["CPU_THRESHOLD"])
-        if "RAM_THRESHOLD" in new_config:
-            RAM_THRESHOLD = float(new_config["RAM_THRESHOLD"])
-        if "DISK_THRESHOLD" in new_config:
-            DISK_THRESHOLD = float(new_config["DISK_THRESHOLD"])
-        if "RESOURCE_ALERT_COOLDOWN" in new_config:
-            RESOURCE_ALERT_COOLDOWN = int(new_config["RESOURCE_ALERT_COOLDOWN"])
-        
+        _apply_resource_thresholds(new_config)
+
         # --- UPDATE METADATA ---
         if "WEB_METADATA" in new_config:
             WEB_METADATA = new_config["WEB_METADATA"]
@@ -433,7 +466,7 @@ async def load_keyboard_config_async():
             new_config.update(data)
             if "enable_nodes" not in new_config:
                 new_config["enable_nodes"] = True
-            KEYBOARD_CONFIG = new_config            
+            KEYBOARD_CONFIG = new_config
             logging.info("Keyboard config loaded from bot.db.")
         else:
             logging.info("Keyboard config not found or empty, using defaults.")

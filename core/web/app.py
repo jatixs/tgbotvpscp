@@ -53,7 +53,14 @@ async def on_shutdown(app: web.Application) -> None:
 def create_web_app(bot_instance: Bot) -> web.Application:
     """Create and configure the aiohttp application instance."""
     app = web.Application(
-        middlewares=[security_headers_middleware, https_enforcement_middleware, rate_limit_middleware, csrf_middleware, waf_middleware, protect_private_assets],
+        middlewares=[
+            security_headers_middleware,
+            https_enforcement_middleware,
+            rate_limit_middleware,
+            csrf_middleware,
+            waf_middleware,
+            protect_private_assets,
+        ],
         client_max_size=MAX_CLIENT_UPLOAD_SIZE,
     )
     app["bot"] = bot_instance
@@ -252,7 +259,6 @@ def _register_routes(app: web.Application) -> None:
     except Exception:
         logging.exception("Failed to register web route tables")
         raise
-
 
 
 async def start_web_server(bot_instance: Bot) -> web.AppRunner | None:

@@ -162,7 +162,7 @@
 ```
 
 **Technology Stack:**
-- **Backend:** Python 3.10+, Aiogram 3.x, Aiohttp, Tortoise ORM
+- **Backend:** Python 3.11+, Aiogram 3.x, Aiohttp, Tortoise ORM
 - **Database:** SQLite (aiosqlite)
 - **Frontend:** Tailwind CSS, Vanilla JavaScript, Chart.js
 - **Real-time:** Server-Sent Events (SSE)
@@ -179,7 +179,7 @@
 
 **Minimum:**
 - Ubuntu 20.04+ / Debian 11+
-- Python 3.10+
+- Python 3.11+
 - 1 GB RAM
 - 10 GB Disk
 
@@ -263,6 +263,7 @@ Agent routes: `GET /api/agent/https` advertises the HTTPS origin without a token
 - Real-time CPU/RAM/Disk charts
 - List of all nodes with statuses
 - Network traffic (current and historical)
+- In the 1.29.0 branch, node cards show transfer rates. Select ⓘ next to a node name to see totals. Node details show both totals on one line. Select Traffic to see current rates. ↓ means inbound and ↑ means outbound.
 - Chart period from 3 minutes to 7 days (agent and node windows); history is kept in the database as a sliding window
 - Quick actions (reboot, update)
 - Drag & Drop node sorting 
@@ -489,7 +490,7 @@ Set `WEB_PUBLIC_URL` to an `https://` origin. With an external reverse proxy, th
 │   └── endpoint_migration.py # Same-host HTTPS migration validation
 ├── scripts/                 # Host-side installer and CLI helpers
 │   └── tls_finalize.py      # Close the legacy bridge, including Docker
-└── tests/                   # TLS and agent-migration unit tests
+└── tests/test_all.py        # Python, integration and JavaScript tests
 ```
 
 📖 Detailed documentation: [ARCHITECTURE.en.md](ARCHITECTURE.en.md)
@@ -633,13 +634,11 @@ source venv/bin/activate
 # Install dependencies
 pip install -r requirements.txt
 
-# Configure .env
-cp .env.example .env
-nano .env
-
-# Run
-python bot.py
+# Run checks in a clean checkout (Node.js 18+ and Bash)
+python -m unittest discover -s tests -v
 ```
+
+See [development setup](CONTRIBUTING.en.md) to run the bot with test data.
 
 ---
 

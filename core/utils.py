@@ -333,7 +333,7 @@ async def reset_agent_availability_async() -> None:
     try:
         import psutil as _psutil
         shared_state.AGENT_AVAILABILITY.clear()
-        
+
         now = time.time()
         shared_state.AGENT_AVAILABILITY["last_reboot_at"] = _psutil.boot_time()
         shared_state.AGENT_AVAILABILITY["status_since"] = shared_state.AGENT_BOT_START_TIME
@@ -349,11 +349,27 @@ async def reset_agent_availability_async() -> None:
         shared_state.AGENT_AVAILABILITY["last_physical_downtime_at"] = 0.0
         shared_state.AGENT_AVAILABILITY["current_downtime_started_at"] = 0.0
         shared_state.AGENT_AVAILABILITY["events"] = []
-        
+
         await config.set_bot_config("agent_availability", dict(shared_state.AGENT_AVAILABILITY))
         logging.info("Agent availability reset to default system values.")
     except Exception as e:
         logging.error(f"Error resetting agent availability: {e}")
+
+
+def _availability_status(cgr, cr, cy):
+    if cgr == 3:
+        status = "nodata"
+        title = "Нет данных"
+    elif cr > 0:
+        status = "physical"
+        title = "Физический простой"
+    elif cy > 0:
+        status = "internet"
+        title = "Сбой сети"
+    else:
+        status = "operational"
+        title = "Доступен"
+    return status, title
 
 
 def get_agent_availability_pills(span_days: int = 7, slots_count: int = 28) -> list[dict]:
@@ -429,24 +445,15 @@ def get_agent_availability_pills(span_days: int = 7, slots_count: int = 28) -> l
         segments = (["green"] * cg) + (["yellow"] * cy) + (["red"] * cr) + (["grey"] * cgr)
 
         # Overall slot status
-        if cgr == 3:
-            status = "nodata"
-            title = "Нет данных"
-        elif cr > 0:
-            status = "physical"
-            title = "Физический простой"
-        elif cy > 0:
-            status = "internet"
-            title = "Сбой сети"
-        else:
-            status = "operational"
-            title = "Доступен"
+        status, title = _availability_status(cgr, cr, cy)
 
         monitored_dur = max(0.0, min(slot_end, now) - max(slot_start, first_seen))
         total_downtime = slot_phys_sec + slot_net_sec
         uptime_pct = None
         if monitored_dur > 60.0:
-            uptime_pct = round(max(0.0, min(100.0, 100.0 * (1.0 - min(total_downtime, monitored_dur) / monitored_dur))), 1)
+            uptime_pct = round(
+                max(0.0, min(100.0, 100.0 * (1.0 - min(total_downtime, monitored_dur) / monitored_dur))), 1
+            )
 
         slots.append({
             "index": i,
@@ -520,14 +527,14 @@ async def save_alerts_config_async():
 def load_services_config():
     """Load managed services from encrypted config file"""
     from core import config as config_module
-    
+
     # Critical services that must always be present
     CRITICAL_SERVICES = [
         {"name": "sshd", "type": "systemd"},
         {"name": "ssh", "type": "systemd"},
         {"name": "fail2ban", "type": "systemd"}
     ]
-    
+
     try:
         loaded_data = config_module.get_bot_config_sync("services", [])
         if loaded_data and isinstance(loaded_data, list):
@@ -539,7 +546,7 @@ def load_services_config():
             logging.info("Services config empty or not found, using defaults.")
     except Exception as e:
         logging.error(f"Error loading services config: {e}")
-    
+
     # Ensure critical services are always present
     existing_names = {s.get("name") for s in config_module.MANAGED_SERVICES}
     for critical_service in CRITICAL_SERVICES:
@@ -618,10 +625,10 @@ async def get_country_flag(ip_or_code: str) -> str:
                     country_code = data.get("countryCode")
                     if country_code and len(country_code) == 2:
                         return "".join(
-                            
-                                chr(ord(char.upper()) - 65 + 127462)
-                                for char in country_code
-                            
+
+                            chr(ord(char.upper()) - 65 + 127462)
+                            for char in country_code
+
                         )
     except Exception as e:
         logging.warning(f"Error getting flag for {ip_or_code}: {e}")
@@ -660,6 +667,7 @@ def filter_zalgo(text: str) -> str:
         return ""
     zalgo_pattern = re.compile(r'([\u0300-\u036f\u0483-\u0489\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]{2,})')
     return zalgo_pattern.sub('', str(text))
+
 
 def convert_json_to_vless(json_data, custom_name):
     try:
@@ -706,6 +714,44 @@ def convert_json_to_vless(json_data, custom_name):
         return f"Error: {e}"
 
 
+def _configure_vless_transport(json_template, net_type, params):
+    if net_type == "xhttp":
+        xhttp_settings = {
+            "path": params.get("path", "/"),
+            "host": params.get("host", ""),
+            "mode": params.get("mode", "auto")
+        }
+        if "extra" in params:
+            try:
+                xhttp_settings["extra"] = json.loads(params["extra"])
+            except (TypeError, json.JSONDecodeError) as exc:
+                logging.warning("Ignoring invalid XHTTP extra settings: %s", exc)
+        json_template["outbounds"][0]["streamSettings"]["xhttpSettings"] = xhttp_settings
+    elif net_type == "ws":
+        json_template["outbounds"][0]["streamSettings"]["wsSettings"] = {
+            "path": params.get("path", "/"),
+            "headers": {
+                "Host": params.get("host", "")
+            }
+        }
+    elif net_type == "grpc":
+        json_template["outbounds"][0]["streamSettings"]["grpcSettings"] = {
+            "serviceName": params.get("serviceName", params.get("path", ""))
+        }
+    elif net_type == "tcp" and params.get("headerType") == "http":
+        json_template["outbounds"][0]["streamSettings"]["tcpSettings"] = {
+            "header": {
+                "type": "http",
+                "request": {
+                    "path": [params.get("path", "/")],
+                    "headers": {
+                        "Host": [params.get("host", "")]
+                    }
+                }
+            }
+        }
+
+
 def convert_vless_to_json(vless_link):
     try:
         parsed = urllib.parse.urlparse(vless_link)
@@ -743,7 +789,7 @@ def convert_vless_to_json(vless_link):
                 }
             ]
         }
-        
+
         # Security settings
         if params.get("security") == "reality":
             reality_settings = {
@@ -764,45 +810,11 @@ def convert_vless_to_json(vless_link):
             }
 
         # Network settings
-        if net_type == "xhttp":
-            xhttp_settings = {
-                "path": params.get("path", "/"),
-                "host": params.get("host", ""),
-                "mode": params.get("mode", "auto")
-            }
-            if "extra" in params:
-                try:
-                    xhttp_settings["extra"] = json.loads(params["extra"])
-                except (TypeError, json.JSONDecodeError) as exc:
-                    logging.warning("Ignoring invalid XHTTP extra settings: %s", exc)
-            json_template["outbounds"][0]["streamSettings"]["xhttpSettings"] = xhttp_settings
-        elif net_type == "ws":
-            json_template["outbounds"][0]["streamSettings"]["wsSettings"] = {
-                "path": params.get("path", "/"),
-                "headers": {
-                    "Host": params.get("host", "")
-                }
-            }
-        elif net_type == "grpc":
-            json_template["outbounds"][0]["streamSettings"]["grpcSettings"] = {
-                "serviceName": params.get("serviceName", params.get("path", ""))
-            }
-        elif net_type == "tcp" and params.get("headerType") == "http":
-            json_template["outbounds"][0]["streamSettings"]["tcpSettings"] = {
-                "header": {
-                    "type": "http",
-                    "request": {
-                        "path": [params.get("path", "/")],
-                        "headers": {
-                            "Host": [params.get("host", "")]
-                        }
-                    }
-                }
-            }
-            
+        _configure_vless_transport(json_template, net_type, params)
+
         if "flow" in params:
             json_template["outbounds"][0]["settings"]["vnext"][0]["users"][0]["flow"] = params["flow"]
-            
+
         return json.dumps(json_template, indent=2), name
     except Exception as e:
         logging.error(f"VLESS parse error: {e}")
@@ -1010,12 +1022,12 @@ async def detect_xray_client():
         )
         stdout, _ = await proc.communicate()
         output = stdout.decode().strip()
-        
+
         if output:
             # Check for Akiyamov setup directory
             akiyamov_path = "/opt/xray-vps-setup"
             is_akiyamov = os.path.isdir(akiyamov_path)
-            
+
             for line in output.split("\n"):
                 parts = line.split()
                 if len(parts) >= 2:
@@ -1043,6 +1055,7 @@ async def initial_restart_check(bot: Bot):
     await notify_and_clear_restart_flag(
         bot, RESTART_FLAG_FILE, get_user_lang, get_text, InlineKeyboardMarkup,
     )
+
 
 async def initial_reboot_check(bot: Bot):
     if os.path.exists(REBOOT_FLAG_FILE):
@@ -1107,6 +1120,36 @@ def update_env_variable(key: str, value: str, env_path: str = None):
         logging.error(f"Error updating env variable {key}: {e}")
 
 
+def _load_favicon_image(source_url_or_path):
+    img = None
+
+    # 1. Load image (Base64 / URL / Path)
+    if source_url_or_path.startswith('data:image'):
+        try:
+            # Handle Base64 (data:image/png;base64,...)
+            if "," in source_url_or_path:
+                header, encoded = source_url_or_path.split(",", 1)
+            else:
+                encoded = source_url_or_path
+            img_data = base64.b64decode(encoded)
+            img = Image.open(BytesIO(img_data))
+        except Exception as e:
+            logging.error(f"Failed to decode base64 image: {e}")
+            return False
+
+    elif source_url_or_path.startswith('http'):
+        try:
+            response = requests.get(source_url_or_path, timeout=10)
+            if response.status_code == 200:
+                img = Image.open(BytesIO(response.content))
+        except Exception as e:
+            logging.error(f"Failed to download image: {e}")
+
+    elif os.path.exists(source_url_or_path):
+        img = Image.open(source_url_or_path)
+    return img
+
+
 def generate_favicons(source_url_or_path: str, output_dir: str):
     """
     Generates a set of favicons and a manifest from the source image.
@@ -1131,32 +1174,7 @@ def generate_favicons(source_url_or_path: str, output_dir: str):
         os.makedirs(output_dir, exist_ok=True)
 
     try:
-        img = None
-        
-        # 1. Load image (Base64 / URL / Path)
-        if source_url_or_path.startswith('data:image'):
-            try:
-                # Handle Base64 (data:image/png;base64,...)
-                if "," in source_url_or_path:
-                    header, encoded = source_url_or_path.split(",", 1)
-                else:
-                    encoded = source_url_or_path
-                img_data = base64.b64decode(encoded)
-                img = Image.open(BytesIO(img_data))
-            except Exception as e:
-                logging.error(f"Failed to decode base64 image: {e}")
-                return False
-                
-        elif source_url_or_path.startswith('http'):
-            try:
-                response = requests.get(source_url_or_path, timeout=10)
-                if response.status_code == 200:
-                    img = Image.open(BytesIO(response.content))
-            except Exception as e:
-                logging.error(f"Failed to download image: {e}")
-                
-        elif os.path.exists(source_url_or_path):
-            img = Image.open(source_url_or_path)
+        img = _load_favicon_image(source_url_or_path)
 
         if not img:
             log_source = source_url_or_path[:50] + "..." if len(source_url_or_path) > 50 else source_url_or_path
@@ -1165,7 +1183,7 @@ def generate_favicons(source_url_or_path: str, output_dir: str):
 
         # Convert to RGBA to preserve transparency
         img = img.convert("RGBA")
-        
+
         # Default theme for manifest (white)
         theme_color_hex = "#ffffff"
 
@@ -1205,7 +1223,7 @@ def generate_favicons(source_url_or_path: str, output_dir: str):
             "background_color": theme_color_hex,
             "display": "standalone"
         }
-        
+
         with open(os.path.join(output_dir, "site.webmanifest"), "w", encoding="utf-8") as f:
             json.dump(manifest_content, f, indent=2)
 
@@ -1224,48 +1242,50 @@ AUDIT_LOG_DIR = os.path.join(config.BASE_DIR, "logs", "audit")
 AUDIT_LOG_FILE = os.path.join(AUDIT_LOG_DIR, "audit.log")
 
 # Audit event types
+
+
 class AuditEvent:
     # User actions
     USER_ADDED = "USER_ADDED"
     USER_DELETED = "USER_DELETED"
     USER_ROLE_CHANGED = "USER_ROLE_CHANGED"
-    
+
     # Node actions
     NODE_ADDED = "NODE_ADDED"
     NODE_DELETED = "NODE_DELETED"
     NODE_RENAMED = "NODE_RENAMED"
-    
+
     # System actions
     SYSTEM_UPDATE_STARTED = "SYSTEM_UPDATE_STARTED"
     SYSTEM_UPDATE_COMPLETED = "SYSTEM_UPDATE_COMPLETED"
     SYSTEM_REBOOT = "SYSTEM_REBOOT"
     SYSTEM_RESTART = "SYSTEM_RESTART"
     SYSTEM_OPTIMIZE = "SYSTEM_OPTIMIZE"
-    
+
     # Security settings
     CRED_UPDATED = "CRED_UPDATED"
     CRED_RESET = "CRED_RESET"
     CONFIG_CHANGED = "CONFIG_CHANGED"
     KEYBOARD_CHANGED = "KEYBOARD_CHANGED"
-    
+
     # Data actions
     LOGS_CLEARED = "LOGS_CLEARED"
     TRAFFIC_RESET = "TRAFFIC_RESET"
     BACKUP_CREATED = "BACKUP_CREATED"
     BACKUP_RESTORED = "BACKUP_RESTORED"
-    
+
     # Service actions
     SERVICE_STARTED = "SERVICE_STARTED"
     SERVICE_STOPPED = "SERVICE_STOPPED"
     SERVICE_RESTARTED = "SERVICE_RESTARTED"
-    
+
     # Authentication
     LOGIN_SUCCESS = "LOGIN_SUCCESS"
     LOGIN_FAILED = "LOGIN_FAILED"
     LOGOUT = "LOGOUT"
     SESSION_EXPIRED = "SESSION_EXPIRED"
     SESSION_REVOKED = "SESSION_REVOKED"
-    
+
     # Dangerous actions
     SHELL_COMMAND_EXECUTED = "SHELL_COMMAND_EXECUTED"
     FILE_UPLOADED = "FILE_UPLOADED"
@@ -1292,7 +1312,7 @@ def log_audit_event(
 ):
     """
     Records an audit event to the log
-    
+
     Args:
         event_type: Event type (from AuditEvent)
         user_id: Telegram User ID
@@ -1304,12 +1324,12 @@ def log_audit_event(
         # Create directory if it doesn't exist
         if not os.path.exists(AUDIT_LOG_DIR):
             init_audit_log()
-        
+
         # Format the entry
         timestamp = datetime.utcnow().isoformat() + "Z"
         is_admin = user_id == config.ADMIN_USER_ID
         role = "ADMIN" if is_admin else "USER"
-        
+
         log_entry = {
             "timestamp": timestamp,
             "event": event_type,
@@ -1319,11 +1339,11 @@ def log_audit_event(
             "ip_address": ip_address or "N/A",
             "details": details or {}
         }
-        
+
         # Write to file
         with open(AUDIT_LOG_FILE, 'a', encoding='utf-8') as f:
             f.write(json.dumps(log_entry, ensure_ascii=False) + "\n")
-        
+
         # Duplicate to main log for critical events
         if severity == "CRITICAL":
             logging.critical(f"AUDIT: {event_type} by user {user_id} | {details}")
@@ -1331,7 +1351,7 @@ def log_audit_event(
             logging.warning(f"AUDIT: {event_type} by user {user_id}")
         else:
             logging.info(f"AUDIT: {event_type} by user {user_id}")
-            
+
     except Exception as e:
         logging.error(f"Failed to write audit log: {e}")
 
@@ -1339,18 +1359,18 @@ def log_audit_event(
 def get_audit_logs(limit: int = 100, event_filter: str | None = None) -> list:
     """
     Retrieves the latest entries from the audit log
-    
+
     Args:
         limit: Maximum number of entries
         event_filter: Filter by event type
-    
+
     Returns:
         List of audit entries
     """
     try:
         if not os.path.exists(AUDIT_LOG_FILE):
             return []
-        
+
         logs = []
         with open(AUDIT_LOG_FILE, 'r', encoding='utf-8') as f:
             for line in f:
@@ -1364,10 +1384,10 @@ def get_audit_logs(limit: int = 100, event_filter: str | None = None) -> list:
                     logs.append(entry)
                 except json.JSONDecodeError:
                     continue
-        
+
         # Return last N entries
         return logs[-limit:] if len(logs) > limit else logs
-        
+
     except Exception as e:
         logging.error(f"Failed to read audit logs: {e}")
         return []
@@ -1376,30 +1396,30 @@ def get_audit_logs(limit: int = 100, event_filter: str | None = None) -> list:
 def clear_old_audit_logs(days_to_keep: int = 90):
     """
     Removes audit entries older than the specified number of days
-    
+
     Args:
         days_to_keep: How many days to keep logs
     """
     try:
         if not os.path.exists(AUDIT_LOG_FILE):
             return
-        
+
         cutoff_time = time.time() - (days_to_keep * 86400)
         temp_file = AUDIT_LOG_FILE + ".tmp"
         kept_count = 0
         removed_count = 0
-        
+
         with open(AUDIT_LOG_FILE, 'r', encoding='utf-8') as f_in:
             with open(temp_file, 'w', encoding='utf-8') as f_out:
                 for line in f_in:
                     if line.startswith('#'):
                         f_out.write(line)
                         continue
-                    
+
                     try:
                         entry = json.loads(line.strip())
                         entry_time = datetime.fromisoformat(entry['timestamp'].replace('Z', '+00:00')).timestamp()
-                        
+
                         if entry_time >= cutoff_time:
                             f_out.write(line)
                             kept_count += 1
@@ -1408,11 +1428,11 @@ def clear_old_audit_logs(days_to_keep: int = 90):
                     except (json.JSONDecodeError, KeyError, ValueError):
                         # Keep corrupted entries
                         f_out.write(line)
-        
+
         # Replace original file
         os.replace(temp_file, AUDIT_LOG_FILE)
         logging.info(f"Audit log cleanup: kept {kept_count}, removed {removed_count} entries")
-        
+
     except Exception as e:
         logging.error(f"Failed to clean audit logs: {e}")
         # Remove temporary file in case of error

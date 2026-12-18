@@ -172,25 +172,7 @@ def _is_vibrant_hex(hex_color: str) -> bool:
     return (max(r, g, b) - min(r, g, b)) >= 28
 
 
-def _extract_hex_colors_from_assets(root: Path, stem: str) -> tuple[str | None, str | None]:
-    """Extract (light_hex, dark_hex) accent colors from custom/web/static/<stem>.{svg,css} or template."""
-    static_dir = root / "custom" / "web" / "static"
-    templates_dir = root / "custom" / "web" / "templates"
-
-    # 1. Dedicated SVG icon file: custom/web/static/<stem>.svg
-    svg_file = static_dir / f"{stem}.svg"
-    if svg_file.is_file() and _is_safe_child(svg_file, static_dir):
-        try:
-            svg_text = svg_file.read_text(encoding="utf-8", errors="ignore")[:32768]
-            for match in _SVG_COLOR_ATTR_RE.finditer(svg_text):
-                norm = _normalize_hex_color(match.group(1))
-                if norm and _is_vibrant_hex(norm):
-                    return norm, norm
-        except OSError:
-            pass
-
-    # 2. Plugin stylesheet: custom/web/static/<stem>.css (supports light & dark selectors)
-    css_file = static_dir / f"{stem}.css"
+def _stylesheet_colors(css_file, static_dir):
     if css_file.is_file() and _is_safe_child(css_file, static_dir):
         try:
             css_text = _CSS_COMMENT_RE.sub("", css_file.read_text(encoding="utf-8", errors="ignore")[:65536])
@@ -215,6 +197,31 @@ def _extract_hex_colors_from_assets(root: Path, stem: str) -> tuple[str | None, 
                 return light_hex or dark_hex, dark_hex or light_hex
         except OSError:
             pass
+    return None
+
+
+def _extract_hex_colors_from_assets(root: Path, stem: str) -> tuple[str | None, str | None]:
+    """Extract (light_hex, dark_hex) accent colors from custom/web/static/<stem>.{svg,css} or template."""
+    static_dir = root / "custom" / "web" / "static"
+    templates_dir = root / "custom" / "web" / "templates"
+
+    # 1. Dedicated SVG icon file: custom/web/static/<stem>.svg
+    svg_file = static_dir / f"{stem}.svg"
+    if svg_file.is_file() and _is_safe_child(svg_file, static_dir):
+        try:
+            svg_text = svg_file.read_text(encoding="utf-8", errors="ignore")[:32768]
+            for match in _SVG_COLOR_ATTR_RE.finditer(svg_text):
+                norm = _normalize_hex_color(match.group(1))
+                if norm and _is_vibrant_hex(norm):
+                    return norm, norm
+        except OSError:
+            pass
+
+    # 2. Plugin stylesheet: custom/web/static/<stem>.css (supports light & dark selectors)
+    css_file = static_dir / f"{stem}.css"
+    colors = _stylesheet_colors(css_file, static_dir)
+    if colors:
+        return colors
 
     # 3. Inline SVG inside custom/web/templates/<stem>.html
     tpl_file = templates_dir / f"{stem}.html"
@@ -229,6 +236,7 @@ def _extract_hex_colors_from_assets(root: Path, stem: str) -> tuple[str | None, 
             pass
 
     return None, None
+
 
 _CATEGORY_DEFAULT_ICONS: dict[str, str] = {
     "bot_modules": "puzzle",
@@ -270,12 +278,45 @@ _EMOJI_ICON_HINTS: tuple[tuple[tuple[str, ...], str], ...] = (
 _CONTEXT_ICON_RULES: tuple[tuple[str, frozenset[str], tuple[str, ...]], ...] = (
     (
         "sparkles",
-        frozenset({"ai", "ии", "gpt", "chatgpt", "gemini", "openai", "claude", "llm", "copilot", "smart", "agent", "агент", "assistant", "ассистент"}),
+        frozenset(
+            {
+                "ai",
+                "ии",
+                "gpt",
+                "chatgpt",
+                "gemini",
+                "openai",
+                "claude",
+                "llm",
+                "copilot",
+                "smart",
+                "agent",
+                "агент",
+                "assistant",
+                "ассистент",
+            }
+        ),
         ("нейро", "интеллект", "assist"),
     ),
     (
         "xray",
-        frozenset({"xray", "v2ray", "vless", "vmess", "trojan", "singbox", "marzban", "hysteria", "wireguard", "wg", "vpn", "proxy", "прокси"}),
+        frozenset(
+            {
+                "xray",
+                "v2ray",
+                "vless",
+                "vmess",
+                "trojan",
+                "singbox",
+                "marzban",
+                "hysteria",
+                "wireguard",
+                "wg",
+                "vpn",
+                "proxy",
+                "прокси",
+            }
+        ),
         ("tun", "xray", "vless"),
     ),
     (
@@ -285,7 +326,9 @@ _CONTEXT_ICON_RULES: tuple[tuple[str, frozenset[str], tuple[str, ...]], ...] = (
     ),
     (
         "database",
-        frozenset({"db", "sql", "sqlite", "postgres", "postgresql", "mysql", "mariadb", "redis", "mongo", "mongodb", "бд"}),
+        frozenset(
+            {"db", "sql", "sqlite", "postgres", "postgresql", "mysql", "mariadb", "redis", "mongo", "mongodb", "бд"}
+        ),
         ("баз", "databas", "storage"),
     ),
     (
@@ -295,7 +338,9 @@ _CONTEXT_ICON_RULES: tuple[tuple[str, frozenset[str], tuple[str, ...]], ...] = (
     ),
     (
         "lock",
-        frozenset({"fail2ban", "ban", "auth", "oauth", "ssl", "tls", "cert", "certbot", "password", "secret", "key", "jwt"}),
+        frozenset(
+            {"fail2ban", "ban", "auth", "oauth", "ssl", "tls", "cert", "certbot", "password", "secret", "key", "jwt"}
+        ),
         ("парол", "сертификат", "ключ", "авториз"),
     ),
     (
@@ -305,12 +350,42 @@ _CONTEXT_ICON_RULES: tuple[tuple[str, frozenset[str], tuple[str, ...]], ...] = (
     ),
     (
         "chart-bar",
-        frozenset({"stats", "stat", "metric", "metrics", "chart", "charts", "graph", "analytics", "telemetry", "grafana", "prometheus"}),
+        frozenset(
+            {
+                "stats",
+                "stat",
+                "metric",
+                "metrics",
+                "chart",
+                "charts",
+                "graph",
+                "analytics",
+                "telemetry",
+                "grafana",
+                "prometheus",
+            }
+        ),
         ("статист", "метрик", "график", "аналитик"),
     ),
     (
         "radar",
-        frozenset({"network", "net", "traffic", "ping", "dns", "ip", "ipv6", "port", "ports", "bandwidth", "сеть", "трафик", "пинг"}),
+        frozenset(
+            {
+                "network",
+                "net",
+                "traffic",
+                "ping",
+                "dns",
+                "ip",
+                "ipv6",
+                "port",
+                "ports",
+                "bandwidth",
+                "сеть",
+                "трафик",
+                "пинг",
+            }
+        ),
         ("сетев", "трафик"),
     ),
     (
@@ -345,7 +420,9 @@ _CONTEXT_ICON_RULES: tuple[tuple[str, frozenset[str], tuple[str, ...]], ...] = (
     ),
     (
         "credit-card",
-        frozenset({"billing", "pay", "payment", "payments", "invoice", "price", "tariff", "subscription", "биллинг", "тариф"}),
+        frozenset(
+            {"billing", "pay", "payment", "payments", "invoice", "price", "tariff", "subscription", "биллинг", "тариф"}
+        ),
         ("оплат", "платеж", "подписк"),
     ),
     (
@@ -380,7 +457,9 @@ _CONTEXT_ICON_RULES: tuple[tuple[str, frozenset[str], tuple[str, ...]], ...] = (
     ),
     (
         "document",
-        frozenset({"log", "logs", "journal", "report", "reports", "export", "doc", "docs", "note", "notes", "лог", "журнал"}),
+        frozenset(
+            {"log", "logs", "journal", "report", "reports", "export", "doc", "docs", "note", "notes", "лог", "журнал"}
+        ),
         ("отчет", "отчёт", "заметк"),
     ),
     (
@@ -410,7 +489,9 @@ _CONTEXT_ICON_RULES: tuple[tuple[str, frozenset[str], tuple[str, ...]], ...] = (
     ),
     (
         "monitor",
-        frozenset({"node", "nodes", "server", "servers", "host", "vps", "monitor", "monitoring", "нода", "ноды", "сервер"}),
+        frozenset(
+            {"node", "nodes", "server", "servers", "host", "vps", "monitor", "monitoring", "нода", "ноды", "сервер"}
+        ),
         ("монитор", "сервер"),
     ),
 )
@@ -513,6 +594,74 @@ def resolve_plugin_icon_colors(
     return default_hex, default_hex
 
 
+def _assign_plugin_title(meta, readable, explicit_title, button_key, custom_strings):
+    if isinstance(explicit_title, dict):
+        meta["title_ru"] = str(explicit_title.get("ru") or explicit_title.get("en") or readable)
+        meta["title_en"] = str(explicit_title.get("en") or explicit_title.get("ru") or readable)
+        meta["has_explicit_title"] = True
+    elif isinstance(explicit_title, str) and explicit_title:
+        meta["title_ru"] = explicit_title
+        meta["title_en"] = explicit_title
+        meta["has_explicit_title"] = True
+    elif button_key and custom_strings:
+        ru_map = custom_strings.get("ru") if isinstance(custom_strings.get("ru"), dict) else {}
+        en_map = custom_strings.get("en") if isinstance(custom_strings.get("en"), dict) else {}
+        ru_label = ru_map.get(button_key)
+        en_label = en_map.get(button_key)
+        if isinstance(ru_label, str) and ru_label.strip():
+            meta["title_ru"] = ru_label.strip()
+            meta["has_explicit_title"] = True
+        if isinstance(en_label, str) and en_label.strip():
+            meta["title_en"] = en_label.strip()
+            meta["has_explicit_title"] = True
+
+
+def _plugin_literal(value):
+    if isinstance(value, ast.Dict):
+        return _extract_str_dict(value)
+    return _extract_str_constant(value)
+
+
+def _read_plugin_assignments(tree, meta):
+    fields = {}
+    names = {"PLUGIN_TITLE", "PLUGIN_NAME", "MODULE_NAME", "PLUGIN_DESCRIPTION", "PLUGIN_ICON",
+             "PLUGIN_COLOR", "PLUGIN_ICON_COLOR", "BUTTON_KEY", "_CUSTOM_STRINGS"}
+    for stmt in tree.body:
+        if not isinstance(stmt, ast.Assign):
+            continue
+        for target in stmt.targets:
+            if not isinstance(target, ast.Name):
+                continue
+            name = target.id
+            if name == "MODULE_TIER":
+                if isinstance(stmt.value, ast.Constant) and stmt.value.value == 0:
+                    meta["tier"] = "always_on"
+                elif isinstance(stmt.value, ast.Attribute) and stmt.value.attr == "ALWAYS_ON":
+                    meta["tier"] = "always_on"
+            elif name in names:
+                _read_plugin_field(name, stmt.value, meta, fields)
+    return fields
+
+
+def _read_plugin_field(name, expr, meta, fields):
+    if name in ("PLUGIN_TITLE", "PLUGIN_NAME", "MODULE_NAME"):
+        if title := _plugin_literal(expr):
+            fields["title"] = title
+    elif name in ("PLUGIN_COLOR", "PLUGIN_ICON_COLOR"):
+        if color := _plugin_literal(expr):
+            meta["icon_color"] = color
+    elif name == "_CUSTOM_STRINGS":
+        if strings := _extract_str_dict(expr):
+            fields["strings"] = strings
+    elif value := _extract_str_constant(expr):
+        if name == "PLUGIN_DESCRIPTION":
+            meta["description"] = value[:140]
+        elif name == "PLUGIN_ICON":
+            meta["icon"] = value
+        elif name == "BUTTON_KEY":
+            fields["button"] = value
+
+
 def _extract_python_plugin_meta(file_path: Path, stem: str) -> dict[str, Any]:
     """Read optional plugin metadata safely via AST without executing module code."""
     readable = _humanize_plugin_stem(stem)
@@ -544,202 +693,16 @@ def _extract_python_plugin_meta(file_path: Path, stem: str) -> dict[str, Any]:
             meta["description"] = cleaned[:140]
             break
 
-    explicit_title: str | dict[str, Any] | None = None
-    button_key: str | None = None
-    custom_strings: dict[str, Any] = {}
-
-    for stmt in tree.body:
-        if not isinstance(stmt, ast.Assign):
-            continue
-        for target in stmt.targets:
-            if not isinstance(target, ast.Name):
-                continue
-            name = target.id
-            if name in ("PLUGIN_TITLE", "PLUGIN_NAME", "MODULE_NAME"):
-                val_str = _extract_str_constant(stmt.value)
-                if val_str:
-                    explicit_title = val_str
-                elif isinstance(stmt.value, ast.Dict):
-                    parsed = _extract_str_dict(stmt.value)
-                    if parsed:
-                        explicit_title = parsed
-            elif name == "PLUGIN_DESCRIPTION":
-                val_str = _extract_str_constant(stmt.value)
-                if val_str:
-                    meta["description"] = val_str[:140]
-            elif name == "PLUGIN_ICON":
-                val_str = _extract_str_constant(stmt.value)
-                if val_str:
-                    meta["icon"] = val_str
-            elif name in ("PLUGIN_COLOR", "PLUGIN_ICON_COLOR"):
-                val_str = _extract_str_constant(stmt.value)
-                if val_str:
-                    meta["icon_color"] = val_str
-                elif isinstance(stmt.value, ast.Dict):
-                    parsed = _extract_str_dict(stmt.value)
-                    if parsed:
-                        meta["icon_color"] = parsed
-            elif name == "BUTTON_KEY":
-                val_str = _extract_str_constant(stmt.value)
-                if val_str:
-                    button_key = val_str
-            elif name == "_CUSTOM_STRINGS":
-                parsed = _extract_str_dict(stmt.value)
-                if parsed:
-                    custom_strings = parsed
-            elif name == "MODULE_TIER":
-                if isinstance(stmt.value, ast.Constant) and stmt.value.value == 0:
-                    meta["tier"] = "always_on"
-                elif isinstance(stmt.value, ast.Attribute) and stmt.value.attr == "ALWAYS_ON":
-                    meta["tier"] = "always_on"
-
-    if isinstance(explicit_title, dict):
-        meta["title_ru"] = str(explicit_title.get("ru") or explicit_title.get("en") or readable)
-        meta["title_en"] = str(explicit_title.get("en") or explicit_title.get("ru") or readable)
-        meta["has_explicit_title"] = True
-    elif isinstance(explicit_title, str) and explicit_title:
-        meta["title_ru"] = explicit_title
-        meta["title_en"] = explicit_title
-        meta["has_explicit_title"] = True
-    elif button_key and custom_strings:
-        ru_map = custom_strings.get("ru") if isinstance(custom_strings.get("ru"), dict) else {}
-        en_map = custom_strings.get("en") if isinstance(custom_strings.get("en"), dict) else {}
-        ru_label = ru_map.get(button_key)
-        en_label = en_map.get(button_key)
-        if isinstance(ru_label, str) and ru_label.strip():
-            meta["title_ru"] = ru_label.strip()
-            meta["has_explicit_title"] = True
-        if isinstance(en_label, str) and en_label.strip():
-            meta["title_en"] = en_label.strip()
-            meta["has_explicit_title"] = True
+    fields = _read_plugin_assignments(tree, meta)
+    explicit_title = fields.get("title")
+    button_key = fields.get("button")
+    custom_strings = fields.get("strings", {})
+    _assign_plugin_title(meta, readable, explicit_title, button_key, custom_strings)
 
     return meta
 
 
-def discover_custom_plugins(
-    repo_root: Path | str | None = None,
-    *,
-    include_state: bool = True,
-) -> list[dict[str, Any]]:
-    """Discover all toggleable plugins inside ``custom/``."""
-    root = _resolve_root(repo_root)
-    custom_root = root / "custom"
-    if not custom_root.is_dir() or custom_root.is_symlink():
-        return []
-
-    plugins: list[dict[str, Any]] = []
-
-    # 1. Bot modules: custom/modules/*.py
-    bot_titles_by_stem: dict[str, tuple[str, str]] = {}
-    bot_icons_by_stem: dict[str, tuple[str, str]] = {}
-    bot_colors_by_stem: dict[str, tuple[str, str]] = {}
-    modules_dir = custom_root / "modules"
-    if modules_dir.is_dir() and _is_safe_child(modules_dir, custom_root):
-        for py_file in sorted(modules_dir.glob("*.py"), key=lambda p: p.stem.lower()):
-            if not py_file.is_file() or not _is_safe_child(py_file, modules_dir):
-                continue
-            if py_file.name.startswith("__") or not py_file.stem.isidentifier():
-                continue
-            plugin_id = f"module:{py_file.stem}"
-            meta = _extract_python_plugin_meta(py_file, py_file.stem)
-            if meta.get("has_explicit_title"):
-                bot_titles_by_stem[py_file.stem] = (meta["title_ru"], meta["title_en"])
-            icon_slug, icon_class = resolve_plugin_icon(
-                py_file.stem,
-                meta["title_ru"],
-                meta["title_en"],
-                meta["description"],
-                "bot_modules",
-                explicit_icon=meta.get("icon"),
-            )
-            asset_colors = _extract_hex_colors_from_assets(root, py_file.stem)
-            icon_color, icon_color_dark = resolve_plugin_icon_colors(
-                icon_slug,
-                explicit_color=meta.get("icon_color"),
-                asset_colors=asset_colors,
-            )
-            bot_icons_by_stem[py_file.stem] = (icon_slug, icon_class)
-            bot_colors_by_stem[py_file.stem] = (icon_color, icon_color_dark)
-            entry: dict[str, Any] = {
-                "id": plugin_id,
-                "token": plugin_callback_token(plugin_id),
-                "name": py_file.stem,
-                "title_ru": meta["title_ru"],
-                "title_en": meta["title_en"],
-                "description": meta["description"],
-                "icon": icon_slug,
-                "icon_class": icon_class,
-                "icon_color": icon_color,
-                "icon_color_dark": icon_color_dark,
-                "category": "bot_modules",
-                "rel_path": py_file.relative_to(root).as_posix(),
-                "module_name": f"custom.modules.{py_file.stem}",
-                "tier": meta["tier"],
-            }
-            if include_state:
-                entry["enabled"] = is_plugin_enabled(plugin_id)
-            plugins.append(entry)
-
-    # 2. WebUI route plugins: custom/web/routes/*.py
-    route_stems: set[str] = set()
-    routes_dir = custom_root / "web" / "routes"
-    if routes_dir.is_dir() and _is_safe_child(routes_dir, custom_root):
-        for py_file in sorted(routes_dir.glob("*.py"), key=lambda p: p.stem.lower()):
-            if not py_file.is_file() or not _is_safe_child(py_file, routes_dir):
-                continue
-            if py_file.name.startswith("__") or not py_file.stem.isidentifier():
-                continue
-            route_stems.add(py_file.stem)
-            plugin_id = plugin_id_for_web_route(py_file.stem)
-            meta = _extract_python_plugin_meta(py_file, py_file.stem)
-            if not meta.get("has_explicit_title") and py_file.stem in bot_titles_by_stem:
-                meta["title_ru"], meta["title_en"] = bot_titles_by_stem[py_file.stem]
-            if not meta.get("icon") and py_file.stem in bot_icons_by_stem:
-                icon_slug, icon_class = bot_icons_by_stem[py_file.stem]
-            else:
-                icon_slug, icon_class = resolve_plugin_icon(
-                    py_file.stem,
-                    meta["title_ru"],
-                    meta["title_en"],
-                    meta["description"],
-                    "web_routes",
-                    explicit_icon=meta.get("icon"),
-                )
-            if (
-                not meta.get("icon_color")
-                and py_file.stem in bot_colors_by_stem
-                and bot_icons_by_stem.get(py_file.stem, (None,))[0] == icon_slug
-            ):
-                icon_color, icon_color_dark = bot_colors_by_stem[py_file.stem]
-            else:
-                asset_colors = _extract_hex_colors_from_assets(root, py_file.stem)
-                icon_color, icon_color_dark = resolve_plugin_icon_colors(
-                    icon_slug,
-                    explicit_color=meta.get("icon_color"),
-                    asset_colors=asset_colors,
-                )
-            entry = {
-                "id": plugin_id,
-                "token": plugin_callback_token(plugin_id),
-                "name": py_file.stem,
-                "title_ru": meta["title_ru"],
-                "title_en": meta["title_en"],
-                "description": meta["description"],
-                "icon": icon_slug,
-                "icon_class": icon_class,
-                "icon_color": icon_color,
-                "icon_color_dark": icon_color_dark,
-                "category": "web_routes",
-                "rel_path": py_file.relative_to(root).as_posix(),
-                "module_name": None,
-                "tier": None,
-            }
-            if include_state:
-                entry["enabled"] = is_plugin_enabled(plugin_id)
-            plugins.append(entry)
-
-    # 3. Standalone WebUI template overrides: custom/web/templates/**/*.html
-    # Templates paired with a custom route (same stem) are controlled by that web route plugin.
+def _collect_template_plugins(root, custom_root, route_stems, include_state, plugins):
     templates_dir = custom_root / "web" / "templates"
     if templates_dir.is_dir() and _is_safe_child(templates_dir, custom_root):
         for tpl_file in sorted(templates_dir.rglob("*.html"), key=lambda p: p.as_posix().lower()):
@@ -783,6 +746,134 @@ def discover_custom_plugins(
             if include_state:
                 entry["enabled"] = is_plugin_enabled(plugin_id)
             plugins.append(entry)
+
+
+def _python_plugin_files(directory, custom_root):
+    if not directory.is_dir() or not _is_safe_child(directory, custom_root):
+        return
+    for path in sorted(directory.glob("*.py"), key=lambda p: p.stem.lower()):
+        if not path.is_file() or not _is_safe_child(path, directory):
+            continue
+        if path.name.startswith("__") or not path.stem.isidentifier():
+            continue
+        yield path
+
+
+def discover_custom_plugins(
+    repo_root: Path | str | None = None,
+    *,
+    include_state: bool = True,
+) -> list[dict[str, Any]]:
+    """Discover all toggleable plugins inside ``custom/``."""
+    root = _resolve_root(repo_root)
+    custom_root = root / "custom"
+    if not custom_root.is_dir() or custom_root.is_symlink():
+        return []
+
+    plugins: list[dict[str, Any]] = []
+
+    # 1. Bot modules: custom/modules/*.py
+    bot_titles_by_stem: dict[str, tuple[str, str]] = {}
+    bot_icons_by_stem: dict[str, tuple[str, str]] = {}
+    bot_colors_by_stem: dict[str, tuple[str, str]] = {}
+    modules_dir = custom_root / "modules"
+    for py_file in _python_plugin_files(modules_dir, custom_root):
+        plugin_id = f"module:{py_file.stem}"
+        meta = _extract_python_plugin_meta(py_file, py_file.stem)
+        if meta.get("has_explicit_title"):
+            bot_titles_by_stem[py_file.stem] = (meta["title_ru"], meta["title_en"])
+        icon_slug, icon_class = resolve_plugin_icon(
+            py_file.stem,
+            meta["title_ru"],
+            meta["title_en"],
+            meta["description"],
+            "bot_modules",
+            explicit_icon=meta.get("icon"),
+        )
+        asset_colors = _extract_hex_colors_from_assets(root, py_file.stem)
+        icon_color, icon_color_dark = resolve_plugin_icon_colors(
+            icon_slug,
+            explicit_color=meta.get("icon_color"),
+            asset_colors=asset_colors,
+        )
+        bot_icons_by_stem[py_file.stem] = (icon_slug, icon_class)
+        bot_colors_by_stem[py_file.stem] = (icon_color, icon_color_dark)
+        entry: dict[str, Any] = {
+            "id": plugin_id,
+            "token": plugin_callback_token(plugin_id),
+            "name": py_file.stem,
+            "title_ru": meta["title_ru"],
+            "title_en": meta["title_en"],
+            "description": meta["description"],
+            "icon": icon_slug,
+            "icon_class": icon_class,
+            "icon_color": icon_color,
+            "icon_color_dark": icon_color_dark,
+            "category": "bot_modules",
+            "rel_path": py_file.relative_to(root).as_posix(),
+            "module_name": f"custom.modules.{py_file.stem}",
+            "tier": meta["tier"],
+        }
+        if include_state:
+            entry["enabled"] = is_plugin_enabled(plugin_id)
+        plugins.append(entry)
+
+    # 2. WebUI route plugins: custom/web/routes/*.py
+    route_stems: set[str] = set()
+    routes_dir = custom_root / "web" / "routes"
+    for py_file in _python_plugin_files(routes_dir, custom_root):
+        route_stems.add(py_file.stem)
+        plugin_id = plugin_id_for_web_route(py_file.stem)
+        meta = _extract_python_plugin_meta(py_file, py_file.stem)
+        if not meta.get("has_explicit_title") and py_file.stem in bot_titles_by_stem:
+            meta["title_ru"], meta["title_en"] = bot_titles_by_stem[py_file.stem]
+        if not meta.get("icon") and py_file.stem in bot_icons_by_stem:
+            icon_slug, icon_class = bot_icons_by_stem[py_file.stem]
+        else:
+            icon_slug, icon_class = resolve_plugin_icon(
+                py_file.stem,
+                meta["title_ru"],
+                meta["title_en"],
+                meta["description"],
+                "web_routes",
+                explicit_icon=meta.get("icon"),
+            )
+        if (
+            not meta.get("icon_color")
+            and py_file.stem in bot_colors_by_stem
+            and bot_icons_by_stem.get(py_file.stem, (None,))[0] == icon_slug
+        ):
+            icon_color, icon_color_dark = bot_colors_by_stem[py_file.stem]
+        else:
+            asset_colors = _extract_hex_colors_from_assets(root, py_file.stem)
+            icon_color, icon_color_dark = resolve_plugin_icon_colors(
+                icon_slug,
+                explicit_color=meta.get("icon_color"),
+                asset_colors=asset_colors,
+            )
+        entry = {
+            "id": plugin_id,
+            "token": plugin_callback_token(plugin_id),
+            "name": py_file.stem,
+            "title_ru": meta["title_ru"],
+            "title_en": meta["title_en"],
+            "description": meta["description"],
+            "icon": icon_slug,
+            "icon_class": icon_class,
+            "icon_color": icon_color,
+            "icon_color_dark": icon_color_dark,
+            "category": "web_routes",
+            "rel_path": py_file.relative_to(root).as_posix(),
+            "module_name": None,
+            "tier": None,
+        }
+        if include_state:
+            entry["enabled"] = is_plugin_enabled(plugin_id)
+        plugins.append(entry)
+
+    # 3. Standalone WebUI template overrides: custom/web/templates/**/*.html
+    # Templates paired with a custom route (same stem) are controlled by that web route plugin.
+    _collect_template_plugins(root, custom_root, route_stems, include_state, plugins)
 
     plugins.sort(key=lambda item: (_CATEGORY_ORDER.get(item["category"], 99), item["name"].lower()))
     return plugins
