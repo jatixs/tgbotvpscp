@@ -28,3 +28,94 @@ body.auth-shell input:focus {
 	transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1) !important;
 	transition-duration: 150ms !important;
 }
+body.auth-shell .login-content {
+    min-height: 100dvh;
+    padding-top: max(86px, env(safe-area-inset-top));
+}
+@media (max-height: 850px) {
+    body.auth-shell #main-card { padding-block: 20px; }
+    body.auth-shell #login-brand-badge { width: 60px; height: 60px; }
+}
+#credentials-error {
+    color: var(--accent-rose);
+    background: color-mix(in srgb, currentColor 9%, transparent);
+    border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+    border-radius: var(--radius-inner);
+    padding: 10px 12px;
+}
+body.auth-shell #credentials-form input[aria-invalid="true"] {
+    border-color: var(--accent-rose) !important;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-rose) 16%, transparent) !important;
+}
+#credentials-form[aria-busy] button[type="submit"] {
+    cursor: progress;
+    opacity: .7;
+}
+
+#main-card[data-welcome]:not(.is-welcoming) { visibility: hidden; }
+#main-card.is-welcoming {
+    display: grid;
+    align-items: center;
+    transition: none;
+}
+.login-welcome {
+    display: grid;
+    justify-items: center;
+    gap: 20px;
+    padding-block: 24px;
+    text-align: center;
+    font-weight: 700;
+    font-size: clamp(22px, 5vw, 28px);
+    overflow-wrap: anywhere;
+}
+.welcome-avatar {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    place-items: center;
+    width: 104px;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    font-size: 40px;
+    box-shadow: 0 0 36px color-mix(in srgb, var(--accent-indigo) 30%, transparent);
+}
+.welcome-avatar::before,
+.welcome-avatar::after,
+.welcome-avatar img {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+}
+.welcome-avatar::before {
+    z-index: -2;
+    background: conic-gradient(var(--accent-purple), var(--accent-indigo), var(--accent-cyan), #fff, var(--accent-cyan), var(--accent-purple));
+    animation: welcome-ring 1550ms linear;
+}
+.welcome-avatar::after {
+    z-index: -1;
+    inset: 3px;
+    background: radial-gradient(circle at top, var(--bg-ambient-1), transparent), var(--bg-canvas);
+}
+.welcome-avatar img {
+    inset: 6px;
+    width: 92px;
+    height: 92px;
+    object-fit: cover;
+    opacity: 0;
+    transition: opacity 180ms ease;
+}
+.welcome-avatar img.is-ready { opacity: 1; }
+@keyframes welcome-ring {
+    to { transform: rotate(360deg); }
+}
+
+@keyframes auth-depart {
+    to { opacity: 0; translate: 0 -12px; scale: .975; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    body.auth-complete > div:not(.ambient-bg) {
+        pointer-events: none;
+        animation: auth-depart 260ms cubic-bezier(.4, 0, .35, 1) forwards;
+    }
+}

@@ -102,7 +102,8 @@ async def init_db():
     await Tortoise.generate_schemas()
     from .i18n import log_text
 
-    logging.info(log_text("orm_initialized", db=TORTOISE_ORM['connections']['default']))
+    db = TORTOISE_ORM["connections"]["default"]
+    logging.info(log_text("orm_initialized", db=db), extra={"deploy_status": "database"})
     await _ensure_billing_columns()
     await _migrate_from_json_if_needed()
 

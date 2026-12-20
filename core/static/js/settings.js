@@ -75,7 +75,300 @@ function createStatusSvg(state) {
     return svg;
 }
 
+let settingsEditor;
+
+function createSettingsEditor(root) {
+    const key = 'settingsLayout';
+    const ru = document.documentElement.lang === 'ru';
+    const cards = new Map();
+    const grid = document.createElement('div');
+    grid.className = 'settings-layout';
+    const toolbar = document.createElement('div');
+    toolbar.className = 'settings-layout-actions edit-panel-actions';
+    let sortable;
+    let dirty = false;
+    let custom = false;
+
+    function button(label, path, action, cls = '') {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = cls;
+        btn.title = label;
+        btn.setAttribute('aria-label', label);
+        btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+        btn.addEventListener('click', action);
+        return btn;
+    }
+
+    for (const card of root.querySelectorAll('[data-setting]')) {
+        const id = card.dataset.setting;
+        const anchor = document.createComment(id);
+        card.before(anchor);
+        const slot = document.createElement('div');
+        slot.dataset.slot = id;
+        const title = card.querySelector('h2')?.textContent.trim().replace(/\s+/g, ' ') || id;
+        cards.set(id, {card, anchor, slot, title});
+    }
+
+    const hiddenList = document.createElement('div');
+    hiddenList.className = 'settings-hidden-list';
+    toolbar.append(hiddenList);
+    const spans = { small: 3, medium: 4, standard: 6, wide: 8, large: 12 };
+
+    // Small sections have a useful maximum width even on ultrawide displays.
+    const compact = new Set(['keyboard', 'plugins', 'sessions', 'updates', 'logs']);
+    const tall = new Set(['thresholds', 'intervals', 'notifications']);
+    function syncRows() {
+        const width = grid.clientWidth;
+        if (!width) return;
+        const minimum = 292 + parseFloat(getComputedStyle(grid).rowGap);
+        const capacity = Math.max(1, Math.floor(width / minimum));
+        const items = Array.from(grid.children)
+            .filter(slot => slot.matches('[data-slot]:not(.hidden-block, .sortable-fallback)'))
+            .map(slot => {
+                const {slot: id, currentSize: size} = slot.dataset;
+                const preferred = width * spans[size] / 12;
+                const limit = size === 'small' ? 340 : size === 'medium' ? 470 :
+                    size === 'standard' && compact.has(id) ? 540 : width;
+                return {slot, id, size, target: Math.max(minimum, Math.min(preferred, limit))};
+            });
+
+        // Choose complete rows together so the last card never inherits all spare space.
+        const plans = [];
+        plans[items.length] = {cost: 0};
+        for (let i = items.length - 1; i >= 0; i--) {
+            function consider(columns, penalty = 0) {
+                const next = i + columns.flat().length;
+                const weights = columns.map(col => Math.max(...col.map(item => item.target)));
+                const total = weights.reduce((sum, w) => sum + w, 0);
+                // Reserve a usable minimum before distributing the rest proportionally.
+                const space = Math.max(0, width - minimum * columns.length);
+                const excess = total - minimum * columns.length;
+                const widths = weights.map(w => excess > space && excess > 0
+                    ? minimum + (w - minimum) * space / excess : width * w / total);
+                const cost = plans[next].cost + penalty + widths.reduce((sum, w, j) =>
+                    sum + Math.log(w / weights[j]) ** 2, 0);
+                if (!plans[i] || cost < plans[i].cost) plans[i] = {cost, columns, widths, next};
+            }
+
+            const row = [];
+            for (const item of items.slice(i, i + capacity)) {
+                if (row.length && item.size === 'large') break;
+                row.push([item]);
+                const mixed = row.some(([c]) => tall.has(c.id)) && row.some(([c]) => compact.has(c.id));
+                consider(row.slice(), mixed ? 0.18 : 0);
+                if (item.size === 'large') break;
+            }
+            if (capacity < 2) continue;
+            // Stack two or three neighbouring short cards against one tall section.
+            for (const count of [2, 3]) {
+                const group = items.slice(i, i + count + 1);
+                if (group.length !== count + 1) continue;
+                for (const first of [true, false]) {
+                    const high = first ? group[0] : group[count];
+                    const stack = first ? group.slice(1) : group.slice(0, count);
+                    if (!tall.has(high.id) || high.size === 'large' || high.size === 'small') continue;
+                    if (!stack.every(c => compact.has(c.id) && ['small', 'medium'].includes(c.size))) continue;
+                    consider(first ? [[high], stack] : [stack, [high]], count === 3 ? 0.06 : 0.02);
+                }
+            }
+        }
+
+        // All columns in a band share the same top and bottom grid lines.
+        let top = 1;
+        for (let i = 0; i < items.length;) {
+            const {columns, widths, next} = plans[i];
+            const depth = Math.max(...columns.map(col => col.length));
+            let x = 0, used = 0;
+            columns.forEach((col, j) => {
+                x += widths[j];
+                const end = j === columns.length - 1 ? 120 : Math.round(120 * x / width);
+                for (const [index, {slot}] of col.entries()) {
+                    slot.toggleAttribute('data-spanning', depth > col.length);
+                    slot.style.gridColumn = (used + 1) + ' / ' + (end + 1);
+                    slot.style.gridRow = (top + index) + ' / span ' + (depth / col.length);
+                }
+                used = end;
+            });
+            top += depth;
+            i = next;
+        }
+    }
+
+    function refreshHidden() {
+        hiddenList.replaceChildren();
+        for (const {slot, title} of cards.values()) {
+            if (!slot.classList.contains('hidden-block')) continue;
+            const restoreButton = document.createElement('button');
+            restoreButton.type = 'button';
+            restoreButton.textContent = '+ ' + title;
+            restoreButton.onclick = () => {
+                slot.classList.remove('hidden-block');
+                dirty = true;
+                refreshHidden();
+                syncRows();
+            };
+            hiddenList.append(restoreButton);
+        }
+    }
+
+    const editor = {
+        grid,
+        sizeLabel: ru ? 'Размер' : 'Size',
+        hideLabel: ru ? 'Скрыть' : 'Hide',
+        resize(slot, size) {
+            slot.dataset.currentSize = size;
+            dirty = true;
+            syncRows();
+        },
+        hide(slot) {
+            slot.querySelector('.size-picker')?.remove();
+            slot.classList.add('hidden-block');
+            dirty = true;
+            refreshHidden();
+            syncRows();
+        },
+        move(slot, direction) {
+            const next = direction < 0 ? slot.previousElementSibling : slot.nextElementSibling;
+            if (!next) return;
+            if (direction < 0) next.before(slot);
+            else next.after(slot);
+            dirty = true;
+            syncRows();
+            slot.querySelector('.size-btn-desktop')?.focus();
+        }
+    };
+    let lastWidth = 0;
+    const observer = new ResizeObserver(([entry]) => {
+        if (entry.contentRect.width === lastWidth) return;
+        lastWidth = entry.contentRect.width;
+        syncRows();
+    });
+
+    function arrange(layout) {
+        const pending = new Map(cards);
+        function place(id, size, hidden) {
+            const item = pending.get(id);
+            if (!item) return;
+            pending.delete(id);
+            const {slot, card} = item;
+            slot.dataset.currentSize = Object.hasOwn(spans, size) ? size : 'standard';
+            slot.classList.toggle('hidden-block', hidden);
+            slot.prepend(card);
+            grid.append(slot);
+        }
+        for (const item of layout) {
+            // Previous layouts always marked log controls as a full-width row.
+            const legacyLog = item?.id === 'logs' && (item.size === 'large' || item.wide) && !item.explicitSize;
+            place(item?.id, legacyLog ? 'small' : item?.size || (item?.wide ? 'large' : 'standard'), !!item?.hidden);
+        }
+        // Pair similarly sized sections before the full-width tables.
+        for (const id of ['thresholds', 'intervals', 'sessions', 'updates', 'notifications', 'security', 'keyboard', 'plugins']) {
+            place(id, 'standard', false);
+        }
+        place('logs', 'small', false);
+        for (const id of pending.keys()) place(id, 'large', false);
+        root.style.display = 'none';
+        root.after(grid);
+        syncRows();
+        observer.observe(grid);
+    }
+
+    function restore() {
+        for (const {anchor, card} of cards.values()) anchor.after(card);
+        observer.disconnect();
+        grid.remove();
+        root.style.removeProperty('display');
+        custom = false;
+    }
+
+    function finish(reset = false) {
+        if (reset) {
+            try { localStorage.removeItem(key); } catch { /* Reset the current view anyway. */ }
+        } else if (dirty) {
+            const layout = Array.from(grid.children, el => ({
+                id: el.dataset.slot, size: el.dataset.currentSize, explicitSize: true, hidden: el.classList.contains('hidden-block')
+            }));
+            try {
+                localStorage.setItem(key, JSON.stringify(layout));
+            } catch {
+                showToast(ru ? 'Макет применён только до перезагрузки страницы' : 'Layout applied until the page reloads');
+            }
+            custom = true;
+        }
+        sortable?.destroy();
+        sortable = null;
+        toolbar.remove();
+        grid.classList.remove('edit-mode');
+        grid.querySelectorAll('.size-picker').forEach(p => p.remove());
+        for (const {card, slot} of cards.values()) {
+            card.inert = false;
+            slot.classList.remove('dashboard-block');
+        }
+        if (reset || !custom) restore();
+        dirty = false;
+        markActive(false);
+    }
+
+    function markActive(active) {
+        for (const id of ['btnEditDashboard', 'mobileEditBtn']) {
+            const btn = document.getElementById(id);
+            btn?.classList.toggle('is-active', active);
+            btn?.setAttribute('aria-pressed', active);
+        }
+    }
+
+    toolbar.append(
+        button(ru ? 'Сбросить макет' : 'Reset layout', 'M3 12a9 9 0 1 1 3 6.7 M3 5v7h7', () => finish(true), 'edit-panel-btn-reset'),
+        button(ru ? 'Сохранить макет' : 'Save layout', 'M5 12l4 4L19 6', () => finish(), 'edit-panel-btn-save')
+    );
+    try {
+        const layout = JSON.parse(localStorage.getItem(key));
+        if (Array.isArray(layout) && layout.some(item => cards.has(item?.id))) {
+            arrange(layout);
+            custom = true;
+        }
+    } catch { /* Invalid preferences leave the original markup intact. */ }
+
+    return {
+        root,
+        toggle() {
+            if (toolbar.isConnected) return finish();
+            if (!custom) arrange([]);
+            for (const {card, slot} of cards.values()) {
+                card.inert = true;
+                slot.classList.add('dashboard-block');
+            }
+            initWidgetOverlays(grid.querySelectorAll('[data-slot]'), editor);
+            grid.classList.add('edit-mode');
+            refreshHidden();
+            document.body.append(toolbar);
+            markActive(true);
+            sortable = window.Sortable?.create(grid, {
+                animation: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 240,
+                draggable: '[data-slot]', handle: '.edit-overlay', filter: 'button, .size-picker',
+                preventOnFilter: false, ghostClass: 'opacity-50',
+                onChange: syncRows,
+                onEnd(event) {
+                    if (event.oldIndex !== event.newIndex) dirty = true;
+                    syncRows();
+                }
+            });
+        },
+        destroy() {
+            observer.disconnect();
+            sortable?.destroy();
+            toolbar.remove();
+            markActive(false);
+        }
+    };
+}
+
+window.toggleSettingsEditMode = () => settingsEditor?.toggle();
+
 window.initSettings = function () {
+    const root = document.getElementById('settingsBlocksContainer');
+    if (root && settingsEditor?.root !== root) settingsEditor = createSettingsEditor(root);
     window.initGlobalLazyLoad?.();
 
     renderUsers();
@@ -2869,11 +3162,21 @@ function renderPluginsModalContent() {
     container.replaceChildren(...sections);
 }
 
+let pluginsRefreshTimer;
+let pluginsRevision = 0;
+let pluginsSaving = false;
+let pluginsQueue = Promise.resolve();
+
 async function refreshPluginsFromServer() {
+    if (pluginsSaving || document.hidden) return;
+    const revision = ++pluginsRevision;
     try {
         const res = await fetch('/api/settings/plugins');
         if (!res.ok) return;
         const payload = await res.json();
+        if (revision !== pluginsRevision || !document.getElementById('pluginsSection')) return;
+        if (JSON.stringify(payload.plugins) === JSON.stringify(window.PLUGINS_LIST) &&
+            JSON.stringify(payload.config) === JSON.stringify(window.PLUGINS_CONFIG)) return;
         if (Array.isArray(payload.plugins)) {
             window.PLUGINS_LIST = payload.plugins;
         }
@@ -2895,10 +3198,13 @@ window.openPluginsModal = function () {
         updatePluginsDoneButtonState('default');
         window.animateModalOpen(modal);
         refreshPluginsFromServer();
+        clearInterval(pluginsRefreshTimer);
+        pluginsRefreshTimer = setInterval(refreshPluginsFromServer, 5000);
     }
 };
 
 window.closePluginsModal = function () {
+    clearInterval(pluginsRefreshTimer);
     const modal = document.getElementById('pluginsModal');
     if (modal) {
         window.animateModalClose(modal);
@@ -3012,81 +3318,47 @@ function updatePluginsBulkButtonsUI() {
     updatePluginsCategoryBadges();
 }
 
-let pluginsSaveTimer = null;
-
-async function triggerPluginsSave(skipPreviewUpdate = false) {
-    if (!window.PLUGINS_CONFIG || typeof window.PLUGINS_CONFIG !== 'object') {
-        window.PLUGINS_CONFIG = {};
-    }
-
-    const data = {};
-    const domInputs = document.querySelectorAll('#pluginsModalContent input.plugin-toggle-input');
-    const domStateById = new Map();
-    domInputs.forEach(input => {
-        if (input.dataset.pluginId) {
-            domStateById.set(input.dataset.pluginId, input.checked);
-        }
-    });
-
-    getDiscoveredPlugins().forEach(plugin => {
-        const val = domStateById.has(plugin.id)
-            ? domStateById.get(plugin.id)
-            : isPluginEnabledState(plugin.id);
-        Reflect.set(data, plugin.id, Boolean(val));
-        plugin.enabled = Boolean(val);
-    });
-
-    Object.assign(window.PLUGINS_CONFIG, data);
-    if (!skipPreviewUpdate) {
-        renderPluginsPreview();
-        updatePluginsBulkButtonsUI();
-    }
+function triggerPluginsSave(changes) {
+    // Send only the requested keys so an older browser tab cannot undo Telegram changes.
+    const revision = ++pluginsRevision;
+    pluginsSaving = true;
+    Object.assign(window.PLUGINS_CONFIG, changes);
+    renderPluginsPreview();
+    updatePluginsBulkButtonsUI();
     updatePluginsDoneButtonState('saving');
 
-    if (pluginsSaveTimer) {
-        clearTimeout(pluginsSaveTimer);
-    }
-
-    return new Promise(resolve => {
-        pluginsSaveTimer = setTimeout(async () => {
-            pluginsSaveTimer = null;
-            try {
-                const res = await fetch('/api/settings/plugins', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify(data)
-                });
-                if (res.ok) {
-                    const payload = await res.json();
-                    if (Array.isArray(payload.plugins)) {
-                        window.PLUGINS_LIST = payload.plugins;
-                    }
-                    if (payload.config && typeof payload.config === 'object') {
-                        window.PLUGINS_CONFIG = payload.config;
-                        applyCustomWebPluginsRuntime(payload.config, payload.web_assets);
-                    }
-                    renderPluginsPreview();
-                    updatePluginsBulkButtonsUI();
-                    updatePluginsDoneButtonState('saved');
-                    setTimeout(() => {
-                        const btn = document.getElementById('pluginsModalDoneBtn');
-                        if (btn && !btn.innerHTML.includes('spin')) {
-                            updatePluginsDoneButtonState('default');
-                        }
-                    }, 1500);
-                } else {
-                    await refreshPluginsFromServer();
-                    updatePluginsDoneButtonState('default');
-                }
-            } catch {
-                await refreshPluginsFromServer();
-                updatePluginsDoneButtonState('default');
-            }
-            resolve();
-        }, 250);
+    pluginsQueue = pluginsQueue.then(async () => {
+        try {
+            const res = await fetch('/api/settings/plugins', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(changes)
+            });
+            if (!res.ok) throw new Error('Plugin settings update failed');
+            const payload = await res.json();
+            if (revision !== pluginsRevision) return;
+            window.PLUGINS_LIST = payload.plugins;
+            window.PLUGINS_CONFIG = payload.config;
+            applyCustomWebPluginsRuntime(payload.config, payload.web_assets);
+            document.querySelectorAll('#pluginsModalContent input.plugin-toggle-input').forEach(input => {
+                input.checked = isPluginEnabledState(input.dataset.pluginId);
+            });
+            renderPluginsPreview();
+            updatePluginsBulkButtonsUI();
+            updatePluginsDoneButtonState('saved');
+            setTimeout(() => {
+                if (revision === pluginsRevision) updatePluginsDoneButtonState('default');
+            }, 1500);
+        } catch {
+            if (revision !== pluginsRevision) return;
+            pluginsSaving = false;
+            await refreshPluginsFromServer();
+            updatePluginsDoneButtonState('default');
+        } finally {
+            if (revision === pluginsRevision) pluginsSaving = false;
+        }
     });
+    return pluginsQueue;
 }
 
 window.toggleCategoryPlugins = async function (catKey) {
@@ -3105,7 +3377,7 @@ window.toggleCategoryPlugins = async function (catKey) {
     renderPluginsModalContent();
     renderPluginsPreview();
     updatePluginsBulkButtonsUI();
-    await triggerPluginsSave(true);
+    await triggerPluginsSave(Object.fromEntries(catPlugins.map(plugin => [plugin.id, newVal])));
 };
 
 window.enableAllPlugins = async function () {
@@ -3140,7 +3412,7 @@ window.enableAllPlugins = async function () {
     renderPluginsModalContent();
 
     if (changed) {
-        await triggerPluginsSave();
+        await triggerPluginsSave(Object.fromEntries(getDiscoveredPlugins().map(plugin => [plugin.id, true])));
     }
     animateBulkButton(btnId, 'success', originalText);
     setTimeout(() => {
@@ -3181,7 +3453,7 @@ window.disableAllPlugins = async function () {
     renderPluginsModalContent();
 
     if (changed) {
-        await triggerPluginsSave();
+        await triggerPluginsSave(Object.fromEntries(getDiscoveredPlugins().map(plugin => [plugin.id, false])));
     }
     animateBulkButton(btnId, 'success', originalText);
     setTimeout(() => {
@@ -3697,8 +3969,9 @@ document.addEventListener('app:change:trigger-auto-save', e => {
 document.addEventListener('app:change:trigger-keyboard-save', () => {
     triggerKeyboardSave();
 });
-document.addEventListener('app:change:trigger-plugins-save', () => {
-    triggerPluginsSave();
+document.addEventListener('app:change:trigger-plugins-save', e => {
+    const input = e.detail.target;
+    triggerPluginsSave({ [input.dataset.pluginId]: input.checked });
 });
 
 window.openPingTargetModal = function() {
@@ -3775,6 +4048,8 @@ window.savePingTargetModal = async function() {
 };
 
 window.destroySettings = function () {
+    settingsEditor?.destroy();
+    settingsEditor = null;
     if (typeof window.closeHintModal === 'function') window.closeHintModal();
     if (typeof window.closeKeyboardModal === 'function') window.closeKeyboardModal();
     if (typeof window.closePluginsModal === 'function') window.closePluginsModal();

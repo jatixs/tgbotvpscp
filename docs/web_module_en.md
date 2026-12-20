@@ -191,6 +191,8 @@ To remove and restore your widget **immediately without reloading the page**, li
 
 ## 🔄 Synchronizing Bot and WebUI Plugins
 
+While the plugin dialog is open in a visible tab, it checks `GET /api/settings/plugins` every five seconds. To update one plugin, send only the changed key to `POST /api/settings/plugins`, for example `{"web:my_plugin": false}`. This preserves changes made to other plugins in Telegram.
+
 The Telegram bot and WebUI (`aiohttp`) run **in the same Python process and event loop**, so keeping `custom/modules/my_plugin.py` and `custom/web/routes/my_plugin.py` in sync follows 4 simple rules:
 
 1. **Matching filename stems** — give both parts the same stem (`custom/modules/my_plugin.py` and `custom/web/routes/my_plugin.py`) so localized titles and `custom/web/templates/my_plugin.html` pair automatically.

@@ -466,9 +466,9 @@ streaming_routes → SSE потоки
 - `POST /api/login/password` — Вход по паролю (только ADMIN)
 - `POST /api/login/request` — Запрос magic link (отправка в Telegram)
 - `GET /api/login/magic?token=...` — Активация magic link
-- `POST /api/logout` — Выход и удаление сессии
-- `POST /api/request_reset` — Запрос сброса пароля
-- `POST /api/reset_password` — Сброс пароля по токену
+- `POST /logout` — Выход и удаление сессии
+- `POST /api/login/reset` — Запрос сброса пароля
+- `POST /api/reset/confirm` — Сброс пароля по токену
 - `GET /api/security/telegram_only_mode` — Текущее состояние режима Telegram-only
 - `POST /api/security/telegram_only_mode` — Включение/выключение режима Telegram-only
 
@@ -634,7 +634,7 @@ GET  /login           → login.html
 GET  /nodes           → nodes_monitor.html
 GET  /settings        → settings.html
 GET  /terminal        → terminal.html (веб-терминал)
-GET  /reset-password  → reset_password.html
+GET  /reset_password  → reset_password.html
 GET  /site.webmanifest → PWA manifest (JSON)
 ```
 
@@ -972,12 +972,16 @@ decrypt() → AES-256-CBC + Base64
 - **xterm.js** — браузерный SSH-терминал
 ### Ключевые файлы
 
+#### **login.js**
+- Форма отправляет `user_id` и `password` на `POST /api/login/password`. С заголовком `Accept: application/json` сервер возвращает статус в JSON при успешном входе или ошибке учётных данных. Обычная HTML-форма сохраняет перенаправление.
+- После создания сессии `consume_dashboard_entry()` один раз разрешает анимацию дашборда в течение минуты. Облегчённый режим и системное ограничение движения отключают переход.
+
 #### **dashboard.js**
-- `initSSE()` — Подключение к главному SSE потоку
+- `handleSSENodesList(event)` — Подключение к главному SSE потоку
 - `initServicesSSE()` — SSE для менеджера сервисов
 - `updateAgentStatsUI()` — Обновление карточек CPU/RAM/Disk и мини-графиков
 - `renderAgentChart(series)` / `renderNodeResChart(series)` / `renderNodeNetChart(series)` — Графики по данным контроллера периода
-- `fetchNodesList()` — Рендеринг списка нод
+- `updateNodesListUI(data)` — Рендеринг списка нод
 
 #### **chart_range.js**
 - `createChartRangeController({ key, mount, canvasId, getSource, render })` — кнопка-дропдаун периода (Минуты / Часы / Дни) рядом с графиком
@@ -988,7 +992,7 @@ decrypt() → AES-256-CBC + Base64
 Выбор интерфейса сохраняется для каждой ноды в `localStorage` по ключу `chartInterface:node_<id>`. Карточка и график используют общий выбор. Событие `storage` синхронизирует вкладки одного источника. Если замер выбранного интерфейса отсутствует, `renderNodeNetwork()` показывает «—». Выберите «Все интерфейсы», чтобы вернуться к общим счётчикам.
 
 #### **nodes_monitor.js**
-- `loadNodes()` — Загрузка нод через API
+- `connectNodesMonitorStream()` — Загрузка нод через API
 - Фильтрация: по статусу (online/offline), по CPU нагрузке
 - Поиск по имени и IP
 - Сортировка (имя, CPU, RAM, ping)

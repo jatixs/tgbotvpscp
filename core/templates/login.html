@@ -46,7 +46,7 @@
         <script src="/static/vendor/telegram-web-app.js?v={{ asset_ver }}"></script>
         <script src="/static/vendor/dompurify.min.js?v={{ asset_ver }}"></script>
     </head>
-    <body class="auth-shell bg-gray-100 text-gray-900 dark:bg-gray-900 dark:text-gray-100 font-sans selection:bg-blue-500/30 overflow-hidden relative">
+    <body class="auth-shell bg-gray-100 text-gray-900 dark:bg-gray-900 dark:text-gray-100 font-sans selection:bg-blue-500/30 overflow-x-hidden relative">
         <div class="ambient-bg" aria-hidden="true"></div>
         <div class="absolute top-6 left-6 z-50 flex items-center gap-2">
             <button data-action="toggle-perf-mode" title="{{ web_toggle_perf_mode }}" aria-label="{{ web_toggle_perf_mode }}" class="p-2.5 rounded-full bg-white/30 dark:bg-black/30 backdrop-blur-md border border-white/20 dark:border-white/10 shadow-xl text-yellow-500 hover:text-yellow-600 dark:hover:text-yellow-400 hover:scale-110 focus:ring-2 focus:ring-yellow-500 focus:outline-none transition-all">
@@ -81,9 +81,15 @@
             <div class="absolute bottom-[-10%] right-[-10%] w-[500px] h-[500px] rounded-full mix-blend-multiply dark:mix-blend-screen filter blur-3xl animate-float delay-2000 opacity-30 dark:opacity-20 bg-purple-300 dark:bg-purple-600/30">
             </div>
         </div>
-        <div class="min-h-screen flex flex-col items-center justify-center p-4 relative z-10">
+        <template id="welcome-template">
+            <div class="login-welcome" role="status">
+                <div class="welcome-avatar" data-sensitive aria-hidden="true"><span></span></div>
+                <div><span class="welcome-hello"></span>, <bdi data-sensitive></bdi>!</div>
+            </div>
+        </template>
+        <div class="login-content min-h-screen flex flex-col items-center justify-center p-4 relative z-10">
             <div class="auth-glass-card w-full max-w-md bg-white/70 dark:bg-gray-800/60 backdrop-blur-xl border border-white/20 dark:border-white/10 rounded-3xl shadow-2xl p-8 transform transition-all hover:scale-[1.01] duration-500 animate-fade-in-up relative"
-                 id="main-card">
+                 id="main-card"{% if welcome %} data-welcome="{{ welcome | tojson | forceescape }}"{% endif %}>
                 <button id="back-arrow"
                         class="absolute top-6 left-6 p-2.5 rounded-full text-gray-400 hover:text-gray-700 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 transition hidden z-20 group"
                         aria-label="Back">
@@ -197,13 +203,13 @@
                         </div>
                     </div>
                     <div id="password-form" class="hidden">
-                        <form action="/api/login/password" method="POST" class="space-y-5">
+                        <form id="credentials-form" action="/api/login/password" method="POST" class="space-y-5">
                             <div>
-                                <label class="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2 ml-1" data-i18n="login_telegram_id_label">
+                                <label for="login-user-id" class="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2 ml-1" data-i18n="login_telegram_id_label">
                                     {{ login_telegram_id_label }}
                                 </label>
                                 <div class="relative">
-                                    <input type="number"
+                                    <input type="text" id="login-user-id" autocomplete="username" pattern="[0-9]+" aria-describedby="credentials-error"
                                            name="user_id"
                                            class="w-full bg-gray-50 dark:bg-black/20 border border-gray-200 dark:border-white/10 rounded-xl px-4 py-3 pl-11 outline-none focus:ring-2 focus:ring-blue-500/50 transition-all font-mono text-gray-900 dark:text-white placeholder-gray-400"
                                            placeholder="123456789"
@@ -222,10 +228,10 @@
                                 </div>
                             </div>
                             <div>
-                                <label class="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2 ml-1"
-                                       data-i18n="web_current_password">Password</label>
+                                <label for="login-password" class="block text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2 ml-1"
+                                       data-i18n="login_password_label">Password</label>
                                 <div class="relative">
-                                    <input type="password"
+                                    <input type="password" id="login-password" autocomplete="current-password" aria-describedby="credentials-error"
                                            name="password"
                                            class="w-full bg-gray-50 dark:bg-black/20 border border-gray-200 dark:border-white/10 rounded-xl px-4 py-3 pl-11 outline-none focus:ring-2 focus:ring-blue-500/50 transition-all text-gray-900 dark:text-white placeholder-gray-400"
                                            placeholder="••••••••"
@@ -248,16 +254,13 @@
                                             data-i18n="login_forgot_pass">Forgot?</button>
                                 </div>
                             </div>
+                            <p id="credentials-error" role="alert" class="hidden text-sm font-medium"></p>
                             <button type="submit"
                                     class="w-full py-3.5 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white rounded-xl font-bold shadow-lg shadow-blue-500/20 transition-all transform active:scale-[0.98] flex items-center justify-center gap-2">
-                                <span data-i18n="web_login_btn">Login</span>
-                                <svg xmlns="http://www.w3.org/2000/svg"
-                                     class="h-5 w-5"
-                                     fill="none"
-                                     viewBox="0 0 24 24"
-                                     stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path>
+                                <svg aria-hidden="true" class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5M3 12h12m-5-5 5 5-5 5"/>
                                 </svg>
+                                <span data-i18n="web_login_btn">Sign in</span>
                             </button>
                         </form>
                     </div>
@@ -378,8 +381,13 @@
         <div id="cookieConsent"
              class="fixed bottom-0 inset-x-0 z-[100] transform transition-transform duration-500 translate-y-full pointer-events-none">
             <div class="max-w-4xl mx-auto p-4 m-4 bg-white/90 dark:bg-gray-900/90 backdrop-blur-lg border border-gray-200 dark:border-white/10 rounded-2xl shadow-2xl flex flex-col sm:flex-row items-center justify-between gap-4 pointer-events-auto">
-                <div class="text-sm text-gray-600 dark:text-gray-300 leading-snug text-center sm:text-left"
-                     data-i18n="login_cookie_text">Cookie Text</div>
+                <div class="flex items-center gap-3 text-sm text-gray-600 dark:text-gray-300 leading-snug">
+                    <svg aria-hidden="true" class="w-6 h-6 shrink-0 text-blue-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 2a10 10 0 1 0 10 10 5 5 0 0 1-5-5 5 5 0 0 1-5-5Z"/>
+                        <path d="M8 9h.01M7 15h.01M12 12h.01M14 17h.01"/>
+                    </svg>
+                    <span data-i18n="login_cookie_text">Cookie preferences</span>
+                </div>
                 <button onclick="acceptCookies()"
                         class="shrink-0 px-6 py-2 bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold rounded-xl shadow-lg shadow-blue-500/20 transition active:scale-95"
                         data-i18n="login_cookie_btn">OK</button>
@@ -469,8 +477,8 @@
                 
                 if(typeof I18N !== 'undefined' && typeof CURRENT_LANG !== 'undefined') {
                     const key = textEl.getAttribute('data-i18n');
-                    if(I18N[CURRENT_LANG] && I18N[CURRENT_LANG][key]) {
-                        textEl.innerHTML = I18N[CURRENT_LANG][key];
+                    if (I18N[key]) {
+                        textEl.textContent = I18N[key];
                     }
                 }
             });

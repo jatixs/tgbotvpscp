@@ -21,6 +21,7 @@
     <meta name="keywords" content="{{ web_meta_keywords }}">
     <link rel="stylesheet" href="/static/css/main.css?v={{ asset_ver }}">
     <script src="/static/vendor/crypto-js.min.js?v={{ asset_ver }}"></script>
+    <script src="/static/js/panel_bootstrap.js?v={{ asset_ver }}"></script>
     <script src="/static/js/theme_init.js?v={{ asset_ver }}"></script>
         <script src="/static/js/screenshot_mode.js?v={{ asset_ver }}"></script>
     <script>
@@ -47,7 +48,7 @@
 </head>
 
 <body
-    class="panel-shell bg-gray-100 text-gray-900 dark:bg-gray-900 dark:text-gray-100 font-sans selection:bg-blue-500/30 pb-10 overflow-x-hidden">
+    class="panel-shell{% if dashboard_entry %} dashboard-entry{% endif %} bg-gray-100 text-gray-900 dark:bg-gray-900 dark:text-gray-100 font-sans selection:bg-blue-500/30 pb-10 overflow-x-hidden">
     <div class="ambient-bg" aria-hidden="true"></div>
     {% set active_page = 'dashboard' %}
     {% include '_panel_nav.html' %}
@@ -55,21 +56,21 @@
           data-panel-role="{{ panel_role }}" data-panel-role-level="{{ user_role_level }}" data-panel-owner="{{ panel_owner }}"
           data-panel-billing="{{ master_billing_json | forceescape }}" data-panel-config="{{ config_json | forceescape }}" data-panel-ping-mode="{{ global_ping_mode }}"
           class="max-w-7xl mx-auto px-4 mt-4 sm:mt-8 relative z-10">
-        <div id="dashboardBlocksContainer" class="grid grid-cols-12 gap-6 pb-20 grid-flow-row-dense">
+        <div id="dashboardBlocksContainer" class="kpi-4-col grid grid-cols-12 gap-6 pb-20 grid-flow-row-dense">
             <div data-block-id="quick_stats_billing" data-default-size="small" data-kpi-accent="billing"
                 class="dashboard-block kpi-card billing-empty relative col-span-12 sm:col-span-6 lg:col-span-3 lg:row-span-1 bg-white/60 dark:bg-white/5 backdrop-blur-md border border-white/40 dark:border-white/10 rounded-2xl p-5 shadow-lg dark:shadow-none flex flex-col justify-between overflow-hidden group hover:scale-[1.02] transition-all duration-300 cursor-pointer">
                 <div class="flex flex-wrap justify-between items-center gap-2">
                     <p class="kpi-label mb-0">{{ 'Срок аренды' if lang == 'ru' else 'Billing period' }}</p>
-                    <span id="billing_status_badge" class="kpi-billing-badge" data-status="green">{{ 'АКТИВНА' if lang == 'ru' else 'ACTIVE' }}</span>
+                    <span id="billing_status_badge" class="kpi-billing-badge" data-status="green"><span class="ui-skeleton" aria-hidden="true"></span></span>
                 </div>
                 <div>
-                    <h3 class="kpi-value text-gray-900 dark:text-white" id="stat_billing_days">—</h3>
+                    <h3 class="kpi-value text-gray-900 dark:text-white" id="stat_billing_days"><span class="ui-skeleton" aria-hidden="true"></span></h3>
                     <p class="text-[11px] text-gray-400 dark:text-gray-400 mt-0.5">{{ 'осталось до продления' if lang == 'ru' else 'left until renewal' }}</p>
                 </div>
                 <div class="w-full bg-gray-200 dark:bg-gray-700 h-1.5 rounded-full overflow-hidden">
-                    <div class="bg-emerald-500 h-1.5 rounded-full transition-all duration-1000 ease-out" id="prog_billing" style="width: 100%"></div>
+                    <div class="bg-emerald-500 h-1.5 rounded-full transition-all duration-1000 ease-out" id="prog_billing" style="width: 0%"></div>
                 </div>
-                <div class="text-[11px] text-gray-500 dark:text-gray-400 truncate" id="billing_expiry_text">—</div>
+                <div class="text-[11px] text-gray-500 dark:text-gray-400 truncate" id="billing_expiry_text"><span class="ui-skeleton" aria-hidden="true"></span></div>
             </div>
             <div data-block-id="quick_stats_uptime" data-default-size="small" data-kpi-accent="uptime" class="dashboard-block kpi-card relative col-span-12 sm:col-span-6 lg:col-span-3 lg:row-span-1 bg-white/60 dark:bg-white/5 backdrop-blur-md border border-white/40 dark:border-white/10 rounded-2xl p-5 shadow-lg dark:shadow-none flex flex-col justify-between h-32 overflow-hidden group hover:scale-[1.02] transition-all duration-300 cursor-help"
                 onclick="toggleHint(event, 'hint-uptime')">
@@ -79,7 +80,7 @@
                             <p class="kpi-label mb-1">{{ web_server_uptime }}</p>
                             <div id="hint-uptime" class="hidden"></div>
                         </div>
-                        <h3 class="kpi-value text-gray-900 dark:text-white" id="stat_uptime">{{ web_loading }}</h3>
+                        <h3 class="kpi-value text-gray-900 dark:text-white" id="stat_uptime"><span class="ui-skeleton" aria-hidden="true"></span></h3>
                     </div>
                     <div class="kpi-icon-box kpi-icon-uptime">
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -100,7 +101,7 @@
                 <div class="w-full mt-auto hidden quick-stat-chart">
                     <div class="flex items-center justify-between text-[10px] font-bold mb-1.5 select-none">
                         <span class="text-green-500 font-medium" id="uptime_online_label"></span>
-                        <span class="text-xs font-mono font-bold text-gray-700 dark:text-gray-300" id="uptime_percent_label">100% {{ web_availability }}</span>
+                        <span class="text-xs font-mono font-bold text-gray-700 dark:text-gray-300" id="uptime_percent_label"><span class="ui-skeleton" aria-hidden="true"></span></span>
                         <span class="text-red-500 font-medium" id="uptime_downtime_label"></span>
                     </div>
                     <div id="uptimePillsContainer" class="uptime-pills-row" role="region" aria-label="{{ web_uptime_history_7d }}">
@@ -125,7 +126,7 @@
                             </p>
                             <div id="hint-cpu" class="hidden">{{ web_hint_cpu_usage }}</div>
                         </div>
-                        <h3 class="kpi-value text-sky-500 dark:text-sky-400" id="stat_cpu">0%</h3>
+                        <h3 class="kpi-value text-sky-500 dark:text-sky-400" id="stat_cpu"><span class="ui-skeleton" aria-hidden="true"></span></h3>
                     </div>
                     <div id="icon-cpu" class="kpi-icon-box kpi-icon-cpu relative">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4.5 w-4.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -154,7 +155,7 @@
                             </p>
                             <div id="hint-ram" class="hidden">{{ web_hint_ram_usage }}</div>
                         </div>
-                        <h3 class="kpi-value text-purple-600 dark:text-purple-400" id="stat_ram">0%</h3>
+                        <h3 class="kpi-value text-purple-600 dark:text-purple-400" id="stat_ram"><span class="ui-skeleton" aria-hidden="true"></span></h3>
                     </div>
                     <div id="icon-ram" class="kpi-icon-box kpi-icon-ram relative">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4.5 w-4.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -183,7 +184,7 @@
                             </p>
                             <div id="hint-disk" class="hidden">{{ web_hint_disk_usage }}</div>
                         </div>
-                        <h3 class="kpi-value text-emerald-600 dark:text-emerald-400" id="stat_disk">0%</h3>
+                        <h3 class="kpi-value text-emerald-600 dark:text-emerald-400" id="stat_disk"><span class="ui-skeleton" aria-hidden="true"></span></h3>
                     </div>
                     <div id="icon-disk" class="kpi-icon-box kpi-icon-disk relative">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4.5 w-4.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -216,7 +217,7 @@
                                 class="network-badge flex items-center justify-between gap-1 bg-gray-100 dark:bg-black/30 px-3 py-1 rounded-lg border border-gray-200 dark:border-white/10 shadow-sm">
                                 <span class="text-[10px] text-gray-500 dark:text-gray-400 font-bold uppercase">{{ web_agent_ping_label }}</span>
                                 <span id="agentPing"
-                                    class="font-mono text-xs font-bold text-gray-600 dark:text-gray-300 decrypt-on-load" data-scramble-len="6">n/a</span>
+                                    class="font-mono text-xs font-bold text-gray-600 dark:text-gray-300 decrypt-on-load" data-scramble-len="6"><span class="ui-skeleton" aria-hidden="true"></span></span>
                             </div>
                             <div id="networkBadgesDivider"
                                 class="hidden w-px h-6 bg-gray-300 dark:bg-gray-600 flex-shrink-0 mx-1"></div>
@@ -225,7 +226,7 @@
                                 <span class="text-[10px] text-gray-500 dark:text-gray-400 font-bold uppercase ip-family-label">IPv4</span>
                                 <div class="flex items-center gap-1">
                                     <span id="agentIp"
-                                        class="ip-copy-text font-mono text-xs font-bold text-gray-600 dark:text-gray-300 select-all" data-scramble-len="15">n/a</span>
+                                        class="ip-copy-text font-mono text-xs font-bold text-gray-600 dark:text-gray-300 select-all" data-scramble-len="15"><span class="ui-skeleton" aria-hidden="true"></span></span>
                                     <button type="button" id="agentIpCopyBtn"
                                         class="ip-copy-btn p-1 text-gray-400 hover:text-blue-500 dark:hover:text-blue-400 rounded transition opacity-70 hover:opacity-100 flex-shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/60"
                                         data-action="copy-ip" data-ip="" aria-label="{{ web_copy_ip }}" title="{{ web_copy_ip }}">
@@ -253,7 +254,7 @@
                     <div class="bg-gray-50 dark:bg-black/20 p-4 rounded-xl border border-gray-200 dark:border-white/5 flex flex-col gap-3">
                         <div class="flex justify-between items-center text-xs font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wider">
                             <span class="flex items-center gap-2 text-blue-500"><span class="w-2 h-2 rounded-full bg-blue-500"></span> {{ web_upload }}</span>
-                            <span id="agentStatsBarTxText" class="font-mono text-sm">0.00 {{ unit_kbps }}</span>
+                            <span id="agentStatsBarTxText" class="font-mono text-sm"><span class="ui-skeleton" aria-hidden="true"></span></span>
                         </div>
                         <div class="w-full bg-gray-200 dark:bg-gray-700 h-2 rounded-full overflow-hidden shadow-inner">
                             <div class="bg-blue-500 h-2 rounded-full transition-all duration-500 ease-out" id="agentStatsBarTxProg" style="width: 0%"></div>
@@ -263,7 +264,7 @@
                     <div class="bg-gray-50 dark:bg-black/20 p-4 rounded-xl border border-gray-200 dark:border-white/5 flex flex-col gap-3">
                         <div class="flex justify-between items-center text-xs font-bold text-gray-700 dark:text-gray-300 uppercase tracking-wider">
                             <span class="flex items-center gap-2 text-green-500"><span class="w-2 h-2 rounded-full bg-green-500"></span> {{ web_download }}</span>
-                            <span id="agentStatsBarRxText" class="font-mono text-sm">0.00 {{ unit_kbps }}</span>
+                            <span id="agentStatsBarRxText" class="font-mono text-sm"><span class="ui-skeleton" aria-hidden="true"></span></span>
                         </div>
                         <div class="w-full bg-gray-200 dark:bg-gray-700 h-2 rounded-full overflow-hidden shadow-inner">
                             <div class="bg-green-500 h-2 rounded-full transition-all duration-500 ease-out" id="agentStatsBarRxProg" style="width: 0%"></div>
@@ -308,8 +309,7 @@
                                     d="M5 10l7-7m0 0l7 7m-7-7v18" />
                             </svg>
                         </div>
-                        <div class="text-xl font-mono font-bold text-gray-900 dark:text-white" id="stat_net_sent">0 B
-                        </div>
+                        <div class="text-xl font-mono font-bold text-gray-900 dark:text-white" id="stat_net_sent"><span class="ui-skeleton" aria-hidden="true"></span></div>
                     </div>
                     <div class="traffic-subcard bg-gray-50 dark:bg-black/20 p-4 rounded-xl border border-gray-200 dark:border-white/5 cursor-help"
                         onclick="toggleHint(event, 'hint-rx')">
@@ -323,8 +323,7 @@
                                     d="M19 14l-7 7m0 0l-7-7m7 7V3" />
                             </svg>
                         </div>
-                        <div class="text-xl font-mono font-bold text-gray-900 dark:text-white" id="stat_net_recv">0 B
-                        </div>
+                        <div class="text-xl font-mono font-bold text-gray-900 dark:text-white" id="stat_net_recv"><span class="ui-skeleton" aria-hidden="true"></span></div>
                     </div>
                 </div>
                 <div class="mt-4">
@@ -334,9 +333,9 @@
                     </div>
                     <div class="w-full h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden flex">
                         <div id="trafficBarRx" class="h-full bg-green-500 transition-all duration-500"
-                            style="width: 50%"></div>
+                            style="width: 0%"></div>
                         <div id="trafficBarTx" class="h-full bg-blue-500 transition-all duration-500"
-                            style="width: 50%"></div>
+                            style="width: 0%"></div>
                     </div>
                 </div>
             </div>
@@ -391,7 +390,7 @@
                 </div>
                 <!-- Services Grid -->
                 <div id="services-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 flex-1 max-h-[400px] overflow-y-auto custom-scrollbar pr-2 pb-2 content-start">
-                    <div class="text-center w-full py-8 text-gray-400 text-sm">Loading services...</div>
+                    <div class="skeleton-lines" role="status" aria-label="{{ web_loading }}"></div>
                 </div>
             </div>
             <div data-block-id="nodes_manager" data-default-size="standard" class="dashboard-block relative col-span-12 lg:col-span-6 lg:row-span-2 bg-white/60 dark:bg-white/5 backdrop-blur-md border border-white/40 dark:border-white/10 rounded-2xl p-6 shadow-lg dark:shadow-none lazy-block transition-all duration-300">
@@ -593,7 +592,13 @@
                     </div>
                     <div id="logsContainer"
                         class="flex-1 min-h-0 overflow-y-auto text-gray-700 dark:text-gray-300 space-y-1 custom-scrollbar scroll-smooth relative z-0">
-                        <div class="text-gray-600 italic text-center mt-20">{{ web_loading }}</div>
+                        <div id="log-loader" class="absolute inset-0 z-50 flex flex-col items-center justify-center transition-opacity duration-300" role="status">
+                            <svg class="animate-spin h-10 w-10 mb-3" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                            </svg>
+                            <span class="text-sm font-medium">{{ web_log_connecting | default(web_loading) }}</span>
+                        </div>
                     </div>
                     <div
                         class="absolute bottom-2 right-4 text-[10px] text-gray-600 pointer-events-none opacity-0 group-hover:opacity-100 transition z-10">
@@ -632,6 +637,7 @@
             </div>
         </div>
     </main>
+    <script>window.applyPanelBootstrap();</script>
     <div id="dashboardPageModals">
     <div id="genericHintModal"
         class="fixed inset-0 z-[100] hidden items-center justify-center bg-black/50 dark:bg-black/80 backdrop-blur-sm p-4"
@@ -1026,7 +1032,7 @@
                 </div>
             </div>
             <div class="p-4 overflow-y-auto flex-1 custom-scrollbar" id="servicesEditList">
-                <div class="text-center py-8 text-gray-400">{{ web_loading }}</div>
+                <div class="skeleton-lines" role="status" aria-label="{{ web_loading }}"></div>
             </div>
         </div>
     </div>
@@ -1050,7 +1056,7 @@
                 </button>
             </div>
             <div id="serviceInfoContent" class="p-4 text-sm text-gray-700 dark:text-gray-300">
-                {{ web_services_info_loading }}
+                <div class="skeleton-lines" role="status" aria-label="{{ web_loading }}"></div>
             </div>
         </div>
     </div>
@@ -1145,7 +1151,7 @@
                         web_no_additional_ips }}</div>
                 </div>
 
-                <div id="agentIpsLoading" class="text-xs text-gray-500" data-i18n="web_loading">{{ web_loading }}</div>
+                <div id="agentIpsLoading" class="text-xs"><span class="ui-skeleton" aria-hidden="true"></span></div>
 
                 <div id="agentIpsError" class="hidden text-xs text-red-500" data-i18n="web_failed_to_load">{{
                     web_failed_to_load }}</div>
@@ -1153,7 +1159,6 @@
         </div>
     </div>
     </div>
-    <script src="/static/js/panel_bootstrap.js?v={{ asset_ver }}"></script>
     <script src="/static/js/browser_utils.js?v={{ asset_ver }}"></script>
     <script src="/static/js/common.js?v={{ asset_ver }}"></script>
     <script src="/static/js/chart_range.js?v={{ asset_ver }}"></script>

@@ -736,7 +736,13 @@ window.openNodeDetail = async function(token) {
     window.currentNodeId = token;
     renderNodeNetwork(document.getElementById('monitorNodeTraffic'), token, {});
     const modal = document.getElementById('nodeDetailModal');
-    
+    for (const id of ['modalUptime', 'modalCpu', 'modalRam', 'modalDisk']) {
+        const placeholder = document.createElement('span');
+        placeholder.className = 'ui-skeleton';
+        placeholder.setAttribute('aria-hidden', 'true');
+        document.getElementById(id)?.replaceChildren(placeholder);
+    }
+
     if (typeof window.animateModalOpen === 'function') {
         window.animateModalOpen(modal, false);
     } else {
@@ -928,10 +934,10 @@ function updateNodeModal(data) {
     }
     
     renderNodeNetwork(document.getElementById('monitorNodeTraffic'), data.id, stats);
-    document.getElementById('modalUptime').textContent = formatUptime(stats.uptime || 0);
-    document.getElementById('modalCpu').textContent = (stats.cpu || 0) + '%';
-    document.getElementById('modalRam').textContent = (stats.ram || 0) + '%';
-    document.getElementById('modalDisk').textContent = (stats.disk || 0) + '%';
+    document.getElementById('modalUptime').textContent = stats.uptime == null ? '—' : formatUptime(stats.uptime);
+    document.getElementById('modalCpu').textContent = stats.cpu == null ? '—' : stats.cpu + '%';
+    document.getElementById('modalRam').textContent = stats.ram == null ? '—' : stats.ram + '%';
+    document.getElementById('modalDisk').textContent = stats.disk == null ? '—' : stats.disk + '%';
 
     const availability = data.availability || {};
     const titleEl = document.getElementById('availabilityPopoverTitle');
@@ -974,7 +980,7 @@ function connectNodeServicesStream(token) {
 
     const container = document.getElementById('modalServicesContainer');
     if (container) {
-        window.setSafeHTML(container, `<div class="text-center py-4 text-gray-400">${t('web_services_loading', 'Загрузка сервисов...', 'Loading services...')}</div>`);
+        window.setSafeHTML(container, loadingSkeleton(t('web_services_loading', 'Загрузка сервисов', 'Loading services')));
         _lastServicesCache = null; // force full re-render on next data event
     }
 

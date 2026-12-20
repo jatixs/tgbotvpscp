@@ -751,6 +751,7 @@ async def handle_dashboard(request: web.Request) -> web.StreamResponse:
         "web_logs_title": _("web_logs_title", lang),
         "web_logs_footer": _("web_logs_footer", lang),
         "web_loading": _("web_loading", lang),
+        "web_log_connecting": _("web_log_connecting", lang),
         "web_nodes_loading": _("web_nodes_loading", lang),
         "web_logs_btn_bot": _("web_logs_btn_bot", lang),
         "web_logs_btn_sys": _("web_logs_btn_sys", lang),
@@ -989,6 +990,7 @@ async def handle_dashboard(request: web.Request) -> web.StreamResponse:
         }, ensure_ascii=False),
     }
 
+    context["dashboard_entry"] = web_auth.consume_dashboard_entry(request)
     return _render_html_response("dashboard.html", context, request)
 
 
@@ -1717,8 +1719,13 @@ async def handle_settings_page(request: web.Request) -> web.StreamResponse:
 
 @routes.get("/login")
 async def handle_login_page(request: web.Request) -> web.StreamResponse:
-    if web_auth.get_current_user(request):
-        raise web.HTTPFound("/")
+    user = web_auth.get_current_user(request)
+    welcome = None
+    if user:
+        session = web_auth.SERVER_SESSIONS.get(request.cookies.get(web_auth.COOKIE_NAME), {})
+        if request.query.get("welcome") != "1" or not session.get("dashboard_entry"):
+            raise web.HTTPFound("/")
+        welcome = web_auth.welcome_profile(user["id"], user.get("photo_url"))
 
     if web_auth.BOT_USERNAME_CACHE is None:
         try:
@@ -1768,9 +1775,16 @@ async def handle_login_page(request: web.Request) -> web.StreamResponse:
         "reset_success_title",
         "reset_success_desc",
         "login_error_user_not_found",
+        "login_password_label",
+        "login_invalid_id",
+        "login_missing_password",
+        "login_invalid_credentials",
+        "login_rate_limited",
+        "login_telegram_only",
+        "login_unavailable",
         "web_default_pass_alert",
         "web_brand_name",
-        "login_secure_gateway",
+        "login_insecure_gateway",
         "login_telegram_id_label",
         "login_via_telegram_btn",
         "login_or_id_link",
@@ -1836,6 +1850,7 @@ async def handle_login_page(request: web.Request) -> web.StreamResponse:
         "web_toggle_a11y_mode": _("web_toggle_a11y_mode", lang),
     }
 
+    context["welcome"] = welcome
     template = JINJA_ENV.get_template("login.html")
     response = web.Response(text=template.render(**context), content_type="text/html")
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"

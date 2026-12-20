@@ -260,6 +260,10 @@ document.addEventListener('keydown', e => {
 });
 
 
+function loadingSkeleton(label = window.I18N?.web_loading || 'Loading') {
+    return `<div class="skeleton-lines" role="status" aria-label="${escapeHtml(label)}"></div>`;
+}
+
 function escapeHtml(text) {
     const entities = new Map([
         ['&', '&amp;'], ['<', '&lt;'], ['>', '&gt;'], ['\"', '&quot;'], ["'", '&#039;']
@@ -2761,23 +2765,57 @@ window.addEventListener('offline', () => {
     handleClientOffline();
 });
 
+let logoutPending = false;
+let leavingPanel = false;
+
+function returnToLogin() {
+    if (leavingPanel) return;
+    leavingPanel = true;
+    const go = () => window.location.replace('/login?logged_out=1');
+    if (document.hidden || document.documentElement.matches('.perf-mode, .a11y-mode') ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches) return go();
+    document.body.classList.add('panel-logout');
+    window.setTimeout(go, 240);
+}
+
 function initSessionSync() {
     if (window.location.pathname === '/login' || window.location.pathname.startsWith('/reset_password')) return;
 
     window.addEventListener('storage', (e) => {
         if (e.key === 'session_status' && e.newValue && e.newValue.startsWith('logged_out')) {
-            handleSessionExpired();
+            returnToLogin();
         }
         if (e.key === 'session_expired_popup' && e.newValue === '1') {
             handleSessionExpired();
         }
     });
 
-    const logoutForms = document.querySelectorAll('form[action="/logout"]');
-    logoutForms.forEach(form => {
-        form.addEventListener('submit', () => {
+    window.addEventListener('pageshow', event => {
+        if (event.persisted) window.checkSessionStatus();
+    });
+
+    document.addEventListener('submit', async event => {
+        if (!event.target.matches('form[action="/logout"]') || event.defaultPrevented) return;
+        event.preventDefault();
+        if (logoutPending || leavingPanel) return;
+        logoutPending = true;
+        try {
+            const response = await fetch('/logout', {
+                method: 'POST',
+                headers: { Accept: 'application/json' },
+                redirect: 'error'
+            });
+            if (!response.ok || (await response.json()).status !== 'ok') throw new Error('Logout failed');
+        } catch {
+            logoutPending = false;
+            showToast(document.documentElement.lang === 'ru' ?
+                'Не удалось выйти. Попробуйте ещё раз.' : 'Could not sign out. Please try again.');
+            return;
+        }
+        try {
             localStorage.setItem('session_status', 'logged_out_' + Date.now());
-        });
+        } catch { /* Storage may be disabled. */ }
+        returnToLogin();
     });
 }
 
@@ -2833,6 +2871,7 @@ function initNotifications() {
 }
 
 function handleSessionExpired() {
+    if (logoutPending || leavingPanel) return;
     if (window._isSessionExpired || document.getElementById('session-expired-overlay')) return;
     window._isSessionExpired = true;
     stopServerRecovery();

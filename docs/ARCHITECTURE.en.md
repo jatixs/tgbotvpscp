@@ -465,9 +465,9 @@ streaming_routes → SSE streams
 - `POST /api/login/password` — Password login (ADMIN only)
 - `POST /api/login/request` — Request magic link (sends to Telegram)
 - `GET /api/login/magic?token=...` — Activate magic link
-- `POST /api/logout` — Logout and delete session
-- `POST /api/request_reset` — Request password reset
-- `POST /api/reset_password` — Reset password by token
+- `POST /logout` — Logout and delete session
+- `POST /api/login/reset` — Request password reset
+- `POST /api/reset/confirm` — Reset password by token
 - `GET /api/security/telegram_only_mode` — Current Telegram-only mode state
 - `POST /api/security/telegram_only_mode` — Toggle Telegram-only mode
 
@@ -633,7 +633,7 @@ GET  /login           → login.html
 GET  /nodes           → nodes_monitor.html
 GET  /settings        → settings.html
 GET  /terminal        → terminal.html (web terminal)
-GET  /reset-password  → reset_password.html
+GET  /reset_password  → reset_password.html
 GET  /site.webmanifest → PWA manifest (JSON)
 ```
 
@@ -975,12 +975,16 @@ Update DOM in real-time
 
 ### Key Files
 
+#### **login.js**
+- The form posts `user_id` and `password` to `POST /api/login/password`. With `Accept: application/json`, successful sign-in and rejected credentials return JSON. A regular HTML form still redirects on success.
+- After session creation, `consume_dashboard_entry()` enables the dashboard animation once within one minute. Performance mode and reduced motion skip the transition.
+
 #### **dashboard.js**
-- `initSSE()` — Connect to main SSE stream
+- `handleSSENodesList(event)` — Connect to main SSE stream
 - `initServicesSSE()` — SSE for service manager
 - `updateAgentStatsUI()` — Update CPU/RAM/Disk cards and mini charts
 - `renderAgentChart(series)` / `renderNodeResChart(series)` / `renderNodeNetChart(series)` — Charts fed by the period controller
-- `fetchNodesList()` — Render node list
+- `updateNodesListUI(data)` — Render node list
 
 #### **chart_range.js**
 - `createChartRangeController({ key, mount, canvasId, getSource, render })` — period dropdown button (Minutes / Hours / Days) next to a chart
@@ -991,7 +995,7 @@ Update DOM in real-time
 The interface selection for each node is stored in `localStorage` under `chartInterface:node_<id>`. The card and chart share this selection. The `storage` event synchronizes tabs on the same origin. If the selected interface has no sample, `renderNodeNetwork()` displays “—”. Choose All interfaces to restore aggregate counters.
 
 #### **nodes_monitor.js**
-- `loadNodes()` — Load nodes via API
+- `connectNodesMonitorStream()` — Load nodes via API
 - Filtering: by status (online/offline), by CPU load
 - Search by name and IP
 - Sorting (name, CPU, RAM, ping)

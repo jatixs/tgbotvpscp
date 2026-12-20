@@ -521,7 +521,27 @@
             try { chart.resetZoom?.(mode); } catch { /* plugin missing */ }
         }
 
-        function toggleEmptyState(isEmpty) {
+        function trafficSkeleton() {
+            const ns = 'http://www.w3.org/2000/svg';
+            const svg = document.createElementNS(ns, 'svg');
+            svg.setAttribute('viewBox', '0 0 360 120');
+            svg.setAttribute('preserveAspectRatio', 'none');
+            svg.setAttribute('aria-hidden', 'true');
+            svg.classList.add('traffic-skeleton');
+            const curves = [
+                'M0 72 Q18 75 29 55 T54 48 T85 63 C108 56 105 13 127 14 S147 77 176 69 S206 34 222 40 S240 75 268 61 S284 19 305 24 S329 68 360 46',
+                'M0 91 C24 68 38 105 65 83 S89 53 111 71 S142 103 170 84 S197 54 218 68 S246 103 270 87 S302 54 321 75 S348 94 360 78'
+            ];
+            for (const curve of curves) {
+                const path = document.createElementNS(ns, 'path');
+                path.setAttribute('d', curve + ' V125 H0 Z');
+                path.setAttribute('vector-effect', 'non-scaling-stroke');
+                svg.appendChild(path);
+            }
+            return svg;
+        }
+
+        function toggleEmptyState(isEmpty, loading = false) {
             const canvas = opts.canvasId ? document.getElementById(opts.canvasId) : null;
             const wrapper = canvas?.parentElement;
             if (!wrapper) return;
@@ -532,10 +552,16 @@
                     el.className = 'chart-range-empty';
                     wrapper.appendChild(el);
                 }
-                el.textContent = t('web_chart_range_no_data', 'No data for this period yet');
+                el.classList.toggle('is-loading', loading);
+                if (loading && opts.network) {
+                    if (!el.firstElementChild) el.replaceChildren(trafficSkeleton());
+                } else {
+                    el.textContent = loading ? '' : t('web_chart_range_no_data', 'No data for this period yet');
+                }
                 el.classList.add('is-visible');
             } else if (el) {
-                el.classList.remove('is-visible');
+                el.classList.remove('is-visible', 'is-loading');
+                if (el.firstElementChild) el.replaceChildren();
             }
         }
 
@@ -606,7 +632,7 @@
             const hasData = opts.network
                 ? ctl.points.some(point => point.rx != null || point.tx != null || point.ping != null)
                 : ctl.points.length >= 2;
-            toggleEmptyState(!ctl.loading && !hasData);
+            toggleEmptyState(!hasData, ctl.loading);
             if (typeof opts.render === 'function') {
                 try {
                     const series = buildSeries();
@@ -817,6 +843,7 @@
                 if (opts.initialInterface === undefined) applyInterface(nodeInterface(nodeId));
             }
             ctl.running = true;
+            if (ctl.loading && !ctl.points.length) toggleEmptyState(true, true);
             document.addEventListener('visibilitychange', onVisibility);
             openStream();
             return ctl;
@@ -876,6 +903,7 @@
         ctl.destroy = function () {
             ctl.stop();
             ctl.destroyed = true;
+            toggleEmptyState(false);
             ctl.pop?.remove();
             ctl.pop = null;
             if (mount) {

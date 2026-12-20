@@ -3910,6 +3910,30 @@ body.terminal-shell {
         radial-gradient(520px circle at 50% 94%, var(--bg-ambient-3), transparent 60%);
 }
 
+@keyframes panel-depart {
+    to { opacity: 0; }
+}
+body.panel-logout > :not(.ambient-bg) {
+    pointer-events: none;
+    animation: panel-depart 240ms ease-in forwards !important;
+}
+@keyframes dashboard-arrive {
+    from { opacity: 0; translate: 0 14px; }
+    to { opacity: 1; translate: 0 0; }
+}
+@keyframes dashboard-chrome-arrive {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    html:not(.perf-mode):not(.a11y-mode) body.dashboard-entry > main {
+        animation: dashboard-arrive 460ms cubic-bezier(.18, .8, .25, 1);
+    }
+    html:not(.perf-mode):not(.a11y-mode) body.dashboard-entry > nav {
+        animation: dashboard-chrome-arrive 320ms ease-out;
+    }
+}
+
 html.perf-mode .ambient-bg {
     background: none !important;
 }
@@ -5948,24 +5972,28 @@ html.dark .dashboard-block[data-kpi-accent="disk"]::after {
     }
 
     /* Equal height side-by-side cards (13 + 7 = 20) matching Desktop Concept */
-    #dashboardBlocksContainer .dashboard-block[data-current-size="medium"] {
+    #dashboardBlocksContainer .dashboard-block[data-current-size="medium"],
+    #dashboardBlocksContainer .dashboard-block[data-default-size="medium"]:not([data-current-size]) {
         grid-column: span 7;
         grid-row: span 2;
         height: 100%;
     }
 
-    #dashboardBlocksContainer .dashboard-block[data-current-size="standard"] {
+    #dashboardBlocksContainer .dashboard-block[data-current-size="standard"],
+    #dashboardBlocksContainer .dashboard-block[data-default-size="standard"]:not([data-current-size]) {
         grid-column: span 10;
         grid-row: span 2;
     }
 
-    #dashboardBlocksContainer .dashboard-block[data-current-size="wide"] {
+    #dashboardBlocksContainer .dashboard-block[data-current-size="wide"],
+    #dashboardBlocksContainer .dashboard-block[data-default-size="wide"]:not([data-current-size]) {
         grid-column: span 13;
         grid-row: span 2;
         height: 100%;
     }
 
-    #dashboardBlocksContainer .dashboard-block[data-current-size="large"] {
+    #dashboardBlocksContainer .dashboard-block[data-current-size="large"],
+    #dashboardBlocksContainer .dashboard-block[data-default-size="large"]:not([data-current-size]) {
         grid-column: span 20;
         grid-row: span 2;
     }
@@ -6674,6 +6702,44 @@ body.panel-shell textarea:focus {
     border: 1px solid var(--border-subtle) !important;
 }
 
+/* Loading placeholders inherit the active theme and leave with their content. */
+.ui-skeleton,
+.skeleton-lines::before,
+.skeleton-lines::after {
+    display: inline-block;
+    vertical-align: middle;
+    width: min(4.5em, 100%);
+    height: .85em;
+    border-radius: .4em;
+    background: color-mix(in srgb, var(--text-primary) 13%, transparent);
+}
+.kpi-value .ui-skeleton { width: 3.8em; }
+#uptime_percent_label .ui-skeleton { width: 7em; }
+#agentIp .ui-skeleton { width: 7em; }
+#agentPing .ui-skeleton { width: 3em; }
+#stat_net_sent .ui-skeleton,
+#stat_net_recv .ui-skeleton { width: min(9em, 95%); }
+
+.skeleton-lines {
+    grid-column: 1 / -1;
+    display: grid;
+    align-content: center;
+    gap: 12px;
+    width: 100%;
+    padding: 14px 0;
+}
+.skeleton-lines::before,
+.skeleton-lines::after {
+    content: "";
+    width: 86%;
+    height: 11px;
+}
+.skeleton-lines::after { width: 55%; }
+#services-container > .skeleton-lines {
+    padding: 20px;
+    background: color-mix(in srgb, var(--text-primary) 4%, transparent);
+    border-radius: 12px;
+}
 #logsContainer > #log-loader {
     margin: 0;
     padding: 12px;
@@ -6701,6 +6767,50 @@ html.a11y-mode #log-loader svg path {
 
 @media (prefers-reduced-motion: reduce) {
     #log-loader svg { animation: none; }
+}
+
+.chart-range-empty.is-loading {
+    inset: 14% 4%;
+    padding: 0;
+    border-radius: 10px;
+    background: repeating-linear-gradient(to bottom,
+        color-mix(in srgb, var(--text-primary) 8%, transparent) 0 12%,
+        transparent 12% 22%);
+}
+.chart-range-empty.is-loading:has(.traffic-skeleton) {
+    inset: 12% 6%;
+    border-radius: 0;
+    --grid-line: color-mix(in srgb, var(--text-primary) 8%, transparent);
+    background:
+        linear-gradient(var(--grid-line) 1px, transparent 1px) 0 0 / 100% 25%,
+        linear-gradient(90deg, var(--grid-line) 1px, transparent 1px) 0 0 / 16.6667% 100%;
+    border-bottom: 1px solid var(--grid-line);
+}
+.traffic-skeleton {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    mask-image: linear-gradient(black 55%, transparent);
+}
+.traffic-skeleton path {
+    color: color-mix(in srgb, var(--accent-cyan) 35%, var(--text-primary));
+    stroke: currentColor;
+    stroke-width: 2.5;
+    stroke-opacity: .38;
+    fill: currentColor;
+    fill-opacity: .13;
+}
+.traffic-skeleton path + path {
+    color: color-mix(in srgb, var(--accent-purple) 55%, var(--text-primary));
+}
+
+@keyframes skeleton-pulse {
+    to { opacity: .43; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    html:not(.perf-mode):not(.a11y-mode) :is(.ui-skeleton, .skeleton-lines, .chart-range-empty.is-loading) {
+        animation: skeleton-pulse 950ms ease-in-out infinite alternate;
+    }
 }
 
 .chart-range-pop,
@@ -7296,8 +7406,173 @@ html.perf-mode #mobileSettingsDropdown .more-sheet-card {
     }
 }
 
+/* Custom settings layout. Each card responds to its own available width. */
+.settings-layout {
+    --settings-gap: clamp(12px, 1.25vw, 20px);
+    display: grid;
+    grid-template-columns: repeat(120, minmax(0, 1fr));
+    row-gap: var(--settings-gap);
+    margin-inline: calc(var(--settings-gap) / -2);
+}
+.settings-layout > [data-slot] {
+    container-type: inline-size;
+    margin-inline: calc(var(--settings-gap) / 2);
+    min-width: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    position: relative;
+    border-radius: var(--radius-card);
+}
+.settings-layout > [data-slot].hidden-block,
+.settings-layout:not(.edit-mode) .edit-overlay { display: none; }
+.settings-layout.edit-mode { padding-bottom: 170px; }
+body.panel-shell .settings-layout.edit-mode > .dashboard-block {
+    padding: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    border: 0 !important;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+.settings-layout.edit-mode .edit-overlay {
+    border: 1.5px dashed color-mix(in srgb, var(--accent-cyan) 55%, transparent);
+}
+.settings-layout.edit-mode .edit-overlay > .flex { flex-wrap: wrap; justify-content: center; }
+.settings-layout.edit-mode .dashboard-block .size-picker {
+    top: 50% !important;
+    bottom: auto !important;
+    transform: translate(-50%, -50%) !important;
+    padding: 10px;
+}
+.settings-layout .size-picker-items { justify-content: center; }
+.settings-layout .size-picker-item { padding-inline: 5px; }
+.settings-layout .dashboard-block:has(.size-picker) { z-index: 65 !important; }
+.settings-layout [data-setting] {
+    min-width: 0;
+    min-height: 0;
+    padding: clamp(14px, 4cqi, 24px);
+    overflow-wrap: anywhere;
+}
+.settings-layout [data-setting] :is(h2, .flex > div, input, select) { min-width: 0; }
+.settings-layout [data-setting] :is(h2, button) { white-space: normal; }
+.settings-layout [data-setting] :is(h2, button) > svg,
+.settings-layout [data-setting] label:has(input[type=checkbox]) { flex-shrink: 0; }
+.settings-layout [data-setting] > .overflow-x-auto { margin-inline: 0; }
+.settings-layout [data-setting] .truncate:not(td *) {
+    white-space: normal;
+    overflow: visible;
+}
+.settings-layout [data-setting] :is(.settings-fields, #passwordChangeSection > .space-y-4) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-content: stretch;
+    align-content: space-between;
+    align-items: start;
+    gap: 16px;
+}
+.settings-layout [data-setting] :is(.settings-fields, #passwordChangeSection > .space-y-4) > * { margin-top: 0; }
+.settings-layout [data-setting] div:has(> #conf_ping) { flex-wrap: wrap; }
+.settings-layout [data-setting] div:has(> #conf_ping) > button { flex: 1 1 125px; justify-content: center; }
+@container (min-width: 720px) {
+    .settings-layout [data-setting] .settings-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .settings-layout [data-setting="thresholds"] .settings-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .settings-layout [data-setting]:not(#usersSection, #nodesSection, [data-setting="logs"]) > :not(.snow-rim) {
+        width: min(100%, 960px);
+        margin-inline: auto;
+    }
+    .settings-layout #passwordChangeSection > .space-y-4 { grid-template-columns: 1fr 2fr; }
+    .settings-layout #passwordChangeSection > .space-y-4 > :last-child { grid-column: 1 / -1; }
+
+}
+@container (max-width: 520px) {
+    .settings-layout [data-setting] .grid.grid-cols-1 { grid-template-columns: minmax(0, 1fr); }
+    .settings-layout [data-setting] .sm\:whitespace-nowrap { white-space: normal; }
+    .settings-layout [data-setting="logs"] { flex-direction: column; }
+    .settings-layout [data-setting] h2 { font-size: 1rem; flex-wrap: wrap; }
+    .settings-layout [data-setting] h2 > div { max-width: 100%; }
+    .settings-layout [data-setting] h2 > span:empty { display: none; }
+    .settings-layout [data-setting] .flex:has(> #pushNotificationToggle) { flex-shrink: 0; }
+    .settings-layout [data-setting] .flex:has(> #conf_ping_mode_group) { gap: 6px; }
+    .settings-layout [data-setting] .grid.grid-cols-2 { grid-template-columns: repeat(auto-fit,minmax(min(100%, 145px),1fr)); }
+    .settings-layout #notifViewMenu > .grid > button { padding: 14px; }
+}
+.settings-layout [data-setting] button > span:not(.sr-only) { min-width: 0; }
+.settings-layout [data-setting] input[type="range"] { width: 100%; }
+.settings-layout [data-setting] :is(#notifViewGlobal, #notifViewNodeDetail) label { flex: none; }
+.settings-layout [data-setting] :is(#notifViewGlobal, #notifViewNodeDetail) .flex.justify-between { gap: 10px; }
+.settings-layout [data-setting] .settings-fields > div { min-width: 0; }
+.settings-layout [data-spanning] [data-setting] .settings-fields {
+    grid-template-columns: minmax(0, 1fr);
+}
+.settings-layout [data-setting="logs"] { justify-content: center; }
+.settings-layout [data-setting="logs"] h2 { flex: none; align-self: center; }
+.settings-layout :is([data-setting="keyboard"], [data-setting="plugins"]) {
+    padding: clamp(14px, 1.15vw, 20px);
+}
+.settings-layout [data-slot] :is([data-setting="keyboard"], [data-setting="plugins"]) > :not(.snow-rim) {
+    width: min(100%, 540px);
+    margin-inline: auto;
+}
+.settings-layout-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    padding: 6px;
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: 16px;
+}
+.settings-hidden-list {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    /* Keep the hover lift and focus ring inside the scrollable area. */
+    padding: 8px 5px;
+    margin: -8px -5px;
+    max-height: 116px;
+    scroll-padding-block: 8px;
+    overflow-y: auto;
+}
+.settings-hidden-list:empty { display: none; }
+.settings-hidden-list button {
+    width: auto;
+    height: auto;
+    min-height: 34px;
+    padding: 6px 10px;
+    font-size: 12px;
+}
+.settings-layout-actions > button { flex-shrink: 0; }
+.settings-layout-actions {
+    position: fixed;
+    bottom: 24px;
+    inset-inline: 0;
+    width: fit-content;
+    max-width: min(94vw, 540px);
+    margin-inline: auto;
+    z-index: 90;
+    box-shadow: var(--shadow-elevated);
+}
+@media (max-width: 1023px) {
+    .settings-layout-actions { bottom: calc(88px + env(safe-area-inset-bottom)); }
+}
 .settings-bot-pair-wrap {
     container-type: inline-size;
+    display: grid;
+    flex-grow: 1;
+}
+
+@media (min-width: 768px) {
+    .settings-controls,
+    .settings-fields {
+        display: flex;
+        flex-direction: column;
+        flex-grow: 1;
+    }
+
+    .settings-fields {
+        justify-content: space-between;
+    }
 }
 
 .settings-bot-pair {

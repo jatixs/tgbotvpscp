@@ -9,26 +9,29 @@
 
 ## [1.29.0]
 
-### Added
+**1.29.0** introduces a redesigned web panel. You can now customize the dashboard and settings page independently, find nodes and commands with a single search, and manage plugins from either Telegram or the web panel.
 
-- **Plugins.** Administrators can enable or disable extensions from `custom/` in Telegram or the web panel without restarting the server. Both interfaces share the same settings. The panel chooses icons based on plugin function and reads colors from plugin metadata, SVG and CSS.
-- **Haptic feedback.** Open More to adjust taps, switches and sliders independently. Selecting a level triggers a preview pulse. The browser remembers each setting.
-- **Navigation.** Keep the desktop sidebar expanded, expand it on hover or show icons only. On phones and tablets, pin the bottom bar, hide it on scroll or switch to icons only.
+### 🚀 Added
 
-### Changed
+* **Settings layout editor.** Open the editor on the Settings page to move, resize, hide or restore cards. As the window width changes, compact cards can stack beside a taller one. Saving or resetting a layout affects only the current page.
+* **Panel search.** Press `Ctrl+K` (`⌘K` on Mac) or choose Search from the More menu. Jump to a section, run a command or find a node or service on the current page. Search handles typos, transposed letters, transliteration and the wrong keyboard layout.
+* **Plugin controls.** Administrators can enable or disable installed extensions from `custom/` individually or in groups without restarting the bot. Telegram and the web panel share the same plugin settings.
+* **Billing period widget.** Display payment status and the renewal date on the dashboard. Use the layout editor to move or resize the card.
 
-- **Node traffic.** The node card, chart and details now use the same network interface. The panel remembers the selection for each node. Cards show rates. Tap ⓘ for totals. Node details show both totals on one line, with inbound and outbound rates in the tooltip.
-- **Charts and dashboard.** New samples slide in from the right. Expanded charts stay in sync with the main view. Hide lines in the legend without rescaling the axes. Add nodes directly from the dashboard and resize the rental period card in the layout editor.
-- **Web panel.** Pages from login to terminal share a consistent design across light, dark and AMOLED themes. Swipe to dismiss More. Performance mode reduces visual effects. Availability and uptime tooltips, the bot module icon and the seasonal decorations from December 15 through January 15 have been updated.
-- **Search.** Ctrl+K handles Russian and English keyboard layouts, transliteration, typos and transposed letters.
-- **Web assets.** The panel serves libraries, Telegram widgets and the flag font locally. If a download fails during an update, the installers use verified local copies.
-- Updated aiogram to 3.29.1 and separated handlers for commands, payments, notifications and WebUI streams.
+### ✨ Changed
 
-### Fixed
+* **Design and navigation.** Pages from sign-in to the terminal share a consistent design across light, dark and AMOLED themes. On desktop, keep the sidebar open, expand it on hover or show icons only. On phones and tablets, pin the bottom bar, hide it when scrolling down or hide the labels.
+* **Sign-in and reconnection.** The panel greets you by name and shows your avatar after sign-in. The form clears both fields if the server rejects your Telegram ID or password and keeps your input if the connection fails. During a server reboot, the header shows reconnection attempts while the dashboard stays visible.
+* **Monitoring.** Placeholders appear while metrics and charts load, making it easier to distinguish pending data from actual zero readings. Traffic and resource charts scroll smoothly to the left as samples arrive. Expanded charts stay in sync with the main view.
+* **Node traffic.** Each node now shares one network interface selection across its card, chart and details. Traffic totals survive node reboots, and speeds are calculated from fresh samples. The list shows current speeds. Select ⓘ to see inbound and outbound totals. Node details show totals directly, with speeds in the tooltip.
+* **Haptic feedback.** On supported devices, open More to adjust feedback strength separately for buttons, switches and sliders. Selecting a level triggers a preview pulse.
+* **Holiday decorations.** Holiday mode is available from December 15 through January 15. Snow builds up along the top edges of widgets. Brush it away with a mouse or finger, or shake it off on devices that allow motion sensor access.
+* **Installation and updates.** The panel serves libraries, Telegram scripts and the flag font locally. The installer tries to download dependencies first and checks local copies if the source is unavailable. Messages about loading settings and the node update prompt follow the installer language.
 
-- Local changes are checked against the installed revision. The installers no longer report a false APT lock when `fuser` is missing.
-- Removed duplicate restart messages and restored missing IP and server name labels.
-- Fixed plugin configuration initialization in asynchronous tests. Added checks for translation coverage and log reading for the bot, Docker and systemd.
+### 🐛 Fixed
+
+* **Local change detection.** Before an update, the installer compares system files against the installed revision. Incoming changes are no longer reported as local edits.
+* **Fresh installations.** On systems without `fuser`, the background `unattended-upgrade-shutdown` process no longer triggers a false APT lock warning.
 
 ---
 

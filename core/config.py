@@ -370,7 +370,7 @@ async def load_system_config_async():
         data = await get_bot_config("system_config", {})
         if data:
             _apply_system_config(data)
-            logging.info("System config loaded successfully from bot.db.")
+            logging.info("System config loaded successfully from bot.db.", extra={"deploy_status": "system"})
     except Exception as e:
         logging.error(f"Error loading system config: {e}")
 
@@ -467,9 +467,9 @@ async def load_keyboard_config_async():
             if "enable_nodes" not in new_config:
                 new_config["enable_nodes"] = True
             KEYBOARD_CONFIG = new_config
-            logging.info("Keyboard config loaded from bot.db.")
+            logging.info("Keyboard config loaded from bot.db.", extra={"deploy_status": "keyboard"})
         else:
-            logging.info("Keyboard config not found or empty, using defaults.")
+            logging.info("Keyboard config not found or empty, using defaults.", extra={"deploy_status": "keyboard_default"})
     except Exception as e:
         logging.error(f"Error loading keyboard config: {e}")
 
@@ -503,9 +503,9 @@ async def load_plugins_config_async():
             for key, value in data.items():
                 if isinstance(key, str) and key.strip():
                     PLUGINS_CONFIG[key.strip()] = bool(value)
-            logging.info("Plugins config loaded from bot.db.")
+            logging.info("Plugins config loaded from bot.db.", extra={"deploy_status": "plugins"})
         else:
-            logging.info("Plugins config not found or empty, using defaults.")
+            logging.info("Plugins config not found or empty, using defaults.", extra={"deploy_status": "plugins_default"})
     except Exception as e:
         logging.error(f"Error loading plugins config: {e}")
 

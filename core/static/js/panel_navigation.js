@@ -828,6 +828,10 @@
 
     window.handleSidebarEditClick = function () {
         const page = document.querySelector('main[data-panel-page]')?.dataset?.panelPage;
+        if (page === 'settings') {
+            window.toggleSettingsEditMode?.();
+            return;
+        }
         if (page === 'dashboard' && typeof window.toggleDashboardEditMode === 'function') {
             window.toggleDashboardEditMode();
             return;

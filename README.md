@@ -38,10 +38,11 @@
 3. [Архитектура](#-архитектура)
 4. [Быстрый старт](#-быстрый-старт)
 5. [Веб-интерфейс](#-веб-интерфейс)
-6. [Безопасность](#-безопасность)
-7. [Структура проекта](#-структура-проекта)
-8. [Документация](#-документация)
-9. [Лицензия](#-лицензия)
+6. [API](#-api-endpoints)
+7. [Безопасность](#-безопасность)
+8. [Структура проекта](#-структура-проекта)
+9. [Документация](#-документация)
+10. [Лицензия](#-лицензия)
 
 ---
 
@@ -286,7 +287,7 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 - Журналы нод (для каждой ноды отдельно)
 - Журналы аудита (события безопасности)
 
-### API Endpoints
+### 🔌 API Endpoints
 
 **Важно:**
 - `GET /api` и `GET /api/` возвращают JSON-индекс с описанием групп маршрутов и не отдают метрики.
@@ -295,8 +296,10 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 - `GET /api/terminal/ws` является внутренним WebSocket endpoint и для обычного HTTP-запроса возвращает `426 Upgrade Required`.
 
 **Auth API:**
+- `GET /api/me/avatar` — миниатюра Telegram для приветствия после входа, если в сеансе нет фото
 - `POST /api/login/request` — запрос magic link через Telegram
-- `POST /api/login/password` — вход по логину и паролю
+- `POST /api/login/password` — вход главного администратора по Telegram ID и паролю
+- `POST /logout` — завершение сеанса
 - `GET /api/login/magic` — вход по magic link
 - `POST /api/auth/telegram` — вход через Telegram widget
 - `POST /api/auth/webapp` — Авторизация через Telegram WebApp
@@ -326,6 +329,7 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 - `POST /api/nodes/monitor/service_action` — действие над сервисом ноды
 
 **System API:**
+- `GET /api/health` — публичная проверка доступности панели и статуса перезапуска
 - `GET /api/logs` — последние строки bot log
 - `GET /api/logs/system` — системные логи
 - `POST /api/logs/clear` — очистка логов
@@ -578,38 +582,6 @@ sudo tgcp-bot tls status
 sudo tgcp-bot tls check
 sudo tgcp-bot tls finalize
 ```
-
----
-
-## 🔌 API Endpoints
-
-### Public Endpoints
-
-- `GET /` — Dashboard (требуется авторизация)
-- `POST /api/login` — Вход в систему
-- `POST /api/logout` — Выход
-
-### Monitoring
-
-- `GET /api/dashboard_data` — Данные дашборда
-- `GET /api/events` — SSE stream (уведомления)
-- `GET /api/events/services` — SSE stream (сервисы)
-
-### Node Management
-
-- `GET /api/nodes` — Список всех нод
-- `POST /api/nodes/register` — Регистрация ноды
-- `POST /api/nodes/{token}/metrics` — Отправка метрик
-- `POST /api/nodes/{id}/delete` — Удаление ноды
-
-### System
-
-- `GET /api/health` — Health check
-- `GET /api/logs/{type}` — Получение логов
-- `POST /api/system_config` — Сохранение конфигурации
-- `POST /api/alerts_config` — Настройки алертов
-
-📖 Полная документация API: [ARCHITECTURE.md#api](docs/ARCHITECTURE.md)
 
 ---
 

@@ -38,10 +38,11 @@
 3. [Architecture](#-architecture)
 4. [Quick Start](#-quick-start)
 5. [Web Interface](#-web-interface)
-6. [Security](#-security)
-7. [Project Structure](#-project-structure)
-8. [Documentation](#-documentation)
-9. [License](#-license)
+6. [API](#-api-endpoints)
+7. [Security](#-security)
+8. [Project Structure](#-project-structure)
+9. [Documentation](#-documentation)
+10. [License](#-license)
 
 ---
 
@@ -289,7 +290,7 @@ Agent routes: `GET /api/agent/https` advertises the HTTPS origin without a token
 - Node logs (separate for each node)
 - Audit logs (security events)
 
-### API Endpoints
+### 🔌 API Endpoints
 
 **Important:**
 - `GET /api` and `GET /api/` return a JSON index with route groups and do not expose metrics.
@@ -298,8 +299,10 @@ Agent routes: `GET /api/agent/https` advertises the HTTPS origin without a token
 - `GET /api/terminal/ws` is an internal WebSocket endpoint and returns `426 Upgrade Required` for a regular HTTP request.
 
 **Auth API:**
+- `GET /api/me/avatar` — Telegram thumbnail for the welcome screen when the session has no photo
 - `POST /api/login/request` — request a magic link via Telegram
-- `POST /api/login/password` — login with username and password
+- `POST /api/login/password` — sign in as the main administrator with a Telegram ID and password
+- `POST /logout` — end the current session
 - `GET /api/login/magic` — login via magic link
 - `POST /api/auth/telegram` — login via Telegram widget
 - `POST /api/auth/webapp` — WebApp authorization
@@ -329,6 +332,7 @@ Agent routes: `GET /api/agent/https` advertises the HTTPS origin without a token
 - `POST /api/nodes/monitor/service_action` — perform node service action
 
 **System API:**
+- `GET /api/health` — public panel health and restart status check
 - `GET /api/logs` — bot log tail
 - `GET /api/logs/system` — system logs
 - `POST /api/logs/clear` — clear logs
@@ -581,38 +585,6 @@ sudo tgcp-bot tls status
 sudo tgcp-bot tls check
 sudo tgcp-bot tls finalize
 ```
-
----
-
-## 🔌 API Endpoints
-
-### Public Endpoints
-
-- `GET /` — Dashboard (authentication required)
-- `POST /api/login` — Login
-- `POST /api/logout` — Logout
-
-### Monitoring
-
-- `GET /api/dashboard_data` — Dashboard data
-- `GET /api/events` — SSE stream (notifications)
-- `GET /api/events/services` — SSE stream (services)
-
-### Node Management
-
-- `GET /api/nodes` — List all nodes
-- `POST /api/nodes/register` — Register node
-- `POST /api/nodes/{token}/metrics` — Submit metrics
-- `POST /api/nodes/{id}/delete` — Delete node
-
-### System
-
-- `GET /api/health` — Health check
-- `GET /api/logs/{type}` — Get logs
-- `POST /api/system_config` — Save configuration
-- `POST /api/alerts_config` — Alert settings
-
-📖 Full API documentation: [ARCHITECTURE.en.md#api](ARCHITECTURE.en.md)
 
 ---
 

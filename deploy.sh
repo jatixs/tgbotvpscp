@@ -2237,8 +2237,8 @@ EOF
     if [ "$current_mode" != "docker" ] && [ -n "$exec_cmd" ]; then
         node_update_runner=(sudo -u "$SERVICE_USER")
     fi
-    if [ -t 0 ] && ! "${node_update_runner[@]}" /usr/local/bin/tgcp-bot update-nodes --branch "$GIT_BRANCH"; then
-        msg_warning "Не удалось предложить обновление нод. Повторите: tgcp-bot update-nodes --branch $GIT_BRANCH"
+    if [ -t 0 ] && ! "${node_update_runner[@]}" /usr/local/bin/tgcp-bot update-nodes --branch "$GIT_BRANCH" --lang ru; then
+        msg_warning "Не удалось предложить обновление нод. Повторите: tgcp-bot update-nodes --branch $GIT_BRANCH --lang ru"
     fi
 }
 

@@ -191,6 +191,8 @@ _install_widget_hook()
 
 ## 🔄 Синхронизация между бот-плагином и веб-плагином
 
+Открытое окно плагинов в видимой вкладке запрашивает `GET /api/settings/plugins` каждые пять секунд. Для изменения одного плагина отправляйте в `POST /api/settings/plugins` только изменённый ключ, например `{"web:my_plugin": false}`. Так изменения других плагинов из Telegram сохранятся.
+
 Telegram-бот и WebUI (`aiohttp`) работают **в одном Python-процессе и одном event loop**, поэтому синхронизация между `custom/modules/my_plugin.py` и `custom/web/routes/my_plugin.py` строится по 4 правилам:
 
 1. **Единое имя файла (stem)** — называйте оба файла одинаково (`custom/modules/my_plugin.py` и `custom/web/routes/my_plugin.py`). Тогда в настройках плагинов отобразятся понятные локализованные названия, а шаблон `custom/web/templates/my_plugin.html` автоматически привяжется к `web:my_plugin`.

@@ -503,11 +503,34 @@ def cmd_integrity(args):
         return 0
 
 
+def _deploy_status_filter(lang):
+    """Format only deployment progress records, leaving diagnostics intact."""
+    labels = {
+        "system": ("Системные настройки загружены", "System settings loaded"),
+        "keyboard": ("Настройки клавиатуры загружены", "Keyboard settings loaded"),
+        "plugins": ("Настройки плагинов загружены", "Plugin settings loaded"),
+        "keyboard_default": ("Клавиатура настроена по умолчанию", "Using default keyboard settings"),
+        "plugins_default": ("Плагины настроены по умолчанию", "Using default plugin settings"),
+        "database": ("База данных нод подключена", "Node database connected"),
+    }
+
+    def format_status(record):
+        key = getattr(record, "deploy_status", None)
+        if key in labels:
+            icon = "🔵" if key.endswith("_default") else "✅"
+            ru, en = labels[key]
+            record.msg = f"  {icon} {en if lang == 'en' else ru}"
+            record.args = ()
+        return True
+
+    return format_status
+
+
 async def cmd_update_nodes(args, config):
     from core import node_updates
     from core.i18n import _
 
-    lang = config.DEFAULT_LANGUAGE
+    lang = args.lang or config.DEFAULT_LANGUAGE
     commit = await node_updates.read_agent_commit()
     if not commit:
         raise RuntimeError("Could not determine the installed agent revision")
@@ -636,6 +659,7 @@ def main(argv=None):
     # Show bot status command
     subparsers.add_parser("status", help="Показать статус бота")
     p_update_nodes = subparsers.add_parser("update-nodes", help="Подтвердить обновление клиентов нод до ревизии агента")
+    p_update_nodes.add_argument("--lang", choices=("ru", "en"), help="Язык сообщений установщика")
     p_update_nodes.add_argument("--branch", default="main", help="Ветка Git, с которой обновлён агент")
 
     tls_parser = subparsers.add_parser("tls", help="Управление миграцией HTTPS нод")
@@ -669,6 +693,12 @@ def main(argv=None):
         print_banner()
         return
 
+    status_filter = None
+    deploy_lang = getattr(args, "lang", None)
+    if deploy_lang:
+        status_filter = _deploy_status_filter(deploy_lang)
+        logging.getLogger().addFilter(status_filter)
+
     try:
         # core.config initializes its encrypted settings DB synchronously on import.
         # Import it before asyncio.run() for every DB-backed CLI command: importing
@@ -680,11 +710,14 @@ def main(argv=None):
 
         return _dispatch_cli(args, config)
     except KeyboardInterrupt:
-        print("\n⛔ Отменено.")
+        print("\n⛔ Cancelled." if deploy_lang == "en" else "\n⛔ Отменено.")
         return 130
     except Exception as e:
-        print(f"❌ Произошла ошибка: {e}", file=sys.stderr)
+        print(f"❌ Error: {e}" if deploy_lang == "en" else f"❌ Произошла ошибка: {e}", file=sys.stderr)
         return 1
+    finally:
+        if status_filter:
+            logging.getLogger().removeFilter(status_filter)
 
 
 if __name__ == "__main__":

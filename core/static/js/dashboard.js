@@ -101,11 +101,17 @@ window.addEventListener('sse:ready', () => {
 
 window.initDashboard = function () {
     cleanupDashboardSources();
+    if (document.body?.classList?.contains('dashboard-entry')) {
+        const main = document.querySelector('main[data-panel-page="dashboard"]');
+        const entry = main?.getAnimations?.().find(animation => animation.animationName === 'dashboard-arrive');
+        const finish = () => document.body.classList.remove('dashboard-entry');
+        if (entry) entry.finished.then(finish, finish);
+        else finish();
+    }
     nodesFirstUpdateReceived = false;  // Reset flag on dashboard init
 
     window.initGlobalLazyLoad?.();
 
-    if (typeof applyDashboardLayout === 'function') applyDashboardLayout();
     if (typeof initDashboardEditOverlays === 'function') initDashboardEditOverlays();
     if (typeof initNodeSortDropdown === 'function') initNodeSortDropdown();
     if (typeof initAgentIpBadge === 'function') initAgentIpBadge();
@@ -834,8 +840,7 @@ function renderAgentTraffic() {
 
     const data = agentTrafficSnapshot;
     if (!data?.stats) return;
-    let rxSpeed = 0,
-        txSpeed = 0;
+    let rxSpeed, txSpeed;
     if (data.history && data.history.length >= 2) {
         const last = data.history[data.history.length - 1];
         const prev = data.history[data.history.length - 2];
@@ -908,7 +913,7 @@ function updateAgentStatsUI(data) {
 
             const cpuEl = document.getElementById('stat_cpu');
             const progCpu = document.getElementById('prog_cpu');
-            if (cpuEl) {
+            if (cpuEl && data.stats.cpu != null) {
                 let html = `${Math.round(data.stats.cpu)}%`;
                 if (data.stats.cpu_freq) {
                     html += ` <span class="text-xs font-normal opacity-60">/ ${formatHz(data.stats.cpu_freq)}</span>`;
@@ -933,7 +938,7 @@ function updateAgentStatsUI(data) {
 
             const ramEl = document.getElementById('stat_ram');
             const progRam = document.getElementById('prog_ram');
-            if (ramEl) {
+            if (ramEl && data.stats.ram != null) {
                 let html = `${Math.round(data.stats.ram)}%`;
                 if (data.stats.ram_used !== undefined) {
                     html += ` <span class="text-xs font-normal opacity-60">/ ${formatBytes(data.stats.ram_total - data.stats.ram_used)} ${freeIcon}</span>`;
@@ -958,7 +963,7 @@ function updateAgentStatsUI(data) {
 
             const diskEl = document.getElementById('stat_disk');
             const progDisk = document.getElementById('prog_disk');
-            if (diskEl) {
+            if (diskEl && data.stats.disk != null) {
                 let html = `${Math.round(data.stats.disk)}%`;
                 if (data.stats.disk_free) {
                     html += ` <span class="text-xs font-normal opacity-60">/ ${formatBytes(data.stats.disk_free)} ${freeIcon}</span>`;
@@ -999,7 +1004,7 @@ function updateAgentStatsUI(data) {
             renderAgentTraffic();
 
             const uptimeEl = document.getElementById('stat_uptime');
-            if (uptimeEl) uptimeEl.innerText = formatUptime(data.stats.boot_time);
+            if (uptimeEl && data.stats.boot_time != null) uptimeEl.innerText = formatUptime(data.stats.boot_time);
 
             const avail = data.stats.agent_availability || {};
             renderAgentUptimePills(avail);
@@ -1045,10 +1050,10 @@ function updateAgentStatsUI(data) {
 
             const pingEl = document.getElementById('agentPing');
             if (pingEl) {
-                if (data.stats.ping) {
-                    const pingValue = window.decryptData(data.stats.ping);
-                    let pingText = pingValue || 'n/a';
-                    if (pingValue && !isNaN(pingValue)) {
+                if (data.stats.ping != null && data.stats.ping !== '') {
+                    const pingValue = data.stats.ping === 0 ? 0 : window.decryptData(data.stats.ping);
+                    let pingText = '—';
+                    if (pingValue != null && pingValue !== '' && !isNaN(pingValue)) {
                         const unit = (typeof window.I18N !== 'undefined' && window.I18N.web_agent_ping_unit) ? window.I18N.web_agent_ping_unit : 'ms';
                         pingText = pingValue + ' ' + unit;
                     }
@@ -1057,8 +1062,8 @@ function updateAgentStatsUI(data) {
                     } else {
                         pingEl.innerText = pingText;
                     }
-                } else {
-                    pingEl.innerText = 'n/a';
+                } else if ('ping' in data.stats) {
+                    pingEl.innerText = '—';
                 }
             }
         }
@@ -3882,89 +3887,20 @@ document.addEventListener('app:action:toggle-service-managed', e => {
     const isManaged = e.detail.target.getAttribute('data-managed') === 'true';
     toggleServiceManaged(e.detail.target.getAttribute('data-name'), e.detail.target.getAttribute('data-type'), isManaged, e.detail.target);
 });
-const DASHBOARD_SIZES = {
-    'small': 'col-span-12 sm:col-span-6 lg:col-span-3 lg:row-span-1',
-    'medium': 'col-span-12 sm:col-span-6 lg:col-span-4 lg:row-span-1',
-    'standard': 'col-span-12 lg:col-span-6 lg:row-span-2',
-    'wide': 'col-span-12 lg:col-span-8 lg:row-span-2',
-    'large': 'col-span-12 lg:row-span-2'
-};
 const SIZES_ORDER = ['small', 'medium', 'standard', 'wide', 'large'];
 
 let isDashboardEditMode = false;
 let dashboardSortable = null;
 
-function syncKpiGridColumns() {
-    const container = document.getElementById('dashboardBlocksContainer');
-    if (!container) return;
-    const billingCard = container.querySelector('[data-block-id="quick_stats_billing"]');
-    const billingHidden = !billingCard || billingCard.classList.contains('hidden-block') || billingCard.classList.contains('billing-empty');
-    container.classList.toggle('kpi-4-col', billingHidden);
-}
-
-function captureDefaultDashboardOrder(container) {
-    if (!container || container.dataset.defaultOrder) return;
-    const ids = Array.from(container.querySelectorAll('.dashboard-block'))
-        .map(block => block.getAttribute('data-block-id'))
-        .filter(Boolean);
-    container.dataset.defaultOrder = JSON.stringify(ids);
-}
-
-function applyDashboardLayout() {
-    const container = document.getElementById('dashboardBlocksContainer');
-    const blocks = document.querySelectorAll('.dashboard-block');
-    captureDefaultDashboardOrder(container);
-
-    const saved = localStorage.getItem('dashboardLayout');
-    if (container) container.classList.toggle('has-custom-layout', Boolean(saved));
-
-    if (!saved) {
-        // Fallback: apply default sizes
-        blocks.forEach(block => {
-            if (!block.getAttribute('data-current-size')) {
-                const defSize = block.getAttribute('data-default-size');
-                if (defSize) block.setAttribute('data-current-size', defSize);
-            }
-        });
-        syncKpiGridColumns();
-        return;
-    }
-    
-    try {
-        const layout = JSON.parse(saved);
-        if (!container) return;
-        
-        layout.forEach(item => {
-            const block = document.querySelector(`[data-block-id="${item.id}"]`);
-            if (block) {
-                container.appendChild(block);
-                
-                const targetSize = item.size || block.getAttribute('data-default-size');
-                if (targetSize) {
-                    block.setAttribute('data-current-size', targetSize);
-                    Object.values(DASHBOARD_SIZES).forEach(cls => {
-                        cls.split(' ').forEach(c => block.classList.remove(c));
-                    });
-                    if (DASHBOARD_SIZES[targetSize]) {
-                        DASHBOARD_SIZES[targetSize].split(' ').forEach(c => block.classList.add(c));
-                    }
-                }
-                if (item.hidden) {
-                    block.classList.add('hidden-block');
-                }
-            }
-        });
-        syncKpiGridColumns();
-    } catch(e) {}
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-    applyDashboardLayout();
-});
+const widgetEditors = new WeakMap();
 
 function initDashboardEditOverlays() {
-    const blocks = document.querySelectorAll('.dashboard-block');
+    initWidgetOverlays(document.querySelectorAll('#dashboardBlocksContainer .dashboard-block'));
+}
+
+function initWidgetOverlays(blocks, editor) {
     blocks.forEach(block => {
+        if (editor) widgetEditors.set(block, editor);
         if (!block.querySelector('.edit-overlay')) {
             const overlay = document.createElement('div');
             overlay.className = 'edit-overlay';
@@ -3980,6 +3916,17 @@ function initDashboardEditOverlays() {
                     </button>
                 </div>
             `;
+            if (editor) {
+                const [size, hide] = overlay.querySelectorAll('button');
+                size.lastChild.textContent = editor.sizeLabel;
+                hide.lastChild.textContent = editor.hideLabel;
+                overlay.addEventListener('keydown', event => {
+                    if (event.altKey && ['ArrowUp', 'ArrowDown'].includes(event.key)) {
+                        event.preventDefault();
+                        editor.move(block, event.key === 'ArrowUp' ? -1 : 1);
+                    }
+                });
+            }
             block.appendChild(overlay);
         }
         // Add resize handle (tablet/desktop only)
@@ -4148,7 +4095,7 @@ function showSizePickerOverlay(e, btn) {
     document.querySelectorAll('.size-picker').forEach(p => p.remove());
 
     const currentSize = isDefaultFullUptime ? 'large' : (block.getAttribute('data-current-size') || 'standard');
-    const lblSize = (typeof window.I18N !== 'undefined' && window.I18N.web_widget_size) ? window.I18N.web_widget_size : 'Размер';
+    const lblSize = widgetEditors.get(block)?.sizeLabel || ((typeof window.I18N !== 'undefined' && window.I18N.web_widget_size) ? window.I18N.web_widget_size : 'Размер');
 
     const sizeLabels = { small: 'S', medium: 'M', standard: 'STD', wide: 'W', large: 'L' };
     const sizeFractions = { small: '3/12', medium: '4/12', standard: '6/12', wide: '8/12', large: '12/12' };
@@ -4182,6 +4129,11 @@ function showSizePickerOverlay(e, btn) {
     `;
     picker.addEventListener('click', e => e.stopPropagation());
     overlay.appendChild(picker);
+    if (widgetEditors.has(block)) {
+        const rect = overlay.getBoundingClientRect();
+        const half = picker.offsetWidth / 2 + 8;
+        picker.style.left = Math.max(half - rect.left, Math.min(rect.width / 2, innerWidth - rect.left - half)) + 'px';
+    }
     requestAnimationFrame(() => picker.classList.add('size-picker--visible'));
 }
 
@@ -4191,6 +4143,12 @@ function applyPickedSize(e, size) {
     const block = e.target.closest('.dashboard-block');
     if (!block) return;
 
+    const editor = widgetEditors.get(block);
+    if (editor) {
+        editor.resize(block, size);
+        picker?.remove();
+        return;
+    }
     block.setAttribute('data-current-size', size);
     Object.values(DASHBOARD_SIZES).forEach(classes => {
         classes.split(' ').forEach(cls => block.classList.remove(cls));
@@ -4224,7 +4182,7 @@ function initResizeHandle(handle, block) {
         if (window.innerWidth < 640) return;
         e.preventDefault();
         e.stopPropagation();
-        const container = document.getElementById('dashboardBlocksContainer');
+        const container = widgetEditors.get(block)?.grid || document.getElementById('dashboardBlocksContainer');
         if (!container) return;
         containerWidth = container.getBoundingClientRect().width;
         startX = e.clientX;
@@ -4234,6 +4192,7 @@ function initResizeHandle(handle, block) {
         block.classList.add('is-resizing');
         document.addEventListener('pointermove', onPointerMove);
         document.addEventListener('pointerup', onPointerUp);
+        document.addEventListener('pointercancel', onPointerUp);
     }
 
     function onPointerMove(e) {
@@ -4251,6 +4210,8 @@ function initResizeHandle(handle, block) {
 
         const current = block.getAttribute('data-current-size');
         if (snappedSize !== current) {
+            const editor = widgetEditors.get(block);
+            if (editor) return editor.resize(block, snappedSize);
             block.setAttribute('data-current-size', snappedSize);
             Object.values(DASHBOARD_SIZES).forEach(classes => {
                 classes.split(' ').forEach(cls => block.classList.remove(cls));
@@ -4265,6 +4226,8 @@ function initResizeHandle(handle, block) {
         block.classList.remove('is-resizing');
         document.removeEventListener('pointermove', onPointerMove);
         document.removeEventListener('pointerup', onPointerUp);
+        document.removeEventListener('pointercancel', onPointerUp);
+        if (widgetEditors.has(block)) return;
         setTimeout(() => updateQuickStatCharts(), 160);
         saveDashboardLayout();
     }
@@ -4275,6 +4238,8 @@ function initResizeHandle(handle, block) {
 function hideDashboardBlock(e, btn) {
     e.stopPropagation();
     const block = btn.closest('.dashboard-block');
+    const editor = widgetEditors.get(block);
+    if (editor) return editor.hide(block);
     
     block.style.opacity = '0';
     block.style.transform = 'scale(0.9)';
