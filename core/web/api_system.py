@@ -443,6 +443,8 @@ async def api_run_update(request: web.Request) -> web.StreamResponse:
         from modules import update as update_module
         branch = update_module.validate_branch_name(branch.removeprefix("origin/"))
         user_id = int(user["id"])
+        if update_module.DEPLOY_MODE == "docker":
+            return web.json_response({"error": update_module.docker_update_notice(get_user_lang(user_id))}, status=409)
         node_ids = ()
         confirmation = data.get("node_confirmation")
         if confirmation is not None:

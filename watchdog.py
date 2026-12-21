@@ -199,22 +199,13 @@ except ImportError as e:
 ALERT_BOT_TOKEN = config.TOKEN
 ALERT_ADMIN_ID = config.ADMIN_USER_ID
 DEPLOY_MODE = config.DEPLOY_MODE
-dotenv_path = os.path.join(BASE_DIR_WATCHDOG, ".env")
-env_vars = {}
-try:
-    with open(dotenv_path, "r", encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if line and (not line.startswith("#")) and ("=" in line):
-                key, value = line.split("=", 1)
-                if value.startswith('"') and value.endswith('"') or value.startswith("'") and value.endswith("'"):
-                    value = value[1:-1]
-                env_vars[key.strip()] = value.strip()
-except Exception as e:
-    print(f"WARNING: Could not read .env file for TG_BOT_NAME: {e}")
-BOT_NAME = env_vars.get("TG_BOT_NAME", "VPS Bot")
+env_vars = _read_watchdog_env(BASE_DIR_WATCHDOG)
+BOT_NAME = os.getenv("TG_BOT_NAME") or env_vars.get("TG_BOT_NAME", "VPS Bot")
 if DEPLOY_MODE == "docker":
-    BOT_SERVICE_NAME = env_vars.get("TG_BOT_CONTAINER_NAME", "tg-bot-root")
+    BOT_SERVICE_NAME = (
+        os.getenv("TG_BOT_CONTAINER_NAME") or env_vars.get("TG_BOT_CONTAINER_NAME")
+        or f"tg-bot-{config.INSTALL_MODE}"
+    )
 else:
     BOT_SERVICE_NAME = "tg-bot.service"
 WATCHDOG_SERVICE_NAME = "tg-watchdog.service"

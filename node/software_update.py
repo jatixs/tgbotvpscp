@@ -57,7 +57,12 @@ class ClientUpdater:
                     m = re.search(r"## \[(\d+\.\d+\.\d+)\]", content)
                     if m:
                         return f"v{m.group(1)}"
-        except (OSError, UnicodeError):
+            if (self.root / ".git").is_dir():
+                content = self._git("show", "HEAD:docs/CHANGELOG.md", timeout=5).decode()
+                m = re.search(r"## \[(\d+\.\d+\.\d+)\]", content)
+                if m:
+                    return f"v{m.group(1)}"
+        except (OSError, UnicodeError, subprocess.SubprocessError):
             logging.debug("Unable to read node client version", exc_info=True)
         return ""
 
@@ -103,6 +108,7 @@ class ClientUpdater:
                 "node/node.py",
                 "node/software_update.py",
                 "node/endpoint_migration.py",
+                "node/operation_journal.py",
                 "network_validation.py",
             ):
                 compile(self._git("show", f"{commit}:{file}"), file, "exec")

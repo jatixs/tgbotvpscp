@@ -183,7 +183,7 @@ def _migrate_json_to_db():
 
                 set_bot_config_sync(key, data)
                 os.rename(file_path, file_path + ".bak")
-                logging.info(f"Migrated {file_path} to DB key '{key}'")
+                logging.info("Migrated %s to DB key %r", file_path, key, extra={"deploy_status": "json_migrated"})
             except Exception as e:
                 logging.error(f"Failed to migrate {file_path}: {e}")
 
@@ -447,7 +447,7 @@ async def save_system_config_async(new_config: dict):
             "WEB_METADATA": WEB_METADATA,
         }
         await set_bot_config("system_config", config_to_save)
-        logging.info("System config saved.")
+        logging.info("System config saved.", extra={"deploy_status": "system_saved"})
     except Exception as e:
         logging.error(f"Error saving system config: {e}")
 
@@ -604,7 +604,7 @@ NEW_DB_URL = os.path.join(CONFIG_DIR, 'node.db')
 if os.path.exists(OLD_DB_URL) and not os.path.exists(NEW_DB_URL):
     try:
         os.rename(OLD_DB_URL, NEW_DB_URL)
-        logging.info(f"Database renamed from {OLD_DB_URL} to {NEW_DB_URL}")
+        logging.info("Database renamed from %s to %s", OLD_DB_URL, NEW_DB_URL, extra={"deploy_status": "database_renamed"})
     except Exception as e:
         logging.error(f"Failed to rename nodes.db: {e}")
         NEW_DB_URL = OLD_DB_URL

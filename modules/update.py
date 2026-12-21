@@ -299,6 +299,12 @@ async def _backup_before_update(branch):
         raise RuntimeError(f"Pre-update backup failed; update cancelled: {be}") from be
 
 
+def docker_update_notice(lang):
+    if lang == "en":
+        return "Run deploy_en.sh on the Docker host and select Update agent."
+    return "На сервере Docker запустите deploy.sh и выберите «Обновить агента»."
+
+
 async def execute_bot_update(
     branch: str,
     restart_source: str = "unknown",
@@ -306,6 +312,8 @@ async def execute_bot_update(
     node_ids: tuple[int, ...] = (),
     user_id: int = config.ADMIN_USER_ID,
 ) -> int:
+    if DEPLOY_MODE == "docker":
+        raise RuntimeError(docker_update_notice(getattr(config, "DEFAULT_LANGUAGE", "ru")))
     if node_ids and user_id != config.ADMIN_USER_ID:
         raise PermissionError("Only the main administrator can update node clients")
     if node_updates.agent_update_lock.locked() or shared_state.IS_RESTARTING:
@@ -571,6 +579,9 @@ async def run_bot_update(callback: types.CallbackQuery):
         return
     action, _separator, value = callback.data.partition(":")
     node_ids = ()
+    if DEPLOY_MODE == "docker":
+        await callback.answer(docker_update_notice(lang), show_alert=True)
+        return
     if action in {"do_bot_update_agent", "do_bot_update_nodes"}:
         plan = node_updates.consume(value, user_id)
         if not plan:

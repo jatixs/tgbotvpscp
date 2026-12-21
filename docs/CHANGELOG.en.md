@@ -3,35 +3,27 @@
 </p>
 
 <h1 align="center">📝 Telegram VPS Management Bot — Changelog</h1>
-<p align="center">
-    <img src="https://img.shields.io/badge/version-v1.29.0-blue?style=for-the-badge" alt="Version 1.29.0"/>
-</p>
 
 ## [1.29.0]
 
-**1.29.0** introduces a redesigned web panel. You can now customize the dashboard and settings page independently, find nodes and commands with a single search, and manage plugins from either Telegram or the web panel.
-
 ### 🚀 Added
-
-* **Settings layout editor.** Open the editor on the Settings page to move, resize, hide or restore cards. As the window width changes, compact cards can stack beside a taller one. Saving or resetting a layout affects only the current page.
-* **Panel search.** Press `Ctrl+K` (`⌘K` on Mac) or choose Search from the More menu. Jump to a section, run a command or find a node or service on the current page. Search handles typos, transposed letters, transliteration and the wrong keyboard layout.
-* **Plugin controls.** Administrators can enable or disable installed extensions from `custom/` individually or in groups without restarting the bot. Telegram and the web panel share the same plugin settings.
-* **Billing period widget.** Display payment status and the renewal date on the dashboard. Use the layout editor to move or resize the card.
-
-### ✨ Changed
-
-* **Design and navigation.** Pages from sign-in to the terminal share a consistent design across light, dark and AMOLED themes. On desktop, keep the sidebar open, expand it on hover or show icons only. On phones and tablets, pin the bottom bar, hide it when scrolling down or hide the labels.
-* **Sign-in and reconnection.** The panel greets you by name and shows your avatar after sign-in. The form clears both fields if the server rejects your Telegram ID or password and keeps your input if the connection fails. During a server reboot, the header shows reconnection attempts while the dashboard stays visible.
-* **Monitoring.** Placeholders appear while metrics and charts load, making it easier to distinguish pending data from actual zero readings. Traffic and resource charts scroll smoothly to the left as samples arrive. Expanded charts stay in sync with the main view.
-* **Node traffic.** Each node now shares one network interface selection across its card, chart and details. Traffic totals survive node reboots, and speeds are calculated from fresh samples. The list shows current speeds. Select ⓘ to see inbound and outbound totals. Node details show totals directly, with speeds in the tooltip.
-* **Haptic feedback.** On supported devices, open More to adjust feedback strength separately for buttons, switches and sliders. Selecting a level triggers a preview pulse.
-* **Holiday decorations.** Holiday mode is available from December 15 through January 15. Snow builds up along the top edges of widgets. Brush it away with a mouse or finger, or shake it off on devices that allow motion sensor access.
-* **Installation and updates.** The panel serves libraries, Telegram scripts and the flag font locally. The installer tries to download dependencies first and checks local copies if the source is unavailable. Messages about loading settings and the node update prompt follow the installer language.
+* **Settings Page Layout Editor:** Added independent layout customization for the Settings page, including card reordering, resizing, hiding and restoring, and responsive stacking of compact cards beside taller ones. Saving and resetting apply only to the current page.
+* **Global WebUI Search:** Added search for panel sections, commands, nodes and services on the current page via `Ctrl+K` (`⌘K` on Mac) or Search in the More menu, with support for typos, transposed letters, transliteration and incorrect keyboard layouts.
+* **Plugin Management:** Administrators can enable or disable installed extensions from `custom/` individually or in groups without restarting the bot. Plugin state is synchronized across Telegram and the WebUI.
+* **Billing Period Widget:** Added a customizable dashboard card displaying payment status and the server renewal date.
 
 ### 🐛 Fixed
+* **Local Change Detection Before Updates:** System files are compared against the installed revision — incoming changes are no longer reported as local edits.
+* **Fresh Installations:** Fixed false APT lock detection caused by the background `unattended-upgrade-shutdown` process on systems without `fuser`.
 
-* **Local change detection.** Before an update, the installer compares system files against the installed revision. Incoming changes are no longer reported as local edits.
-* **Fresh installations.** On systems without `fuser`, the background `unattended-upgrade-shutdown` process no longer triggers a false APT lock warning.
+### ✨ Changed
+* **WebUI Redesign & Responsive Navigation:** Refreshed all pages across light, dark and AMOLED themes. On desktop, the sidebar can be pinned, expanded on hover or collapsed to icons; on phones and tablets, the bottom navigation can be pinned, hidden on downward scrolling or displayed without text labels.
+* **Sign-In & Reconnection:** Added a personalized greeting and avatar after sign-in. The form clears both fields if the server rejects the Telegram ID or password and retains input on network errors. During a server reboot, the header displays the reconnection attempt number while keeping the dashboard visible.
+* **Chart Loading & Live Updates:** Loading skeletons replace zero placeholders and empty traffic charts before data arrives. Actual zero readings remain visible, the dashboard layout is applied before the first paint, traffic and resource charts scroll smoothly as samples arrive, and expanded charts stay synchronized with the main view.
+* **Node Network Traffic Monitoring:** Network interface selection is synchronized across each node's card, chart and details. Traffic totals survive reboots, while speeds are calculated from fresh samples. The list shows current speeds with traffic totals in the ⓘ tooltip; node details show totals with speeds in the tooltip.
+* **Haptic Feedback Customization:** On supported devices, the More menu offers independent feedback intensity settings for buttons, switches and sliders, with a preview pulse when selecting a level.
+* **Holiday Decorations:** From December 15 through January 15, interactive snow accumulates along the top edges of widgets and can be brushed away with a mouse or finger, or shaken off on devices with motion sensor access.
+* **Installation & Updates:** WebUI libraries, Telegram scripts and the flag font are served locally. The installer checks local dependency copies if the download source is unavailable, and settings loading messages and node update prompts follow the installer language.
 
 ---
 

@@ -2217,14 +2217,16 @@ html.amoled #node-modal-loader {
     width: 28px;
     height: 28px;
     margin: -5px -5px -5px -8px;
-    border-radius: 50%;
+    border: 0;
+    background: transparent;
     color: var(--accent-cyan);
-    transition: background .18s, transform .18s;
+    transition: color .18s, transform .18s;
 }
-.node-volume-trigger:is(:hover, :focus-visible, [aria-expanded="true"]) {
-    background: var(--surface-hover);
-    outline: 1px solid var(--border-glow);
+.node-volume-trigger:focus-visible {
+    outline: none;
+    color: var(--text-primary);
 }
+.node-volume-trigger:focus-visible svg { stroke-width: 3; }
 .node-volume-trigger:active { transform: scale(.9); }
 
 .network-hint,
@@ -2243,7 +2245,8 @@ html.amoled #node-modal-loader {
     transition: opacity .15s ease;
 }
 .network-hint {
-    width: min(224px, calc(100vw - 24px));
+    width: max-content;
+    max-width: min(224px, calc(100vw - 24px));
     padding: 10px 12px;
 }
 .availability-hint {
@@ -2260,7 +2263,8 @@ html.amoled #node-modal-loader {
     overflow-wrap: anywhere;
 }
 .network-hint [data-interface-name] { color: var(--accent-cyan); }
-.network-hint > div > span { white-space: nowrap; }
+.network-hint > div > span:first-child { overflow-wrap: anywhere; }
+.network-hint > div > span:last-child { white-space: nowrap; }
 .network-hint > div { color: var(--accent-emerald); }
 .network-hint > div:last-child { color: var(--accent-cyan); }
 html.perf-mode :is(.network-hint, .availability-hint, .uptime-pill-tooltip) {

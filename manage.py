@@ -503,29 +503,6 @@ def cmd_integrity(args):
         return 0
 
 
-def _deploy_status_filter(lang):
-    """Format only deployment progress records, leaving diagnostics intact."""
-    labels = {
-        "system": ("Системные настройки загружены", "System settings loaded"),
-        "keyboard": ("Настройки клавиатуры загружены", "Keyboard settings loaded"),
-        "plugins": ("Настройки плагинов загружены", "Plugin settings loaded"),
-        "keyboard_default": ("Клавиатура настроена по умолчанию", "Using default keyboard settings"),
-        "plugins_default": ("Плагины настроены по умолчанию", "Using default plugin settings"),
-        "database": ("База данных нод подключена", "Node database connected"),
-    }
-
-    def format_status(record):
-        key = getattr(record, "deploy_status", None)
-        if key in labels:
-            icon = "🔵" if key.endswith("_default") else "✅"
-            ru, en = labels[key]
-            record.msg = f"  {icon} {en if lang == 'en' else ru}"
-            record.args = ()
-        return True
-
-    return format_status
-
-
 async def cmd_update_nodes(args, config):
     from core import node_updates
     from core.i18n import _
@@ -693,11 +670,14 @@ def main(argv=None):
         print_banner()
         return
 
-    status_filter = None
     deploy_lang = getattr(args, "lang", None)
-    if deploy_lang:
-        status_filter = _deploy_status_filter(deploy_lang)
-        logging.getLogger().addFilter(status_filter)
+    # Older installers also call update-nodes without --lang.
+    console_levels = {}
+    if args.command == "update-nodes":
+        for handler in logging.getLogger().handlers:
+            if isinstance(handler, logging.StreamHandler) and handler.stream is sys.stderr:
+                console_levels[handler] = handler.level
+                handler.setLevel(max(handler.level, logging.WARNING))
 
     try:
         # core.config initializes its encrypted settings DB synchronously on import.
@@ -716,8 +696,8 @@ def main(argv=None):
         print(f"❌ Error: {e}" if deploy_lang == "en" else f"❌ Произошла ошибка: {e}", file=sys.stderr)
         return 1
     finally:
-        if status_filter:
-            logging.getLogger().removeFilter(status_filter)
+        for handler, level in console_levels.items():
+            handler.setLevel(level)
 
 
 if __name__ == "__main__":

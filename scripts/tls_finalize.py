@@ -48,6 +48,9 @@ def update_env(path: Path, values: dict[str, str]) -> None:
         with os.fdopen(fd, "w", encoding="utf-8") as output:
             output.write("\n".join(updated) + "\n")
         os.chmod(temporary, 0o600)
+        if os.geteuid() == 0:
+            owner = path.stat()
+            os.chown(temporary, owner.st_uid, owner.st_gid)
         os.replace(temporary, path)
     finally:
         if os.path.exists(temporary):
@@ -102,7 +105,7 @@ async def _run_deploy_action(
     deploy_mode: str,
     compose: list[str] | None,
     profile: str,
-    container: str,
+    compose_service: str,
 ) -> None:
     if deploy_mode != "docker":
         if action == "restart":
@@ -117,16 +120,16 @@ async def _run_deploy_action(
     if action == "restart":
         if use_v2:
             proc = await asyncio.create_subprocess_exec(
-                "docker", "compose", "--profile", profile, "restart", container,
+                "docker", "compose", "--profile", profile, "restart", compose_service,
                 cwd=INSTALL_DIR,
             )
-            label = f"docker compose --profile {profile} restart {container}"
+            label = f"docker compose --profile {profile} restart {compose_service}"
         else:
             proc = await asyncio.create_subprocess_exec(
-                "docker-compose", "--profile", profile, "restart", container,
+                "docker-compose", "--profile", profile, "restart", compose_service,
                 cwd=INSTALL_DIR,
             )
-            label = f"docker-compose --profile {profile} restart {container}"
+            label = f"docker-compose --profile {profile} restart {compose_service}"
     else:
         if use_v2:
             proc = await asyncio.create_subprocess_exec(
@@ -136,20 +139,20 @@ async def _run_deploy_action(
                 profile,
                 "exec",
                 "-T",
-                container,
+                compose_service,
                 "python",
                 "manage.py",
                 "tls",
                 "check",
                 cwd=INSTALL_DIR,
             )
-            label = f"docker compose --profile {profile} exec -T {container} python manage.py tls check"
+            label = f"docker compose --profile {profile} exec -T {compose_service} python manage.py tls check"
         else:
             proc = await asyncio.create_subprocess_exec(
-                "docker-compose", "--profile", profile, "exec", "-T", container, "python", "manage.py", "tls", "check",
+                "docker-compose", "--profile", profile, "exec", "-T", compose_service, "python", "manage.py", "tls", "check",
                 cwd=INSTALL_DIR,
             )
-            label = f"docker-compose --profile {profile} exec -T {container} python manage.py tls check"
+            label = f"docker-compose --profile {profile} exec -T {compose_service} python manage.py tls check"
     await _await_exit(proc, label, 180)
 
 
@@ -161,25 +164,25 @@ async def _main_async() -> int:
         if deploy_mode == "docker" and profile not in {"secure", "root"}:
             raise RuntimeError(f"Unsupported Docker Compose profile: {profile!r}")
         compose = await compose_command() if deploy_mode == "docker" else None
-        container = f"tg-bot-{profile}"
+        compose_service = f"bot-{profile}"
 
         if len(sys.argv) > 1 and sys.argv[1] == "clear-initial-password":
             init_pwd_var = "TG_WEB_INITIAL_" + "PASSWORD"
             update_env(ENV_FILE, {init_pwd_var: ""})
-            await _run_deploy_action("restart", deploy_mode, compose, profile, container)
+            await _run_deploy_action("restart", deploy_mode, compose, profile, compose_service)
             print("Initial plaintext password removed; service restarted.")
             return 0
 
         if not config.get("WEB_PUBLIC_URL", "").startswith("https://"):
             raise RuntimeError("WEB_PUBLIC_URL must be configured with HTTPS")
-        await _run_deploy_action("tls-check", deploy_mode, compose, profile, container)
+        await _run_deploy_action("tls-check", deploy_mode, compose, profile, compose_service)
 
         updates = {"LEGACY_NODE_BRIDGE": "false"}
         if deploy_mode != "docker" and config.get("WEB_TLS_MODE") == "managed":
             updates["WEB_SERVER_HOST"] = "127.0.0.1"
         update_env(ENV_FILE, updates)
 
-        await _run_deploy_action("restart", deploy_mode, compose, profile, container)
+        await _run_deploy_action("restart", deploy_mode, compose, profile, compose_service)
         print("HTTPS migration finalized; legacy bridge disabled.")
         return 0
     except Exception as exc:

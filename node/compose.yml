@@ -1,0 +1,16 @@
+services:
+  node:
+    build:
+      context: .
+      dockerfile: node/Dockerfile
+    container_name: tg-node
+    user: "${NODE_UID:-1001}:${NODE_UID:-1001}"
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    tmpfs: [/tmp]
+    volumes:
+      - ./.env:/opt/tg-bot/.env
+      - ./config:/opt/tg-bot/config
+      - ./logs/node:/opt/tg-bot/logs/node

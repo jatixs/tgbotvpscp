@@ -1,0 +1,6 @@
+**
+!node/
+!node/*.py
+!network_validation.py
+!README.md
+!docs/CHANGELOG.md
