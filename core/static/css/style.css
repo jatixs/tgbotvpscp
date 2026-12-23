@@ -4435,6 +4435,10 @@ html.dark.amoled .app-topbar-glass {
     color: var(--text-muted);
     white-space: nowrap;
 }
+@media (min-width: 1024px) and (max-width: 1100px) {
+    .topbar-breadcrumb { gap: 4px; font-size: 12px; }
+    .topbar-left { gap: 8px; }
+}
 
 .topbar-crumb-sep {
     color: var(--text-muted);
@@ -5917,6 +5921,17 @@ html.dark .dashboard-block[data-kpi-accent="disk"]::after {
     }
 }
 
+@media (max-width: 359px) {
+    #dashboardBlocksContainer .kpi-card[data-current-size="small"],
+    #dashboardBlocksContainer .kpi-card[data-default-size="small"]:not([data-current-size]) {
+        grid-column: 1 / -1;
+    }
+}
+
+.agent-stats-chart canvas, .resource-plot canvas {
+    max-width: 100%;
+}
+
 @media (max-width: 1023px) {
     #dashboardBlocksContainer:not(.edit-mode):not(.has-custom-layout) .dashboard-block[data-block-id="quick_stats_billing"],
     #dashboardBlocksContainer:not(.edit-mode):not(.has-custom-layout) .dashboard-block[data-block-id="quick_stats_cpu"],
@@ -6375,7 +6390,7 @@ html.dark #stat_disk:not(.text-orange-500):not(.text-red-600) {
         grid-column: 1 / -1 !important;
         grid-row: 1 !important;
         display: grid !important;
-        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        grid-template-columns: minmax(0, 1fr) minmax(80px, 40%) !important;
         gap: 8px !important;
         border: none !important;
         background: transparent !important;
@@ -7508,8 +7523,12 @@ body.panel-shell .settings-layout.edit-mode > .dashboard-block {
     gap: 16px;
 }
 .settings-layout [data-setting] :is(.settings-fields, #passwordChangeSection > .space-y-4) > * { margin-top: 0; }
-.settings-layout [data-setting] div:has(> #conf_ping) { flex-wrap: wrap; }
-.settings-layout [data-setting] div:has(> #conf_ping) > button { flex: 1 1 125px; justify-content: center; }
+[data-setting="intervals"] div:has(> #conf_ping) { flex-wrap: wrap; }
+[data-setting="intervals"] div:has(> #conf_ping) > button { flex: 1 1 145px; justify-content: center; }
+@media (max-width: 359px) {
+    [data-setting="logs"] div:has(> #clearLogsBtn) { flex-direction: column; }
+    [data-setting="logs"] div:has(> #clearLogsBtn) > button { width: 100%; }
+}
 @container (min-width: 720px) {
     .settings-layout [data-setting] .settings-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .settings-layout [data-setting="thresholds"] .settings-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -7619,7 +7638,14 @@ body.panel-shell .settings-layout.edit-mode > .dashboard-block {
     align-items: stretch;
 }
 
-@container (min-width: 600px) {
+.settings-bot-pair h2, .settings-bot-pair h2 .truncate,
+.settings-bot-pair button .truncate {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.settings-bot-pair h2 { flex-wrap: wrap; }
+
+@container (min-width: 720px) {
     .settings-bot-pair.has-plugins {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }

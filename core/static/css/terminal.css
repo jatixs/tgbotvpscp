@@ -30,6 +30,15 @@ body, html {
     }
 }
 
+#connectModal > div, #passphraseCard {
+    max-height: 100%;
+    overflow-y: auto;
+}
+#connectModal h3, #passphraseCard h3 {
+    padding-right: 1.5rem;
+    color: var(--text-primary);
+}
+
 #passphraseModal {
     z-index: 99999 !important;
     transition: opacity 0.22s ease-out;
