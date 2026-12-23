@@ -7665,6 +7665,8 @@ class CommandArgumentsTest(unittest.TestCase):
     def test_node_rejects_invalid_targets_before_launch(self):
         import ast
         import re
+        import runpy
+        import types
         from unittest.mock import Mock
         from network_validation import parse_public_ip, is_valid_iperf_server
 
@@ -7674,11 +7676,18 @@ class CommandArgumentsTest(unittest.TestCase):
         tree.body = [f for f in tree.body if isinstance(f, ast.FunctionDef)
                      and f.name in {"service_action", "_measure_iperf_rates"}]
         launch = Mock(side_effect=AssertionError("unexpected command"))
-        import types
-        namespace = dict(re=re, parse_public_ip=parse_public_ip,
-                         is_valid_iperf_server=is_valid_iperf_server, _run_async_coro=Mock(),
-                         _exec_command=Mock(), asyncio=types.SimpleNamespace(create_subprocess_exec=launch))
-        exec(compile(tree, str(source), "exec"), namespace)
+        init_globals = dict(
+            re=re,
+            parse_public_ip=parse_public_ip,
+            is_valid_iperf_server=is_valid_iperf_server,
+            _run_async_coro=Mock(),
+            _exec_command=Mock(),
+            asyncio=types.SimpleNamespace(create_subprocess_exec=launch),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            extracted = Path(directory) / "node_arg_checks.py"
+            extracted.write_text(ast.unparse(tree), encoding="utf-8")
+            namespace = runpy.run_path(str(extracted), init_globals=init_globals)
         for name in ("--help", "nginx\n", "../nginx", None):
             self.assertFalse(namespace["service_action"](name, "restart")["success"])
         self.assertFalse(namespace["service_action"]("ssh", "start", "unknown")["success"])
