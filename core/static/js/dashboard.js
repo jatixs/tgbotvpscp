@@ -815,6 +815,12 @@ function applyAgentWarning(type, val, threshold, def) {
     
     const isPeak = val >= Math.max(threshold, 95) || val >= threshold + 5;
     const isWarn = val >= threshold;
+    const card = document.querySelector(`.resource-card[data-kpi-accent="${type}"]`);
+    if (card) {
+        const load = isPeak ? 'peak' : isWarn ? 'warning' : '';
+        if (!load) card.removeAttribute('data-load');
+        else if (card.dataset.load !== load) card.dataset.load = load;
+    }
 
     if (isPeak) {
         warnIcon.classList.remove('hidden');

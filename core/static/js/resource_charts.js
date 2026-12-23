@@ -153,7 +153,7 @@
         const color = getComputedStyle(canvas).getPropertyValue('--resource-color').trim();
         const tick = dark ? '#a6b6d2' : '#52637a';
         const values = series[key].slice();
-        let gradient, gradientArea;
+        let gradient, gradientArea, gradientColor;
         const dataset = {
             label: window.I18N?.['web_label_' + key] || key.toUpperCase(),
             data: values, borderColor: color, borderWidth: 2, tension: 0.38, fill: true,
@@ -161,7 +161,9 @@
             backgroundColor({ chart }) {
                 const area = chart.chartArea;
                 if (!area) return 'transparent';
-                if (gradientArea !== area) {
+                const color = dataset.borderColor;
+                if (gradientArea !== area || gradientColor !== color) {
+                    gradientColor = color;
                     gradientArea = area;
                     gradient = chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
                     gradient.addColorStop(0, color + '88');
@@ -321,12 +323,27 @@
             sync();
             chart?.resize();
             close.focus({ preventScroll: true });
+            // Commit the initial dialog and backdrop styles before starting the transition.
+            void dialog.offsetWidth;
+            dialog.classList.add('is-visible');
         };
-        close.onclick = () => dialog.close();
+        async function closeDialog() {
+            if (!dialog.classList.contains('is-visible')) return;
+            dialog.classList.remove('is-visible');
+            // Keep the live canvas in the dialog until the fade finishes.
+            const transitions = dialog.getAnimations().filter(a => a.transitionProperty === 'opacity');
+            await Promise.allSettled(transitions.map(a => a.finished));
+            if (dialog.open) dialog.close();
+        }
+        close.onclick = closeDialog;
+        dialog.oncancel = e => {
+            e.preventDefault();
+            closeDialog();
+        };
         dialog.onclick = e => {
             if (e.target !== dialog) return;
             const r = dialog.getBoundingClientRect();
-            if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dialog.close();
+            if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeDialog();
         };
         function restore() {
             placeholder.replaceWith(head, plot);
@@ -335,6 +352,16 @@
             (mini ? veil : expand).focus({ preventScroll: true });
         }
         dialog.onclose = restore;
+        function syncLoad() {
+            if (card.dataset.load) dialog.dataset.load = card.dataset.load;
+            else dialog.removeAttribute('data-load');
+            if (!chart) return;
+            chart.data.datasets[0].borderColor = getComputedStyle(card).getPropertyValue('--resource-color').trim();
+            chart.update('none');
+        }
+        const loadObserver = new MutationObserver(syncLoad);
+        loadObserver.observe(card, { attributes: true, attributeFilter: ['data-load'] });
+        syncLoad();
         const observer = new MutationObserver(sync);
         observer.observe(card, { attributes: true, attributeFilter: ['class', 'data-current-size'] });
         sync();
@@ -345,6 +372,7 @@
             },
             destroy() {
                 observer.disconnect();
+                loadObserver.disconnect();
                 signalController.abort();
                 dialog.onclose = null;
                 if (dialog.open) dialog.close();
