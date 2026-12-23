@@ -215,6 +215,29 @@
         return chart;
     }
 
+    // Static inert copy of live nodes, used to cross-fade between the card and the dialog.
+    function ghostOf(...nodes) {
+        return nodes.map(node => {
+            const copy = node.cloneNode(true);
+            copy.removeAttribute('id');
+            copy.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+            const source = node.querySelectorAll('canvas');
+            copy.querySelectorAll('canvas').forEach((canvas, i) => {
+                if (source[i].width && source[i].height) canvas.getContext('2d').drawImage(source[i], 0, 0);
+            });
+            copy.inert = true;
+            copy.setAttribute('aria-hidden', 'true');
+            copy.style.pointerEvents = 'none';
+            return copy;
+        });
+    }
+
+    function fade(el, from, to, fill) {
+        if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        el.getAnimations().forEach(a => a.cancel());
+        el.animate([{ opacity: from }, { opacity: to }], { duration: 250, easing: 'ease', fill });
+    }
+
     function mount(card) {
         const key = card.dataset.kpiAccent;
         const head = card.querySelector('.resource-head');
@@ -223,7 +246,8 @@
         const signalController = new AbortController();
         const storage = window.resourceHistory;
         let period = storage.period(canvas.id);
-        let unsubscribe, chart, series, mini;
+        let unsubscribe, chart, series, mini, closing = false;
+        let dialogGhosts = [];
         const toolbar = document.createElement('div');
         toolbar.className = 'resource-tools';
         toolbar.onclick = e => e.stopPropagation();
@@ -295,7 +319,7 @@
 
         function sync() {
             if (card.classList.contains('hidden-block')) return stop();
-            const small = !dialog.open && (card.dataset.currentSize || card.dataset.defaultSize) === 'small';
+            const small = (!dialog.open || closing) && (card.dataset.currentSize || card.dataset.defaultSize) === 'small';
             if (mini !== small) {
                 mini = small;
                 dropChart();
@@ -315,9 +339,13 @@
 
         // Keep the same live value, period and canvas when entering the expanded view.
         const placeholder = document.createElement('div');
+        placeholder.className = 'resource-ghost';
         veil.onclick = expand.onclick = () => {
             placeholder.style.height = (plot.offsetTop + plot.offsetHeight - head.offsetTop) + 'px';
+            // The card keeps a static copy of its content that fades out as the dialog fades in.
+            placeholder.replaceChildren(...ghostOf(head, plot));
             head.before(placeholder);
+            fade(placeholder, 1, 0, 'forwards');
             dialog.append(head, plot);
             dialog.showModal();
             sync();
@@ -330,7 +358,14 @@
         async function closeDialog() {
             if (!dialog.classList.contains('is-visible')) return;
             dialog.classList.remove('is-visible');
-            // Keep the live canvas in the dialog until the fade finishes.
+            // The dialog fades out on a static copy while the live card content fades back in.
+            closing = true;
+            dialogGhosts = ghostOf(head, plot);
+            head.before(dialogGhosts[0]);
+            plot.before(dialogGhosts[1]);
+            restoreCard();
+            fade(head, 0, 1);
+            fade(plot, 0, 1);
             const transitions = dialog.getAnimations().filter(a => a.transitionProperty === 'opacity');
             await Promise.allSettled(transitions.map(a => a.finished));
             if (dialog.open) dialog.close();
@@ -345,13 +380,21 @@
             const r = dialog.getBoundingClientRect();
             if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) closeDialog();
         };
-        function restore() {
+        function restoreCard() {
+            if (!placeholder.parentNode) return;
+            placeholder.getAnimations().forEach(a => a.cancel());
+            placeholder.replaceChildren();
             placeholder.replaceWith(head, plot);
             sync();
             chart?.resize();
-            (mini ? veil : expand).focus({ preventScroll: true });
         }
-        dialog.onclose = restore;
+        dialog.onclose = () => {
+            restoreCard();
+            dialogGhosts.forEach(el => el.remove());
+            dialogGhosts = [];
+            closing = false;
+            (mini ? veil : expand).focus({ preventScroll: true });
+        };
         function syncLoad() {
             if (card.dataset.load) dialog.dataset.load = card.dataset.load;
             else dialog.removeAttribute('data-load');

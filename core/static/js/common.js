@@ -2049,12 +2049,16 @@ function toggleHint(e, id) {
     if (m && c) {
         c.replaceChildren(...el.cloneNode(true).childNodes);
 
-        let titleEl = el.closest('.flex')?.querySelector('span, label, p, h3');
-        if (!titleEl) {
-            titleEl = el.parentElement?.parentElement?.querySelector('span, label, p, h3');
+        let titleText = el.dataset.hintTitle;
+        if (!titleText) {
+            let titleEl = el.closest('.flex')?.querySelector('span, label, p, h3');
+            if (!titleEl) {
+                titleEl = el.parentElement?.parentElement?.querySelector('span, label, p, h3');
+            }
+            titleText = titleEl ? titleEl.innerText : '';
         }
         const defaultTitle = (typeof window.I18N !== 'undefined' && window.I18N.modal_title_info) ? window.I18N.modal_title_info : 'Info';
-        document.getElementById('hintModalTitle').innerText = titleEl ? titleEl.innerText : defaultTitle;
+        document.getElementById('hintModalTitle').innerText = titleText || defaultTitle;
 
         animateModalOpen(m, false);
     }

@@ -310,7 +310,7 @@ function escapeHtml(text) {
         .replace(/'/g, "&#039;");
 }
 
-function formatProcessList(procList, title, colorClass = "text-gray-500") {
+function formatProcessList(procList, title, colorClass = "text-gray-500", extraHtml = "") {
     if (!procList || procList.length === 0) return '';
 
     const rows = procList.map(procStr => {
@@ -341,8 +341,9 @@ function formatProcessList(procList, title, colorClass = "text-gray-500") {
 
     return `
         <div class="min-w-[180px]">
-            <div class="text-[10px] uppercase tracking-wider font-bold mb-2 pb-1 border-b border-gray-500/20 ${colorClass}">
-                ${title}
+            <div class="flex items-center justify-between gap-2 text-[10px] uppercase tracking-wider font-bold mb-2 pb-1 border-b border-gray-500/20">
+                <span class="${colorClass}">${title}</span>
+                ${extraHtml}
             </div>
             <div class="flex flex-col">
                 ${rows}
@@ -909,11 +910,18 @@ function renderAgentTraffic() {
 
 }
 
+function formatSwapReading(percent) {
+    return Number.isFinite(percent) && percent >= 0 && percent <= 100
+        ? 'SWAP ' + Number(percent.toFixed(1)) + '%'
+        : '';
+}
+
 function updateSwapReading(id, percent) {
     const el = document.getElementById(id);
     if (!el) return;
-    el.hidden = !Number.isFinite(percent) || percent < 0 || percent > 100;
-    el.textContent = el.hidden ? '' : 'SWAP ' + Number(percent.toFixed(1)) + '%';
+    const text = formatSwapReading(percent);
+    el.hidden = !text;
+    el.textContent = text;
 }
 
 function updateAgentStatsUI(data) {
@@ -955,7 +963,9 @@ function updateAgentStatsUI(data) {
                 const hintRam = document.getElementById('hint-ram');
                 if (hintRam) {
                     const title = (typeof window.I18N !== 'undefined' && window.I18N.web_top_ram) ? window.I18N.web_top_ram : "Top Memory Consumers";
-                    hintRam.innerHTML = window.DOMPurify.sanitize(formatProcessList(data.stats.process_ram, title, "text-purple-500"));
+                    const swapText = formatSwapReading(data.stats.swap);
+                    const swapBadge = swapText ? `<span class="swap-reading">${escapeHtml(swapText)}</span>` : '';
+                    hintRam.innerHTML = window.DOMPurify.sanitize(formatProcessList(data.stats.process_ram, title, "text-purple-500", swapBadge));
                 }
                 if (typeof window.SYS_CONFIG !== 'undefined') {
                     applyAgentWarning('ram', data.stats.ram, window.SYS_CONFIG.ram_threshold || 90, {

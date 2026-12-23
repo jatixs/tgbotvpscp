@@ -7715,6 +7715,7 @@ html.dark .plugins-config-btn:hover,
     vertical-align: calc(0.35em - 1px);
     vertical-align: calc(0.5cap - 1px);
 }
+#hintModalContent .swap-reading::before { display: none; }
 @container (max-width: 180px) {
     .resource-head .swap-reading { font-size: 9px; }
     .resource-head .swap-reading::before { display: none; }
@@ -7904,6 +7905,7 @@ html.dark:not(.amoled) .dashboard-block.resource-card[data-load] {
     .resource-dialog.is-visible, .resource-dialog.is-visible::backdrop { opacity: 1; }
     .resource-dialog.is-visible { transform: none; }
 }
+.resource-ghost { display: flex; flex-direction: column; justify-content: space-between; pointer-events: none; }
 body:has(.resource-dialog[open]) { overflow: hidden; }
 .resource-dialog .resource-plot { min-height: 110px; }
 .resource-dialog .resource-head { cursor: default; }
