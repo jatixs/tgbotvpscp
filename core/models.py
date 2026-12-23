@@ -102,6 +102,7 @@ class MetricSample(models.Model):
     t = fields.IntField()
     cpu = fields.FloatField(default=0)
     ram = fields.FloatField(default=0)
+    swap = fields.FloatField(null=True)
     disk = fields.FloatField(default=0)
     rx = fields.FloatField(default=0)
     tx = fields.FloatField(default=0)

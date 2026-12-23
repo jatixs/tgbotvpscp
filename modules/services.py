@@ -33,17 +33,17 @@ def _cache_docker_description(image_name: str, description: str | None) -> None:
         _docker_descriptions_cache.pop(oldest_key, None)
 
 
-# Regex for valid service/container names: alphanumeric, hyphens, underscores, dots, @, /
-_VALID_NAME_RE = re.compile(r'^[a-zA-Z0-9._@/:-]+$')
+# A unit/container identifier, never a path or a command-line option.
+_VALID_NAME_RE = re.compile(r'[a-zA-Z0-9._@:-]{1,255}')
 _DISPLAYABLE_SERVICE_STATUSES = {"running", "stopped", "active"}
 
 
 def _validate_name(name: str) -> str:
     """Validate a service or container name to prevent command injection."""
-    if not name:
+    if not isinstance(name, str) or not name:
         raise ValueError("Name cannot be empty")
     match = _VALID_NAME_RE.fullmatch(name)
-    if not match or name.startswith("-"):
+    if not match or name.startswith("-") or name in (".", ".."):
         raise ValueError(f"Invalid service/container name: {name!r}")
     return match.group(0)
 
@@ -52,7 +52,7 @@ def _validate_managed_target(name: str, s_type: str) -> str:
     """Allow command execution only for targets explicitly listed in MANAGED_SERVICES."""
     safe_name = _validate_name(name)
     for item in MANAGED_SERVICES:
-        if item.get("name") == safe_name and item.get("type") == s_type:
+        if item.get("name") == safe_name and item.get("type", "systemd") == s_type:
             # Return canonical value from allowlist to avoid using raw user-derived data in commands.
             return str(item.get("name"))
     raise ValueError(f"Target is not managed: {safe_name!r} ({s_type})")
@@ -423,6 +423,8 @@ async def perform_service_action(name, sType, action):
     # action: start, stop, restart
     if action not in ["start", "stop", "restart"]:
         return False, "Invalid action"
+    if sType not in ("systemd", "docker"):
+        return False, "Unknown type"
     if (
         sType == "docker"
         and config.DEPLOY_MODE == "docker"
@@ -431,12 +433,9 @@ async def perform_service_action(name, sType, action):
         return False, "Docker container control is disabled in secure deployment mode"
 
     try:
-        name = _validate_name(name)
+        name = _validate_managed_target(name, sType)
     except ValueError:
-        return False, "Invalid service name"
-
-    if sType not in {"systemd", "docker"}:
-        return False, "Unknown type"
+        return False, "Invalid or unmanaged service"
 
     try:
         if sType == "systemd":

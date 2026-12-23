@@ -1091,7 +1091,10 @@ async def _handle_node_service_action(callback: types.CallbackQuery, *, confirme
         await callback.answer("Node not found", show_alert=True)
         return
 
-    if not any(service.get("name") == service_name for service in node.get("services", [])):
+    if t not in ("s", "d") or not any(
+        isinstance(service, dict) and service.get("name") == service_name and service.get("type", "systemd") == svc_type
+        for service in node.get("services") or []
+    ):
         await callback.answer("Service not found", show_alert=True)
         return
 

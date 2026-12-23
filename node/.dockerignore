@@ -1,6 +1,5 @@
 **
-!node/
-!node/*.py
+!scripts/runtime_guard.py
 !network_validation.py
 !README.md
 !docs/CHANGELOG.md

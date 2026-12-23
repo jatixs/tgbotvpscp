@@ -7,16 +7,32 @@
 ## [1.29.0]
 
 ### 🚀 Added
+* **CPU and RAM history** is now available in the agent’s dashboard cards. Each card independently supports the same 10 periods as the traffic chart, from 3 minutes to 7 days. The dashboard remembers each selection and updates both charts over one connection.
+* **SWAP usage** appears alongside RAM for the agent and nodes. A dashed amber line shows the percentage of swap space in use. RAM and SWAP percentages are calculated separately. The chart leaves gaps when swap is disabled or readings are unavailable and displays measured values of 0%.
+* **On upgrade**, the dashboard adds a SWAP field to the existing database and preserves resource history. Collection starts once the agent and the relevant node clients are updated. Earlier SWAP readings are unavailable.
 * **Settings Page Layout Editor:** Added independent layout customization for the Settings page, including card reordering, resizing, hiding and restoring, and responsive stacking of compact cards beside taller ones. Saving and resetting apply only to the current page.
 * **Global WebUI Search:** Added search for panel sections, commands, nodes and services on the current page via `Ctrl+K` (`⌘K` on Mac) or Search in the More menu, with support for typos, transposed letters, transliteration and incorrect keyboard layouts.
 * **Plugin Management:** Administrators can enable or disable installed extensions from `custom/` individually or in groups without restarting the bot. Plugin state is synchronized across Telegram and the WebUI.
 * **Billing Period Widget:** Added a customizable dashboard card displaying payment status and the server renewal date.
+* **Node Installation Modes:** Node clients support Docker and Systemd with Root and Secure profiles. Confirmed client updates work in all four modes.
 
 ### 🐛 Fixed
+* **Dashboard loading** is more stable on hard refresh. CPU and RAM cards retain their dimensions and show the same animated loading skeleton as the traffic chart until readings arrive.
+* **The period menu** opens beside its button without briefly flashing elsewhere. The expanded chart keeps all scale labels from 0% to 100% inside the window.
+* **Telegram sign-in** uses a local widget with an allowlist of destinations and a predefined authentication callback. The installer preserves this version when downloading dependencies.
+* **Node Database Migration:** Migrating from `nodes.db` to `node.db` preserves the latest SQLite WAL entries and creates a verified backup before renaming the file.
+* **Node Backups:** Fixed empty archives after the database rename. Backups include committed changes from the SQLite WAL. Restore checks database integrity and schema compatibility.
+* **Agent Updates:** Fixed Systemd restarts after updates from Telegram and the WebUI. The new version must receive a successful Telegram polling response and keep running for five more seconds. Startup failures trigger a rollback.
+* **Node Update Status:** The agent confirms success on a subsequent heartbeat after the node verifies the signed response and completes startup. A lost response no longer triggers a false success notification.
 * **Local Change Detection Before Updates:** System files are compared against the installed revision — incoming changes are no longer reported as local edits.
 * **Fresh Installations:** Fixed false APT lock detection caused by the background `unattended-upgrade-shutdown` process on systems without `fuser`.
 
 ### ✨ Changed
+* **Resource cards** adapt to desktops, tablets and phones. In size S, a horizontal line animates into a miniature chart. Hovering reveals a magnifier over a softly shaded background. Clicking or tapping opens the full chart with the selected period. Sizes M, STD, W and L offer period selection, tooltips, zoom and reset directly in the card. The menu and magnifier match the resource color.
+* **Service controls** check the target name and type against the list of managed Systemd services and Docker containers. Nodes validate the server’s public IP address and port before starting an iPerf test.
+* **Documentation** now includes an updated WebUI screenshot. The temporary resource card preview was removed once the charts were integrated into the dashboard.
+* **Removal:** The installer saves a backup by default. Removing the current installation without keeping a copy requires typing `DELETE`.
+* **PWA Updates:** Activating a new version clears outdated dashboard caches while preserving caches from other applications.
 * **WebUI Redesign & Responsive Navigation:** Refreshed all pages across light, dark and AMOLED themes. On desktop, the sidebar can be pinned, expanded on hover or collapsed to icons; on phones and tablets, the bottom navigation can be pinned, hidden on downward scrolling or displayed without text labels.
 * **Sign-In & Reconnection:** Added a personalized greeting and avatar after sign-in. The form clears both fields if the server rejects the Telegram ID or password and retains input on network errors. During a server reboot, the header displays the reconnection attempt number while keeping the dashboard visible.
 * **Chart Loading & Live Updates:** Loading skeletons replace zero placeholders and empty traffic charts before data arrives. Actual zero readings remain visible, the dashboard layout is applied before the first paint, traffic and resource charts scroll smoothly as samples arrive, and expanded charts stay synchronized with the main view.
@@ -717,7 +733,7 @@ Release **1.28.1 (Build 100)** focuses on absolute WebUI production reliability 
 * **Detailed Information:** Service info modal styled to match the hint system design.
 * **UI/UX:** Added colored user role badges: Owner (red), Admins (green), Users (orange/amber).
 
-### �️ Security & Audit:
+### 🛡️ Security & Audit:
 
 * **Comprehensive Protection:** Implemented WAF, Rate Limiting, and Brute-force protection for Web Panel and API.
 * **Audit System:** Added detailed security event logging to `logs/audit/audit.log`.

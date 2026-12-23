@@ -1,12 +1,5 @@
 (function(window) {
   (function(window){
-    window.__parseFunction = function(__func, __attrs) {
-      __attrs = __attrs || [];
-      __func = '(function(' + __attrs.join(',') + '){' + __func + '})';
-      return window.execScript ? window.execScript(__func) : eval(__func);
-    }
-  }(window));
-  (function(window){
 
   function addEvent(el, event, handler) {
     var events = event.split(/\s+/);
@@ -46,38 +39,16 @@
   }
 
   var getWidgetsOrigin = function(default_origin, dev_origin) {
-    var link = document.createElement('A'), origin;
-    link.href = document.currentScript && document.currentScript.src || default_origin;
-    origin = link.origin || link.protocol + '//' + link.hostname;
-    // This local copy still authenticates against Telegram.
-    if (origin == location.origin || origin == 'https://telegram.org') {
-      origin = default_origin;
-    } else if (origin == 'https://telegram-js.azureedge.net' || origin == 'https://tg.dev') {
-      origin = dev_origin;
-    }
-    return origin;
+    // Never derive an iframe destination from a script URL.
+    var origin = document.currentScript && document.currentScript.src
+      ? new URL(document.currentScript.src, location.href).origin : '';
+    return origin === 'https://telegram-js.azureedge.net' || origin === 'https://tg.dev'
+      ? dev_origin : default_origin;
   };
 
   var getPageCanonical = function() {
-    var a = document.createElement('A'), link, href;
-    if (document.querySelector) {
-      link = document.querySelector('link[rel="canonical"]');
-      if (link && (href = link.getAttribute('href'))) {
-        a.href = href;
-        return a.href;
-      }
-    } else {
-      var links = document.getElementsByTagName('LINK');
-      for (var i = 0; i < links.length; i++) {
-        if ((link = links[i]) &&
-            (link.getAttribute('rel') == 'canonical') &&
-            (href = link.getAttribute('href'))) {
-          a.href = href;
-          return a.href;
-        }
-      }
-    }
-    return false;
+    var link = document.querySelector('link[rel="canonical"]');
+    return link && link.href || false;
   };
 
   function haveTgAuthResult() {
@@ -142,7 +113,7 @@
   function initWidget(widgetEl) {
     var widgetId, widgetElId, widgetsOrigin, existsEl,
         src, styles = {}, allowedAttrs = [],
-        defWidth, defHeight, scrollable = false, onInitAuthUser, onAuthUser, onUnauth;
+        defWidth, defHeight, scrollable = false, onInitAuthUser, onAuthUser;
     if (!widgetEl.tagName ||
         !(widgetEl.tagName.toUpperCase() == 'SCRIPT' ||
           widgetEl.tagName.toUpperCase() == 'BLOCKQUOTE' &&
@@ -156,7 +127,7 @@
       var comment = widgetEl.getAttribute('data-comment') || '';
       widgetsOrigin = getWidgetsOrigin('https://t.me', 'https://post.tg.dev');
       widgetElId = 'telegram-post-' + widgetId.replace(/[^a-z0-9_]/ig, '-') + (comment ? '-comment' + comment : '');
-      src = widgetsOrigin + '/' + widgetId + '?embed=1';
+      src = widgetsOrigin + '/' + widgetId.split('/').map(encodeURIComponent).join('/') + '?embed=1';
       allowedAttrs = ['comment', 'userpic', 'mode', 'single?', 'color', 'dark', 'dark_color'];
       defWidth = widgetEl.getAttribute('data-width') || '100%';
       defHeight = '';
@@ -169,7 +140,7 @@
       if (!websitePageUrl) {
         websitePageUrl = getPageCanonical();
       }
-      src = widgetsOrigin + '/' + widgetId + '?embed=1&discussion=1' + (websitePageUrl ? '&page_url=' + encodeURIComponent(websitePageUrl) : '');
+      src = widgetsOrigin + '/' + widgetId.split('/').map(encodeURIComponent).join('/') + '?embed=1&discussion=1' + (websitePageUrl ? '&page_url=' + encodeURIComponent(websitePageUrl) : '');
       allowedAttrs = ['comments_limit', 'color', 'colorful', 'dark', 'dark_color', 'width', 'height'];
       defWidth = widgetEl.getAttribute('data-width') || '100%';
       defHeight = widgetEl.getAttribute('data-height') || 0;
@@ -180,9 +151,10 @@
     }
     else if (widgetEl.hasAttribute('data-telegram-login')) {
       widgetId = widgetEl.getAttribute('data-telegram-login');
+      if (!/^[a-zA-Z0-9_]+$/.test(widgetId)) return null;
       widgetsOrigin = getWidgetsOrigin('https://oauth.telegram.org', 'https://oauth.tg.dev');
       widgetElId = 'telegram-login-' + widgetId.replace(/[^a-z0-9_]/ig, '-');
-      src = widgetsOrigin + '/embed/' + widgetId + '?origin=' + encodeURIComponent(location.origin || location.protocol + '//' + location.hostname) + '&return_to=' + encodeURIComponent(location.href);
+      src = widgetsOrigin + '/embed/' + encodeURIComponent(widgetId) + '?origin=' + encodeURIComponent(location.origin || location.protocol + '//' + location.hostname) + '&return_to=' + encodeURIComponent(location.href);
       allowedAttrs = ['size', 'userpic', 'init_auth', 'request_access', 'radius', 'min_width', 'max_width', 'lang'];
       defWidth = 186;
       defHeight = 28;
@@ -191,25 +163,11 @@
         if (size == 'small') defWidth = 148, defHeight = 20;
         else if (size == 'large') defWidth = 238, defHeight = 40;
       }
-      if (widgetEl.hasAttribute('data-onauth')) {
-        onInitAuthUser = onAuthUser = __parseFunction(widgetEl.getAttribute('data-onauth'), ['user']);
-      }
-      else if (widgetEl.hasAttribute('data-auth-url')) {
-        var a = document.createElement('A');
-        a.href = widgetEl.getAttribute('data-auth-url');
-        onAuthUser = function(user) {
-          var authUrl = a.href;
-          authUrl += (authUrl.indexOf('?') >= 0) ? '&' : '?';
-          var params = [];
-          for (var key in user) {
-            params.push(key + '=' + encodeURIComponent(user[key]));
-          }
-          authUrl += params.join('&');
-          location.href = authUrl;
-        };
-      }
-      if (widgetEl.hasAttribute('data-onunauth')) {
-        onUnauth = __parseFunction(widgetEl.getAttribute('data-onunauth'));
+      // The panel uses one callback. Do not execute attribute text or redirect
+      // authentication data to a destination supplied by the DOM.
+      if (widgetEl.getAttribute('data-onauth') === 'onTelegramAuth(user)' &&
+          typeof window.onTelegramAuth === 'function') {
+        onInitAuthUser = onAuthUser = window.onTelegramAuth;
       }
       var auth_result = haveTgAuthResult();
       if (auth_result && onAuthUser) {
@@ -319,9 +277,6 @@
         } else {
           onAuthUser && onAuthUser(data.auth_data);
         }
-      }
-      else if (data.event == 'unauthorized') {
-        onUnauth && onUnauth();
       }
       else if (data.event == 'callback') {
         var cb_data = null;

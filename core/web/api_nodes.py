@@ -861,10 +861,17 @@ async def handle_nodes_monitor_service_action(request: web.Request) -> web.Strea
             return encrypted_json_response({"error": "Node ID, service and action required"}, status=400)
         if action not in ALLOWED_SERVICE_ACTIONS:
             return encrypted_json_response({"error": "Invalid action"}, status=400)
+        if service_type not in ("systemd", "docker"):
+            return encrypted_json_response({"error": "Invalid service type"}, status=400)
 
         node = await nodes_db.get_node_by_id(node_id)
         if not node:
             return encrypted_json_response({"error": "Node not found"}, status=404)
+        if not any(
+            isinstance(item, dict) and item.get("name") == service and item.get("type", "systemd") == service_type
+            for item in node.get("services") or []
+        ):
+            return encrypted_json_response({"error": "Service not found"}, status=404)
         token = node["token"]
 
         await nodes_db.update_node_task(
@@ -975,7 +982,10 @@ async def api_control_service(request: web.Request) -> web.StreamResponse:
         if not name:
             return encrypted_json_response({"error": "Service name required"}, status=400)
 
-        found = any(s.get("name") == name for s in current_config.MANAGED_SERVICES)
+        found = any(
+            s.get("name") == name and s.get("type", "systemd") == service_type
+            for s in current_config.MANAGED_SERVICES
+        )
         if not found:
             return encrypted_json_response({"error": "Service not managed"}, status=403)
 

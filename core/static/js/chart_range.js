@@ -16,7 +16,7 @@
  *   });
  *   ctl.start(); ctl.stop(); ctl.refresh(); ctl.destroy();
  *
- * series = { range, step, span, points, labels, cpu, ram, disk, rx, tx, isLive }
+ * series = { range, step, span, points, labels, cpu, ram, swap, disk, rx, tx, isLive }
  * rx/tx are in Kbps (same unit the charts already use), gaps are null-filled.
  */
 (function () {
@@ -578,7 +578,7 @@
                 isLive: span <= LIVE_MAX_SECONDS,
                 minIndex: 0,
                 maxIndex: -1,
-                timestamps: [], labels: [], cpu: [], ram: [], disk: [], rx: [], tx: [], ping: []
+                timestamps: [], labels: [], cpu: [], ram: [], swap: [], disk: [], rx: [], tx: [], ping: []
             };
             const cutoff = ctl.serverNow - span;
             if (opts.network && span >= 3 * 86400) {
@@ -592,6 +592,7 @@
                     series.ping.push(point?.ping ?? null);
                     series.cpu.push(null);
                     series.ram.push(null);
+                    series.swap.push(null);
                     series.disk.push(null);
                 }
                 series.maxIndex = series.labels.length - 1;
@@ -605,6 +606,7 @@
                     series.labels.push('');
                     series.cpu.push(null);
                     series.ram.push(null);
+                    series.swap.push(null);
                     series.disk.push(null);
                     series.rx.push(null);
                     series.tx.push(null);
@@ -618,6 +620,7 @@
                 series.labels.push(formatLabel(p.t, span));
                 series.cpu.push(p.c);
                 series.ram.push(p.r);
+                series.swap.push(p.swap ?? null);
                 series.disk.push(p.d);
                 series.rx.push(p.rx != null ? p.rx * 8 / 1024 : null);
                 series.tx.push(p.tx != null ? p.tx * 8 / 1024 : null);
@@ -679,7 +682,7 @@
             for (let i = 0; i < left.length; i++) {
                 const a = left.at(i);
                 const b = right.at(i);
-                if (a.t !== b.t || a.c !== b.c || a.r !== b.r || a.d !== b.d || a.rx !== b.rx || a.tx !== b.tx || a.ping !== b.ping) {
+                if (a.t !== b.t || a.c !== b.c || a.r !== b.r || a.swap !== b.swap || a.d !== b.d || a.rx !== b.rx || a.tx !== b.tx || a.ping !== b.ping) {
                     return false;
                 }
             }
@@ -690,7 +693,7 @@
             if (!previous.length) return next.length > 0;
             const getValues = typeof opts.getValues === 'function'
                 ? opts.getValues
-                : point => [point.c, point.r, point.d, point.rx, point.tx, point.ping];
+                : point => [point.c, point.r, point.swap, point.d, point.rx, point.tx, point.ping];
             const previousByTime = new Map(previous.map(point => [point.t, point]));
             let preceding = previous.at(-1);
 
@@ -731,6 +734,24 @@
             }
         }
 
+        ctl.receive = function (payload) {
+            if (ctl.destroyed || payload.range !== ctl.range.key) return;
+            const history = decodeHistory(payload);
+            const points = Array.isArray(history) ? history : history?.points;
+            if (!Array.isArray(points)) return;
+            const wasLoading = ctl.loading;
+            const previousStep = ctl.step;
+            const previousNow = ctl.serverNow;
+            const previousPoints = ctl.points;
+            ctl.loading = false;
+            mergePoints(payload, points, !payload.full);
+            if (Array.isArray(history.interfaces)) syncInterfaces(history.interfaces);
+            if (previousStep !== ctl.step) syncButton();
+            if (wasLoading || !pointsEqual(previousPoints, ctl.points) || (opts.network && ctl.range.seconds >= 3 * 86400 && previousNow !== ctl.serverNow)) {
+                emit(wasLoading || metricValuesChanged(previousPoints, ctl.points));
+            }
+        };
+
         function openStream() {
             closeStream();
             if (ctl.destroyed || !ctl.running || typeof EventSource === 'undefined') return;
@@ -748,6 +769,8 @@
                 params.set('metric', 'network');
                 if (ctl.interfaceName) params.set('interface', ctl.interfaceName);
             }
+            const companion = opts.companion?.();
+            if (companion) params.set('extra_range', companion.getRange());
             const rangeKey = ctl.range.key;
             const es = new EventSource(`${STREAM_URL}?${params.toString()}`);
             ctl.stream = es;
@@ -756,21 +779,8 @@
                 if (ctl.stream !== es) return;
                 try {
                     const payload = JSON.parse(event.data);
-                    if (payload.range !== rangeKey) return;
-                    const history = decodeHistory(payload);
-                    const points = Array.isArray(history) ? history : history?.points;
-                    if (!Array.isArray(points)) return;
-                    const wasLoading = ctl.loading;
-                    const previousStep = ctl.step;
-                    const previousNow = ctl.serverNow;
-                    const previousPoints = ctl.points;
-                    ctl.loading = false;
-                    mergePoints(payload, points, !payload.full);
-                    if (Array.isArray(history.interfaces)) syncInterfaces(history.interfaces);
-                    if (previousStep !== ctl.step) syncButton();
-                    if (wasLoading || !pointsEqual(previousPoints, ctl.points) || (opts.network && ctl.range.seconds >= 3 * 86400 && previousNow !== ctl.serverNow)) {
-                        emit(wasLoading || metricValuesChanged(previousPoints, ctl.points));
-                    }
+                    if (payload.range === rangeKey) ctl.receive(payload);
+                    else companion?.receive(payload);
                 } catch (e) {
                     console.error('Chart range stream parse error:', e);
                 }
@@ -917,6 +927,65 @@
     }
 
     window.createChartRangeController = createChartRangeController;
+
+    // Agent history contains both CPU and RAM. Share one stream per active period.
+    const resourceStreams = new Map();
+    // Only the first controller opens a connection. Batch subscription changes
+    // so switching one card doesn't open a temporary intermediate stream.
+    let pendingSync = false;
+    let paused = false;
+    function syncResources() {
+        if (pendingSync) return;
+        pendingSync = true;
+        queueMicrotask(() => {
+            pendingSync = false;
+            const first = resourceStreams.values().next().value;
+            if (!first || paused) return;
+            if (first.controller.running) first.controller.refresh();
+            else first.controller.start();
+        });
+    }
+    window.resourceHistory = {
+        pause(value) {
+            if (paused === value) return;
+            paused = value;
+            if (paused) resourceStreams.values().next().value?.controller.stop();
+            else syncResources();
+        },
+        groups: () => GROUPS.map(group => ({
+            title: groupLabel(group),
+            ranges: RANGES.filter(range => range.group === group)
+                .map(range => ({ key: range.key, label: rangeLabel(range) }))
+        })),
+        period: key => readStored(key) || DEFAULT_RANGE,
+        save: writeStored,
+        subscribe(period, listener) {
+            let entry = resourceStreams.get(period);
+            if (!entry) {
+                entry = { listeners: new Set(), series: null };
+                resourceStreams.set(period, entry);
+                entry.controller = createChartRangeController({
+                    initialRange: period,
+                    companion: () => Array.from(resourceStreams.values())[1]?.controller,
+                    getSource: () => ({ source: 'agent' }),
+                    getValues: point => [point.c, point.r, point.swap],
+                    render(series, animate) {
+                        entry.series = series;
+                        for (const render of entry.listeners) render(series, animate);
+                    }
+                });
+            }
+            entry.listeners.add(listener);
+            if (entry.listeners.size === 1) syncResources();
+            if (entry.series) listener(entry.series, false);
+            return () => {
+                if (!entry.listeners.delete(listener) || entry.listeners.size) return;
+                entry.controller.destroy();
+                resourceStreams.delete(period);
+                syncResources();
+            };
+        }
+    };
     window.networkHistoryPointRadius = ctx => {
         if (!ctx || !ctx.dataset || !Array.isArray(ctx.dataset.data) || typeof ctx.dataIndex !== 'number') {
             return 0;
@@ -924,6 +993,13 @@
         const { dataset, dataIndex } = ctx;
         return dataset.data[dataIndex - 1] == null && dataset.data[dataIndex + 1] == null ? 3 : 0;
     };
+    window.createSwapDataset = data => ({
+        label: 'SWAP (%)', data, yAxisID: 'y', $optional: true,
+        borderColor: document.documentElement.classList.contains('dark') ? '#fbbf24' : '#b45309',
+        borderWidth: 1.8, borderDash: [5, 3], fill: false, tension: 0.3,
+        pointRadius: window.networkHistoryPointRadius, pointHoverRadius: 4, pointHitRadius: 16,
+        order: -1
+    });
     window.createPingDataset = data => ({
         label: t('web_label_ping', 'Ping'),
         data,

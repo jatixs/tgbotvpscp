@@ -23,8 +23,6 @@
   (Systemd / Docker / API / WebUI / PWA / Multi-Node / Remote SSH / Backup Manager)
 </p>
 
-**[What’s new in v1.29.0](CHANGELOG.en.md)** · Manage plugins in Telegram and the web panel, select a network interface per node, customize navigation and adjust haptic feedback.
-
 <p align="center">
   <img src="../assets/asset_webUI.jpg" alt="VPS Manager Web UI & PWA Showcase" width="100%">
 </p>
@@ -114,9 +112,9 @@
 - **Detailed Info** — logs, uptime, PID
 
 ### 📦 Backups & Updates Manager
-- **Automated Backups** — scheduled backups for traffic and configurations
-- **Smart Update** — automated bot and system updates directly from Telegram
-- **Auto DB Migrations** — via \ erich\, ensuring zero data loss
+- **Scheduled backups** include traffic counters, settings, logs and the node database.
+- **Agent updates** use the installer for Docker and Systemd. Systemd also supports updates from Telegram and the WebUI.
+- **Database migrations** use Aerich to update the schema during installation and upgrades.
 
 ### 🔔 Smart Notifications
 - **Web Push Notifications (PWA & Desktop)** — background Push notifications (VAPID / RFC 8291) on mobile (Android, iOS 16.4+ PWA) and PC even when app is closed
@@ -216,7 +214,7 @@ bash <(wget -qO- https://raw.githubusercontent.com/jatixs/tgbotvpscp/main/deploy
 - `1) Systemd - Secure` — recommended, runs under a dedicated limited user
 - `2) Systemd - Root` — full host access
 - `3) Docker - Secure` — containerized secure profile
-- `4) Docker - Root` — full host access through the root profile
+- `4) Docker - Root` — root inside the container with access to the host Docker API limited by the proxy configuration
 
 The installer asks for the Telegram token, administrator ID, and WebUI settings. The panel is published at the HTTPS origin in `WEB_PUBLIC_URL`; do not expose its internal port directly to the Internet.
 
@@ -230,7 +228,15 @@ Managed TLS accepts a domain or globally routable public IPv4. Let's Encrypt IP 
 
 For existing agents, update the master first, then update each node. The agent validates a same-host HTTPS endpoint and persists its new URL; the temporary HTTP bridge only accepts discovery/bootstrap and HMAC-protected heartbeats. Check progress with `sudo tgcp-bot tls status`; after all nodes confirm, close the bridge with `sudo tgcp-bot tls finalize`.
 
-**Updating node clients.** When updating the agent through Telegram, the WebUI, or the interactive installer, the main administrator can confirm an update for the listed nodes. Check for updates again in the WebUI to see the results. Older clients need a one-time installer update on each node to enable remote updates.
+**Node modes.** Choose Systemd Root, Systemd Secure, Docker Root or Docker Secure. For unattended installation append `--node-deploy=systemd` or `--node-deploy=docker` and `--node-mode=secure` or `--node-mode=root` to the generated command. New installations default to Systemd Root.
+
+The Docker client reads host network counters, CPU, memory and uptime from read-only files in `/proc`. Disk usage reflects the container filesystem. Host services, reboot, process lists and OS updates are unavailable. Use Systemd for these operations, subject to service account permissions.
+
+**Upgrading from 1.28.2.** Take a backup. Update the agent first through `deploy_en.sh`, then use the installer once on each older node. Verify that each client receives a signed response from the agent. If the legacy database is still named `nodes.db`, migration saves a verified copy in `config/nodes.db.pre-migration.bak`.
+
+**Updating node clients.** The main administrator confirms the list of nodes. Each client checks the selected revision and rolls back if startup remains unconfirmed for 120 seconds. Check for updates again in the WebUI to see the results. Use the host installer for client dependency changes and mode switches. Update Docker agents via the host installer. Systemd agents also support Telegram and WebUI updates.
+
+**Removal.** Enter preserves a copy in `/opt/tgbot-backup.*/app`. Type `DELETE` to remove the current installation without retaining a new copy. Older archives and certificates remain on the host. Keep all backups private.
 
 ### 🔑 WebUI Access
 
@@ -518,6 +524,8 @@ Set `WEB_PUBLIC_URL` to an `https://` origin. With an external reverse proxy, th
 
 #### Bot Management (Docker)
 
+The examples use the Secure profile. For Root, replace `bot-secure` with `bot-root`.
+
 ```bash
 # Status
 docker compose -f /opt/tg-bot/docker-compose.yml ps
@@ -555,7 +563,7 @@ sudo systemctl stop tg-bot
 
 For a complete snapshot, stop the bot and any other processes writing to the database. Run these commands with read access to the installation and write access to a private backup directory. Restart the bot after verifying the archive.
 
-The archive includes the settings and the active database, normally `config/node.db` or the legacy `config/nodes.db` if renaming failed. The `.env` file contains secrets. Protect the archive and the encryption key.
+The archive contains `.env` and the `config/` directory. The node database is named `node.db` in 1.29.0 and `nodes.db` before migration. Restrict access to the archive because `.env` contains tokens and the encryption key.
 
 ```bash
 (
@@ -570,21 +578,20 @@ The archive includes the settings and the active database, normally `config/node
 )
 ```
 
+To back up just the node database while the bot is running, use the backup menu in Telegram. The archive includes committed changes from the SQLite WAL. Keep the original `DATA_ENCRYPTION_KEY` for recovery.
+
 #### Update
 
-```bash
-# Automatic (via bot)
-# Telegram → 🔧 Utilities → 🔄 Update VPS → Update Bot
+For Docker and Systemd, run `deploy_en.sh` and select the agent update option. The installer preserves `.env` and application data. Systemd also supports updates through Telegram and the WebUI.
 
-# Manual
-# Use the installer's update flow; it preserves .env and runtime state.
-# Useful commands:
+Use the CLI to check the agent status or restart it.
+
+```bash
 sudo tgcp-bot status
 sudo tgcp-bot restart
-sudo tgcp-bot tls status
-sudo tgcp-bot tls check
-sudo tgcp-bot tls finalize
 ```
+
+During HTTPS migration, check the nodes with `sudo tgcp-bot tls status` and `sudo tgcp-bot tls check`. Run `sudo tgcp-bot tls finalize` to close the temporary HTTP bridge only after all nodes have switched to HTTPS.
 
 ---
 

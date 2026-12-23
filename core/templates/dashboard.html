@@ -57,7 +57,7 @@
           data-panel-billing="{{ master_billing_json | forceescape }}" data-panel-config="{{ config_json | forceescape }}" data-panel-ping-mode="{{ global_ping_mode }}"
           class="max-w-7xl mx-auto px-4 mt-4 sm:mt-8 relative z-10">
         <div id="dashboardBlocksContainer" class="kpi-4-col grid grid-cols-12 gap-6 pb-20 grid-flow-row-dense">
-            <div data-block-id="quick_stats_billing" data-default-size="small" data-kpi-accent="billing"
+            <div data-block-id="quick_stats_billing" data-default-size="small" data-current-size="small" data-kpi-accent="billing"
                 class="dashboard-block kpi-card billing-empty relative col-span-12 sm:col-span-6 lg:col-span-3 lg:row-span-1 bg-white/60 dark:bg-white/5 backdrop-blur-md border border-white/40 dark:border-white/10 rounded-2xl p-5 shadow-lg dark:shadow-none flex flex-col justify-between overflow-hidden group hover:scale-[1.02] transition-all duration-300 cursor-pointer">
                 <div class="flex flex-wrap justify-between items-center gap-2">
                     <p class="kpi-label mb-0">{{ 'Срок аренды' if lang == 'ru' else 'Billing period' }}</p>
@@ -72,7 +72,7 @@
                 </div>
                 <div class="text-[11px] text-gray-500 dark:text-gray-400 truncate" id="billing_expiry_text"><span class="ui-skeleton" aria-hidden="true"></span></div>
             </div>
-            <div data-block-id="quick_stats_uptime" data-default-size="small" data-kpi-accent="uptime" class="dashboard-block kpi-card relative col-span-12 sm:col-span-6 lg:col-span-3 lg:row-span-1 bg-white/60 dark:bg-white/5 backdrop-blur-md border border-white/40 dark:border-white/10 rounded-2xl p-5 shadow-lg dark:shadow-none flex flex-col justify-between h-32 overflow-hidden group hover:scale-[1.02] transition-all duration-300 cursor-help"
+            <div data-block-id="quick_stats_uptime" data-default-size="small" data-current-size="small" data-kpi-accent="uptime" class="dashboard-block kpi-card relative col-span-12 sm:col-span-6 lg:col-span-3 lg:row-span-1 bg-white/60 dark:bg-white/5 backdrop-blur-md border border-white/40 dark:border-white/10 rounded-2xl p-5 shadow-lg dark:shadow-none flex flex-col justify-between h-32 overflow-hidden group hover:scale-[1.02] transition-all duration-300 cursor-help"
                 onclick="toggleHint(event, 'hint-uptime')">
                 <div class="flex justify-between items-start gap-2">
                     <div class="min-w-0">
@@ -99,12 +99,15 @@
                     </span>
                 </div>
                 <div class="w-full mt-auto hidden quick-stat-chart">
-                    <div class="flex items-center justify-between text-[10px] font-bold mb-1.5 select-none">
-                        <span class="text-green-500 font-medium" id="uptime_online_label"></span>
+                    <div class="uptime-summary flex items-center justify-between text-[10px] font-bold mb-1.5 select-none">
+                        <span class="text-green-500 font-medium" id="uptime_online_label"><span class="ui-skeleton" aria-hidden="true"></span></span>
                         <span class="text-xs font-mono font-bold text-gray-700 dark:text-gray-300" id="uptime_percent_label"><span class="ui-skeleton" aria-hidden="true"></span></span>
-                        <span class="text-red-500 font-medium" id="uptime_downtime_label"></span>
+                        <span class="text-red-500 font-medium" id="uptime_downtime_label"><span class="ui-skeleton" aria-hidden="true"></span></span>
                     </div>
                     <div id="uptimePillsContainer" class="uptime-pills-row" role="region" aria-label="{{ web_uptime_history_7d }}">
+                        <div class="uptime-pills-row ui-skeleton uptime-history-skeleton" aria-hidden="true">
+                            {% for _ in range(28) %}<span></span>{% endfor %}
+                        </div>
                     </div>
                     <div class="flex items-center justify-between text-[10px] text-gray-400 dark:text-gray-500 mt-1 font-medium select-none">
                         <span id="uptimePillsStartLabel" data-i18n="web_uptime_7d_ago">{{ web_uptime_7d_ago }}</span>
@@ -113,9 +116,8 @@
                     </div>
                 </div>
             </div>
-            <div data-block-id="quick_stats_cpu" data-default-size="small" data-kpi-accent="cpu" class="dashboard-block kpi-card relative col-span-12 sm:col-span-6 lg:col-span-3 lg:row-span-1 bg-white/60 dark:bg-white/5 backdrop-blur-md border border-white/40 dark:border-white/10 rounded-2xl p-5 shadow-lg dark:shadow-none flex flex-col justify-between h-32 overflow-hidden group hover:scale-[1.02] transition-all duration-300 cursor-help"
-                onclick="toggleHint(event, 'hint-cpu')">
-                <div class="flex justify-between items-start gap-2">
+            <div data-block-id="quick_stats_cpu" data-default-size="small" data-current-size="small" data-kpi-accent="cpu" class="dashboard-block kpi-card resource-card relative col-span-12 sm:col-span-6 lg:col-span-3 lg:row-span-1 bg-white/60 dark:bg-white/5 backdrop-blur-md border border-white/40 dark:border-white/10 rounded-2xl p-5 shadow-lg dark:shadow-none flex flex-col justify-between h-32 overflow-hidden group hover:scale-[1.02] transition-all duration-300">
+                <div class="resource-head flex justify-between items-start gap-2 cursor-help" onclick="toggleHint(event, 'hint-cpu')">
                     <div class="min-w-0">
                         <div class="flex items-center gap-1">
                             <p class="flex items-center gap-1.5 kpi-label mb-1">
@@ -135,20 +137,23 @@
                         </svg>
                     </div>
                 </div>
-                <div class="w-full bg-gray-200 dark:bg-gray-700 h-1.5 rounded-full mt-auto overflow-hidden quick-stat-bar">
-                    <div class="bg-sky-500 h-1.5 rounded-full transition-all duration-1000 ease-out" id="prog_cpu" style="width: 0%"></div>
-                </div>
-                <div class="w-full h-16 mt-auto hidden quick-stat-chart">
+                <div class="resource-plot">
                     <canvas id="quickCpuChart"></canvas>
+                    <div class="chart-range-empty is-loading is-visible" role="status">
+                        <svg class="traffic-skeleton" viewBox="0 0 360 120" preserveAspectRatio="none" aria-hidden="true">
+                            <path vector-effect="non-scaling-stroke" d="M0 72 Q18 75 29 55 T54 48 T85 63 C108 56 105 13 127 14 S147 77 176 69 S206 34 222 40 S240 75 268 61 S284 19 305 24 S329 68 360 46 V125 H0 Z"/>
+                        </svg>
+                        <span></span>
+                    </div>
                 </div>
             </div>
-            <div data-block-id="quick_stats_ram" data-default-size="small" data-kpi-accent="ram" class="dashboard-block kpi-card relative col-span-12 sm:col-span-6 lg:col-span-3 lg:row-span-1 bg-white/60 dark:bg-white/5 backdrop-blur-md border border-white/40 dark:border-white/10 rounded-2xl p-5 shadow-lg dark:shadow-none flex flex-col justify-between h-32 overflow-hidden group hover:scale-[1.02] transition-all duration-300 cursor-help"
-                onclick="toggleHint(event, 'hint-ram')">
-                <div class="flex justify-between items-start gap-2">
+            <div data-block-id="quick_stats_ram" data-default-size="small" data-current-size="small" data-kpi-accent="ram" class="dashboard-block kpi-card resource-card relative col-span-12 sm:col-span-6 lg:col-span-3 lg:row-span-1 bg-white/60 dark:bg-white/5 backdrop-blur-md border border-white/40 dark:border-white/10 rounded-2xl p-5 shadow-lg dark:shadow-none flex flex-col justify-between h-32 overflow-hidden group hover:scale-[1.02] transition-all duration-300">
+                <div class="resource-head flex justify-between items-start gap-2 cursor-help" onclick="toggleHint(event, 'hint-ram')">
                     <div class="min-w-0">
                         <div class="flex items-center gap-1">
                             <p class="flex items-center gap-1.5 kpi-label mb-1">
                                 {{ web_ram }}
+                                <span class="swap-reading" id="stat_swap" hidden></span>
                                 <svg id="warn-ram" class="hidden w-3.5 h-3.5 text-red-500" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
                                     <path fill-rule="evenodd" d="M9.401 3.003c1.155-2 4.043-2 5.197 0l7.355 12.748c1.154 2-.29 4.5-2.599 4.5H4.645c-2.309 0-3.752-2.5-2.598-4.5L9.4 3.003zM12 8.25a.75.75 0 01.75.75v3.75a.75.75 0 01-1.5 0V9a.75.75 0 01.75-.75zm0 8.25a.75.75 0 100-1.5.75.75 0 000 1.5z" clip-rule="evenodd" />
                                 </svg>
@@ -164,14 +169,17 @@
                         </svg>
                     </div>
                 </div>
-                <div class="w-full bg-gray-200 dark:bg-gray-700 h-1.5 rounded-full mt-auto overflow-hidden quick-stat-bar">
-                    <div class="bg-purple-500 h-1.5 rounded-full transition-all duration-1000 ease-out" id="prog_ram" style="width: 0%"></div>
-                </div>
-                <div class="w-full h-16 mt-auto hidden quick-stat-chart">
+                <div class="resource-plot">
                     <canvas id="quickRamChart"></canvas>
+                    <div class="chart-range-empty is-loading is-visible" role="status">
+                        <svg class="traffic-skeleton" viewBox="0 0 360 120" preserveAspectRatio="none" aria-hidden="true">
+                            <path vector-effect="non-scaling-stroke" d="M0 91 C24 68 38 105 65 83 S89 53 111 71 S142 103 170 84 S197 54 216 72 S246 103 270 87 S302 54 321 75 S348 94 360 78 V125 H0 Z"/>
+                        </svg>
+                        <span></span>
+                    </div>
                 </div>
             </div>
-            <div data-block-id="quick_stats_disk" data-default-size="small" data-kpi-accent="disk" class="dashboard-block kpi-card relative col-span-12 sm:col-span-6 lg:col-span-3 lg:row-span-1 bg-white/60 dark:bg-white/5 backdrop-blur-md border border-white/40 dark:border-white/10 rounded-2xl p-5 shadow-lg dark:shadow-none flex flex-col justify-between h-32 overflow-hidden group hover:scale-[1.02] transition-all duration-300 cursor-help"
+            <div data-block-id="quick_stats_disk" data-default-size="small" data-current-size="small" data-kpi-accent="disk" class="dashboard-block kpi-card relative col-span-12 sm:col-span-6 lg:col-span-3 lg:row-span-1 bg-white/60 dark:bg-white/5 backdrop-blur-md border border-white/40 dark:border-white/10 rounded-2xl p-5 shadow-lg dark:shadow-none flex flex-col justify-between h-32 overflow-hidden group hover:scale-[1.02] transition-all duration-300 cursor-help"
                 onclick="toggleHint(event, 'hint-disk')">
                 <div class="flex justify-between items-start gap-2">
                     <div class="min-w-0">
@@ -768,6 +776,7 @@
                         </div>
                         <div class="font-mono text-xs sm:text-sm font-bold text-purple-600 dark:text-purple-400 truncate"
                             id="modalNodeRam">-</div>
+                        <div class="swap-reading" id="modalNodeSwap" hidden></div>
                     </div>
                     <div
                         class="bg-gray-50 dark:bg-black/20 p-2.5 rounded-xl border border-gray-200 dark:border-white/5 text-center">
@@ -1162,6 +1171,7 @@
     <script src="/static/js/browser_utils.js?v={{ asset_ver }}"></script>
     <script src="/static/js/common.js?v={{ asset_ver }}"></script>
     <script src="/static/js/chart_range.js?v={{ asset_ver }}"></script>
+    <script src="/static/js/resource_charts.js?v={{ asset_ver }}"></script>
     <script src="/static/js/dashboard.js?v={{ asset_ver }}"></script>
     <script src="/static/js/nodes_monitor.js?v={{ asset_ver }}"></script>
     <script src="/static/js/node_vnc.js?v={{ asset_ver }}"></script>

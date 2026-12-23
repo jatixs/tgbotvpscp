@@ -532,7 +532,7 @@ async def _stream_agent_snapshot(response, psutil):
 
     if shared_state.AGENT_HISTORY:
         latest = shared_state.AGENT_HISTORY[-1]
-        current_stats.update({"cpu": latest["c"], "ram": latest["r"]})
+        current_stats.update({"cpu": latest["c"], "ram": latest["r"], "swap": latest.get("swap")})
         try:
             current_stats["disk"] = psutil.disk_usage(get_host_path("/")).percent
         except OSError:
@@ -1556,7 +1556,7 @@ async def _write_metrics_frame(response, payload):
 
 @routes.get("/api/events/metrics")
 async def handle_sse_metrics(request: web.Request) -> web.StreamResponse:
-    """Chart history for one source/range: a full snapshot first, then incremental points."""
+    """Send independent snapshots and updates for up to two agent resource periods."""
     if not _is_sse_request(request):
         return _build_plain_api_notice(request.path)
 
@@ -1569,6 +1569,12 @@ async def handle_sse_metrics(request: web.Request) -> web.StreamResponse:
         return web.Response(status=400)
 
     network = request.query.get("metric") == "network"
+    extra_range = request.query.get("extra_range")
+    if extra_range is not None and (
+        network or request.query.get("source", "agent") != "agent"
+        or extra_range not in metrics_history.RANGES
+    ):
+        return web.Response(status=400)
     interface = request.query.get("interface", "")
     if network and (len(interface) > 128 or "\0" in interface):
         return web.Response(status=400)
@@ -1584,19 +1590,27 @@ async def handle_sse_metrics(request: web.Request) -> web.StreamResponse:
         return response
 
     shutdown_event = request.app.get("shutdown_event")
-    interval = metrics_history.STREAM_INTERVALS.get(range_key, 10)
-    last_t: int | None = None
+    periods = [range_key]
+    if extra_range and extra_range != range_key:
+        periods.append(extra_range)
+    last_t: dict[str, int | None] = dict.fromkeys(periods)
+    due = dict.fromkeys(periods, 0.0)
     try:
         while True:
             if await _sse_should_stop(request, response, current_token):
                 break
 
-            payload, last_t = await _metrics_frame(network, source, source_kind, range_key, interface, last_t)
+            for period in periods:
+                if time.monotonic() < due[period]:
+                    continue
+                payload, last_t[period] = await _metrics_frame(
+                    network, source, source_kind, period, interface, last_t[period]
+                )
+                if not await _write_metrics_frame(response, payload):
+                    return response
+                due[period] = time.monotonic() + metrics_history.STREAM_INTERVALS.get(period, 10)
 
-            if not await _write_metrics_frame(response, payload):
-                break
-
-            if await _wait_for_shutdown(shutdown_event, interval):
+            if await _wait_for_shutdown(shutdown_event, max(0.0, min(due.values()) - time.monotonic())):
                 break
     except asyncio.CancelledError:
         pass

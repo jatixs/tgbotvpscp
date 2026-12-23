@@ -100,12 +100,21 @@ def _get_token_hash(token: str) -> str:
 async def init_db():
     await Tortoise.init(config=TORTOISE_ORM)
     await Tortoise.generate_schemas()
+    await _ensure_swap_column()
     from .i18n import log_text
 
     db = TORTOISE_ORM["connections"]["default"]
     logging.info(log_text("orm_initialized", db=db), extra={"deploy_status": "database"})
     await _ensure_billing_columns()
     await _migrate_from_json_if_needed()
+
+
+async def _ensure_swap_column():
+    """Keep existing samples unknown until a source reports swap usage."""
+    conn = Tortoise.get_connection("default")
+    _, columns = await conn.execute_query("PRAGMA table_info(metric_samples)")
+    if not any(row["name"] == "swap" for row in columns):
+        await conn.execute_query("ALTER TABLE metric_samples ADD COLUMN swap REAL NULL")
 
 
 async def _ensure_billing_columns():
@@ -325,6 +334,7 @@ def _record_node_metrics(
         metrics_history.node_source(node_id),
         cpu=_coerce_float(stats.get("cpu")),
         ram=_coerce_float(stats.get("ram")),
+        swap=stats.get("swap"),
         disk=_coerce_float(stats.get("disk")),
         rx_rate=rx_rate,
         tx_rate=tx_rate,

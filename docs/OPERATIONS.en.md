@@ -38,7 +38,7 @@ After acknowledgement the node deletes the result and keeps the ID to prevent du
 
 If a heartbeat response is lost, the updated node receives the same UUID again. After a node downgrade, commands already dispatched under the new protocol are withheld from the legacy client. Reliable delivery requires updated software and working storage on both sides. A crash between execution and recording the result can leave the outcome unknown. Check the server before retrying manually. The server saves results before sending Telegram notifications, so a failed notification does not erase the result.
 
-The main database encrypts parameters and responses with the project key. Cards omit tokens and full command parameters. Restrict access to the node configuration directory because its local journal holds unacknowledged responses. History has no automatic expiry. Back up the active database (`config/node.db` or the legacy `config/nodes.db` if renaming failed) and safeguard its encryption key.
+The main database encrypts parameters and responses with the project key. Cards omit tokens and full command parameters. Restrict access to the node configuration directory because its local journal holds unacknowledged responses. History has no automatic expiry. Use the bot’s backup menu to snapshot `config/node.db` and keep the original `DATA_ENCRYPTION_KEY` secure.
 
 ## Verification
 

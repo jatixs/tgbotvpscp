@@ -56,6 +56,7 @@ if (window.Chart) {
         const datasets = chart.data?.datasets || [];
         const entries = [];
         datasets.forEach((ds, index) => {
+            if (ds?.$optional && !ds.data.some(Number.isFinite)) return;
             if (ds && ds.label != null && String(ds.label).trim() !== '') {
                 entries.push({
                     index,
@@ -783,6 +784,7 @@ function attachChartInteractions(chart, canvasOrId) {
         window.refreshChartZoomState?.(activeChart, canvas);
     };
 
+    chart.$resetLiveZoom = applyPendingAndReset;
     if (!canvas.dataset.zoomResetBound) {
         canvas.addEventListener('dblclick', () => {
             applyPendingAndReset();

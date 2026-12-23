@@ -1,4 +1,7 @@
 import asyncio
+import json
+import time
+from pathlib import Path
 import logging
 import os
 import re
@@ -305,6 +308,27 @@ def docker_update_notice(lang):
     return "На сервере Docker запустите deploy.sh и выберите «Обновить агента»."
 
 
+async def _legacy_update(commit, previous_commit):
+    """Compatibility for old units until the host installer registers the guard."""
+    code, _, err = await run_command("git", "reset", "--hard", commit)
+    if code != 0:
+        raise RuntimeError(f"Git reset failed: {err}")
+    code, _, err = await run_command(
+        sys.executable, "-m", "pip", "install", "--upgrade", "-r", "requirements.txt"
+    )
+    failure = "Dependency installation failed"
+    if code == 0:
+        failure = "Failed to record installed revision"
+        code, _, err = await run_command("git", "update-ref", "refs/tgbot/installed", commit)
+    if code != 0:
+        if previous_commit:
+            rollback, _, rollback_error = await run_command("git", "reset", "--hard", previous_commit)
+            if rollback != 0:
+                logging.error("Could not restore the agent revision: %s", rollback_error)
+        raise RuntimeError(f"{failure}: {err}")
+
+
+
 async def execute_bot_update(
     branch: str,
     restart_source: str = "unknown",
@@ -341,22 +365,17 @@ async def execute_bot_update(
         if code != 0 or not node_updates.COMMIT.fullmatch(commit):
             raise RuntimeError(f"Could not resolve the update revision: {err}")
         previous_commit = await node_updates.read_agent_commit()
-        code, _, err = await run_command("git", "reset", "--hard", commit)
-        if code != 0:
-            raise RuntimeError(f"Git reset failed: {err}")
-        code, _, err = await run_command(
-            sys.executable, "-m", "pip", "install", "--upgrade", "-r", "requirements.txt"
-        )
-        failure = "Dependency installation failed"
-        if code == 0:
-            failure = "Failed to record installed revision"
-            code, _, err = await run_command("git", "update-ref", "refs/tgbot/installed", commit)
-        if code != 0:
-            if previous_commit:
-                rollback, _, rollback_error = await run_command("git", "reset", "--hard", previous_commit)
-                if rollback != 0:
-                    logging.error("Could not restore the agent revision: %s", rollback_error)
-            raise RuntimeError(f"{failure}: {err}")
+        if os.environ.get("TGBOT_GUARD") == "agent":
+            if not previous_commit or not node_updates.COMMIT.fullmatch(previous_commit):
+                raise RuntimeError("Cannot determine installed revision")
+            request = Path(config.BASE_DIR) / ".next-release"
+            temporary = request.with_suffix(".tmp")
+            temporary.write_text(json.dumps({
+                "previous": previous_commit, "commit": commit, "expires": time.time() + 600,
+            }), encoding="ascii")
+            temporary.replace(request)
+        else:
+            await _legacy_update(commit, previous_commit)
         os.makedirs(os.path.dirname(RESTART_FLAG_FILE), exist_ok=True)
         with open(RESTART_FLAG_FILE, "w", encoding="utf-8") as f:
             f.write(restart_source)
@@ -643,7 +662,7 @@ async def run_bot_update(callback: types.CallbackQuery):
         queued = await execute_bot_update(
             branch, restart_source=restart_token, node_ids=node_ids, user_id=user_id,
         )
-        message = _("bot_update_success", lang)
+        message = _("bot_update_start" if os.environ.get("TGBOT_GUARD") else "bot_update_success", lang)
         if node_ids:
             message += "\n" + _("node_client_update_queued", lang, count=queued, total=len(node_ids))
         await callback.message.edit_text(message, parse_mode="HTML")

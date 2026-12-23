@@ -599,15 +599,47 @@ def setup_logging(log_directory, log_filename_prefix):
 
 SENTRY_DSN = os.environ.get("SENTRY_DSN")
 
+def migrate_nodes_database(directory):
+    """Checkpoint a stopped legacy database before changing its filename."""
+    import fcntl
+    import sqlite3
+    import tempfile
+    from contextlib import closing
+    from pathlib import Path
+
+    old, new = Path(directory) / "nodes.db", Path(directory) / "node.db"
+    if new.exists() or not old.exists():
+        return str(new)
+    with (old.parent / ".nodes-migration.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if new.exists() or not old.exists():
+            return str(new)
+        if any(Path(str(new) + ext).exists() for ext in ("-wal", "-shm", "-journal")):
+            raise RuntimeError("Unexpected SQLite sidecars for node.db")
+        with closing(sqlite3.connect(old.as_uri() + "?mode=rw", uri=True, timeout=5)) as db:
+            if db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]:
+                raise RuntimeError("Legacy nodes database is busy")
+            if db.execute("PRAGMA journal_mode=DELETE").fetchone()[0].lower() != "delete":
+                raise RuntimeError("Unable to leave WAL mode")
+            if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                raise RuntimeError("Legacy nodes database failed integrity check")
+            with tempfile.NamedTemporaryFile(dir=directory, prefix=".nodes-", delete=False) as tmp:
+                backup = Path(tmp.name)
+            try:
+                with closing(sqlite3.connect(backup)) as copy:
+                    db.backup(copy)
+                    if copy.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                        raise RuntimeError("Legacy nodes backup failed integrity check")
+                backup.replace(old.with_name("nodes.db.pre-migration.bak"))
+            finally:
+                backup.unlink(missing_ok=True)
+        old.rename(new)
+        logging.info("Database renamed from %s to %s", old, new, extra={"deploy_status": "database_renamed"})
+        return str(new)
+
+
 OLD_DB_URL = os.path.join(CONFIG_DIR, 'nodes.db')
-NEW_DB_URL = os.path.join(CONFIG_DIR, 'node.db')
-if os.path.exists(OLD_DB_URL) and not os.path.exists(NEW_DB_URL):
-    try:
-        os.rename(OLD_DB_URL, NEW_DB_URL)
-        logging.info("Database renamed from %s to %s", OLD_DB_URL, NEW_DB_URL, extra={"deploy_status": "database_renamed"})
-    except Exception as e:
-        logging.error(f"Failed to rename nodes.db: {e}")
-        NEW_DB_URL = OLD_DB_URL
+NEW_DB_URL = migrate_nodes_database(CONFIG_DIR)
 
 DB_URL = f"sqlite://{NEW_DB_URL}"
 TORTOISE_ORM = {

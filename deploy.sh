@@ -560,6 +560,7 @@ setup_nginx_proxy() {
     HTTPS_PORT="${parsed[2]}"
     TLS_CERT_NAME="${parsed[3]}"
     TLS_SITE_NAME="${parsed[3]}"
+    remember_tls_sites || return 1
     HTTPS_DOMAIN="${TLS_HOST}"
     TLS_CERT_FILE=""
     TLS_KEY_FILE=""
@@ -630,7 +631,7 @@ EOF
         return 1
     fi
     if systemctl is-active --quiet nginx; then sudo systemctl reload nginx; else sudo systemctl start nginx; fi
-    if command -v ufw >/dev/null 2>&1; then sudo ufw allow 80/tcp >/dev/null; fi
+    allow_panel_port 80 || return 1
 
     local probe_name="tgbot-acme-probe-$$-${RANDOM}"
     local probe_file="${webroot}/.well-known/acme-challenge/${probe_name}"
@@ -818,9 +819,9 @@ EOF
             sudo rm -f "/etc/nginx/sites-enabled/${WEB_DOMAIN}" "${previous_domain_conf}"
         fi
     fi
-    sudo systemctl reload nginx
+    sudo systemctl reload nginx || return 1
     if [ -f "${old_backup}" ]; then sudo rm -f "${old_backup}"; fi
-    if command -v ufw >/dev/null 2>&1; then sudo ufw allow "${HTTPS_PORT}/tcp" >/dev/null; fi
+    allow_panel_port "$HTTPS_PORT" || return 1
 
     local certbot_cmd="${CERTBOT_CMD:-$(command -v certbot 2>/dev/null || true)}"
     if [ "${TLS_KIND}" == "ip" ] && [ -x /snap/bin/certbot ]; then certbot_cmd="/snap/bin/certbot"; fi
@@ -925,7 +926,7 @@ setup_repo_and_dirs() {
     if [ "${FORCE_NODE_MODE:-no}" = "yes" ]; then
         # Keep a shallow Git checkout of the client so it can apply a confirmed revision later.
         if [ -d "${staging_path}/.git" ] && ! sudo git -C "${staging_path}" sparse-checkout set --no-cone \
-            '/node/' '/network_validation.py' '/docs/CHANGELOG.md' '/README.md' '/.gitignore'; then
+            '/node/' '/scripts/runtime_guard.py' '/network_validation.py' '/docs/CHANGELOG.md' '/README.md' '/.gitignore'; then
             sudo rm -rf "${staging_path}"
             return 1
         fi
@@ -964,6 +965,7 @@ vendor_asset_valid() {
 }
 
 download_vendor_assets() (
+    # Keep the repository-patched Telegram widget out of the download list.
     local vendor_dir="$BOT_INSTALL_PATH/core/static/vendor" previous="${1:-}"
     local asset source url tmp
     local -a urls
@@ -1003,7 +1005,6 @@ dompurify.min.js dompurify@latest/dist/purify.min.js
 sortable.min.js sortablejs@latest/Sortable.min.js
 telegram-login.js https://oauth.telegram.org/js/telegram-login.js
 telegram-web-app.js https://telegram.org/js/telegram-web-app.js
-telegram-widget.js https://telegram.org/js/telegram-widget.js
 TwemojiCountryFlags.woff2 country-flag-emoji-polyfill@latest/dist/TwemojiCountryFlags.woff2
 xterm.js @xterm/xterm@latest/lib/xterm.js
 xterm.css @xterm/xterm@latest/css/xterm.css
@@ -1326,10 +1327,75 @@ retire_units() {
     if [ -d /run/systemd/system ]; then systemctl daemon-reload || return 1; fi
 }
 
+check_deploy_space() {
+    local used=0 available required docker_root docker_free
+    if [ -d "$BOT_INSTALL_PATH" ]; then
+        used=$(du -sk -- "$BOT_INSTALL_PATH") || return 1
+        used=${used%%[[:space:]]*}
+    fi
+    available=$(df -Pk /opt | awk 'END {print $4}')
+    [[ "$available" =~ ^[0-9]+$ && "$used" =~ ^[0-9]+$ ]] || return 1
+    required=$((used + 65536))
+    if [ "$1" = install ]; then required=$((2 * used + 262144)); fi
+    if ((available < required)); then
+        msg_error "$(deploy_text 'Недостаточно места в /opt. Требуется КиБ' 'Insufficient space in /opt. Required KiB'): $required"
+        return 1
+    fi
+    if [ "$1" = docker ]; then
+        docker_root=$(docker info --format '{{.DockerRootDir}}') || return 1
+        [ -d "$docker_root" ] || return 1
+        docker_free=$(df -Pk "$docker_root" | awk 'END {print $4}')
+        if ((docker_free < 1048576)); then
+            msg_error "$(deploy_text 'Для сборки Docker нужен минимум 1 ГиБ' 'Docker build requires at least 1 GiB free')"
+            return 1
+        fi
+    fi
+}
+
+remember_file() {
+    local file="$1"
+    if [ -e "$file" ] || [ -L "$file" ]; then
+        [ -e "$snapshot/host$file" ] || [ -L "$snapshot/host$file" ] || cp -a --parents "$file" "$snapshot/host/" || return 1
+    fi
+}
+
+remember_tls_sites() {
+    local site
+    [ -n "$snapshot" ] || return 1
+    touch "$snapshot/tls" || return 1
+    for site in "$TLS_HOST" "$WEB_DOMAIN"; do
+        [[ "$site" =~ ^[a-zA-Z0-9][a-zA-Z0-9.:-]*$ ]] || continue
+        remember_file "/etc/nginx/sites-available/$site" || return 1
+        remember_file "/etc/nginx/sites-enabled/$site" || return 1
+    done
+}
+
+allow_panel_port() {
+    local port="$1" rules
+    command -v ufw >/dev/null 2>&1 || return 0
+    [[ "$port" =~ ^[0-9]+$ ]] || return 1
+    rules=$(LC_ALL=C ufw show added) || return 1
+    if grep -Eq "^ufw allow ${port}(/tcp)?( |$)" <<< "$rules"; then return 0; fi
+    ufw allow "$port/tcp" comment tgbot-panel >/dev/null || return 1
+    printf '%s\n' "$port" >> "$snapshot/ports"
+}
+
+remove_panel_ports() {
+    local port rules
+    command -v ufw >/dev/null 2>&1 || return 0
+    rules=$(LC_ALL=C ufw show added) || return 1
+    while read -r port; do
+        [[ "$port" =~ ^[0-9]+$ ]] || continue
+        if grep -Eq "^ufw allow ${port}/tcp comment '?tgbot-panel'?$" <<< "$rules"; then
+            ufw --force delete allow "$port/tcp" >/dev/null || return 1
+        fi
+    done
+}
+
 check_runtime() {
     local name="$1" backend="$2" i stamp previous="" stable=0 port
     port=$(read_env_value WEB_SERVER_PORT)
-    for ((i=0; i<30; i++)); do
+    for ((i=0; i<90; i++)); do
         if [ "$backend" = docker ]; then
             stamp=$(docker inspect -f '{{if .State.Running}}{{.State.StartedAt}}{{end}}' "$name" 2>/dev/null)
         else
@@ -1342,7 +1408,12 @@ check_runtime() {
         fi
         previous="$stamp"
         if ((stable >= 4)); then
-            if [ "$name" = tg-node ] || [ "$name" = tg-watchdog ] || [ "$(read_env_value ENABLE_WEB_UI)" = false ]; then return 0; fi
+            if [ "$name" = tg-node ]; then
+                if [ ! -f "$BOT_INSTALL_PATH/client/node/node.py" ] || [ -s "$BOT_INSTALL_PATH/config/.node-ready" ]; then return 0; fi
+                sleep 1
+                continue
+            fi
+            if [ "$name" = tg-watchdog ] || [ "$(read_env_value ENABLE_WEB_UI)" = false ]; then return 0; fi
             curl -fsS --max-time 2 "http://127.0.0.1:${port:-8080}/" -o /dev/null 2>/dev/null && return 0
         fi
         sleep 1
@@ -1355,8 +1426,10 @@ check_runtime() {
 snapshot_runtime() {
     local file name image
     mkdir -p "$snapshot/host" || return 1
-    for file in /etc/systemd/system/{tg-bot,tg-node,tg-watchdog}.service /usr/local/bin/tgcp-bot "$ENV_BACKUP_FILE"; do
-        [ ! -f "$file" ] || cp -a --parents "$file" "$snapshot/host/" || return 1
+    for file in /etc/systemd/system/{tg-bot,tg-node,tg-watchdog}.service /usr/local/bin/tgcp-bot "$ENV_BACKUP_FILE" \
+        /etc/systemd/system/tgbot-certbot-renew.{timer,service} /etc/letsencrypt/renewal-hooks/deploy/50-tgbot-nginx-reload \
+        /etc/nginx/sites-{available,enabled}/tgbot-{panel-*,acme}.conf; do
+        remember_file "$file" || return 1
     done
     if [ -f "$DOCKER_COMPOSE_FILE" ] && [ -f "$ENV_FILE" ] && grep -Eq '^DEPLOY_MODE="?docker"?$' "$ENV_FILE"; then
         for name in tg-bot-root tg-bot-secure tg-node tg-watchdog; do
@@ -1364,8 +1437,17 @@ snapshot_runtime() {
             echo "$image" >> "$snapshot/images" || return 1
         done
     fi
-    stop_existing_runtime || return 1
+    if [ -f /etc/systemd/system/tgbot-certbot-renew.timer ] && systemctl is-active --quiet tgbot-certbot-renew.timer; then touch "$snapshot/timer-active" || return 1; fi
+    for name in "$SERVICE_NAME" "$NODE_SERVICE_NAME"; do
+        if [ -f "/etc/systemd/system/$name.service" ] && systemctl is-enabled --quiet "$name"; then
+            touch "$snapshot/enabled-$name" || return 1
+        fi
+        if [ -f "/etc/systemd/system/$name.service" ] && systemctl is-active --quiet "$name"; then
+            touch "$snapshot/active-$name" || return 1
+        fi
+    done
     stopped=yes
+    stop_existing_runtime || return 1
     if [ -d "$BOT_INSTALL_PATH" ]; then
         cp -a --reflink=auto "$BOT_INSTALL_PATH" "$snapshot/app" || return 1
     fi
@@ -1381,11 +1463,23 @@ restore_runtime() {
         if [ -d "$BOT_INSTALL_PATH" ]; then mv "$BOT_INSTALL_PATH" "$snapshot/failed" || return 1; fi
         if [ -d "$snapshot/app" ]; then mv "$snapshot/app" "$BOT_INSTALL_PATH" || return 1; fi
         rm -f /usr/local/bin/tgcp-bot "$ENV_BACKUP_FILE" || return 1
+        if [ -e "$snapshot/tls" ]; then
+            if [ -f /etc/systemd/system/tgbot-certbot-renew.timer ]; then
+                systemctl disable --now tgbot-certbot-renew.timer || return 1
+            fi
+            rm -f /etc/nginx/sites-{available,enabled}/tgbot-{panel-*,acme}.conf \
+                /etc/systemd/system/tgbot-certbot-renew.{timer,service} /etc/letsencrypt/renewal-hooks/deploy/50-tgbot-nginx-reload || return 1
+        fi
         local file
         while IFS= read -r -d '' file; do
-            cp -a -- "$file" "${file#"$snapshot/host"}" || return 1
+            cp -a --remove-destination -- "$file" "${file#"$snapshot/host"}" || return 1
         done < <(find "$snapshot/host" \( -type f -o -type l \) -print0)
         if [ -d /run/systemd/system ]; then systemctl daemon-reload || return 1; fi
+    fi
+    if [ -f "$snapshot/ports" ]; then remove_panel_ports < "$snapshot/ports" || msg_warning UFW; fi
+    if [ -f "$snapshot/tls" ]; then
+        if [ -f "$snapshot/timer-active" ]; then systemctl enable --now tgbot-certbot-renew.timer || msg_warning Certbot; fi
+        if systemctl is-active --quiet nginx; then nginx -t && systemctl reload nginx || msg_warning Nginx; fi
     fi
     if [ -f "$snapshot/images" ]; then
         while read -r id tag; do docker tag "$id" "$tag" || return 1; done < "$snapshot/images"
@@ -1400,7 +1494,13 @@ restore_runtime() {
     else
         for svc in "$SERVICE_NAME" "$NODE_SERVICE_NAME"; do
             [ -f "/etc/systemd/system/$svc.service" ] || continue
-            systemctl enable --now "$svc" || return 1
+            if [ ! -f "$snapshot/active-$svc" ]; then
+                if [ "$ready" = yes ] && [ -f "$snapshot/enabled-$svc" ]; then systemctl enable "$svc" || return 1; fi
+                continue
+            fi
+            if [ "$svc" = "$NODE_SERVICE_NAME" ]; then rm -f "$BOT_INSTALL_PATH/config/.node-ready" || return 1; fi
+            systemctl start "$svc" || return 1
+            if [ -f "$snapshot/enabled-$svc" ]; then systemctl enable "$svc" || return 1; fi
             check_runtime "$svc" systemd || return 1
         done
     fi
@@ -1432,6 +1532,7 @@ deploy_transaction() (
             exit 1
         fi
     fi
+    check_deploy_space install || exit 1
     snapshot=$(mktemp -d /opt/.tgbot-rollback.XXXXXXXX) || exit 1
     trap finish_deploy EXIT
     trap 'exit 130' INT TERM
@@ -1443,20 +1544,22 @@ deploy_transaction() (
 )
 
 uninstall_bot() (
-    local choice backup svc
+    local choice id tag snapshot="" stopped=no ready=no launch_attempted=no
     exec 9>/run/tgbot-deploy.lock || exit 1
     flock -n 9 || exit 1
     cd / || exit 1
     read -r -p "$(deploy_text 'Enter — сохранить данные, DELETE — полное удаление: ' 'Enter to preserve data, DELETE to purge: ')" choice || exit 1
     case "$choice" in ""|DELETE) ;; *) exit 1 ;; esac
-    stop_existing_runtime || { msg_error "$(deploy_text 'Остановка не удалась. Удаление отменено.' 'Stop failed. Removal cancelled.')"; exit 1; }
-    if [ "$choice" != DELETE ]; then
-        backup=$(mktemp -d /opt/tgbot-backup.XXXXXXXX) || exit 1
-        cp -a --reflink=auto "$BOT_INSTALL_PATH" "$backup/app" || exit 1
-        msg_info "$(deploy_text 'Копия сохранена' 'Backup saved'): $backup"
-    fi
+    [ "$BOT_INSTALL_PATH" = /opt/tg-bot ] && [ ! -L "$BOT_INSTALL_PATH" ] || exit 1
+    check_deploy_space removal || exit 1
+    snapshot=$(mktemp -d /opt/tgbot-backup.XXXXXXXX) || exit 1
+    trap finish_deploy EXIT
+    trap 'exit 130' INT TERM
+    snapshot_runtime || exit 1
     retire_units || exit 1
     if [ "$choice" = DELETE ]; then
+        touch "$snapshot/tls" || exit 1
+        rm -f /etc/letsencrypt/renewal-hooks/deploy/50-tgbot-nginx-reload || exit 1
         rm -f "$ENV_BACKUP_FILE" "$LEGACY_ENV_BACKUP_FILE" /etc/apt/apt.conf.d/99tgbot-noninteractive /etc/needrestart/conf.d/tgbot-noninteractive.conf || exit 1
         if [ -f /etc/systemd/system/tgbot-certbot-renew.timer ]; then
             systemctl disable --now tgbot-certbot-renew.timer || exit 1
@@ -1470,13 +1573,28 @@ uninstall_bot() (
         done
         if systemctl is-active --quiet nginx; then nginx -t && systemctl reload nginx || exit 1; fi
     fi
-    if [ -f /var/lib/tgbot-deploy/service-uid ] && [ "$(id -u "$SERVICE_USER" 2>/dev/null)" = "$(cat /var/lib/tgbot-deploy/service-uid)" ]; then
-        userdel "$SERVICE_USER" || exit 1
-        rm -f /var/lib/tgbot-deploy/service-uid
-    fi
-    [ "$BOT_INSTALL_PATH" = /opt/tg-bot ] || exit 1
-    rm -rf -- "$BOT_INSTALL_PATH" || exit 1
     rm -f /usr/local/bin/tgcp-bot || exit 1
+    rm -rf -- "$BOT_INSTALL_PATH" || exit 1
+    stopped=no
+    trap - EXIT INT TERM
+    if [ "$choice" = DELETE ]; then
+        if command -v ufw >/dev/null 2>&1; then
+            LC_ALL=C ufw show added | sed -nE "s|^ufw allow ([0-9]+)/tcp comment '?tgbot-panel'?$|\1|p" | remove_panel_ports || msg_warning UFW
+        fi
+        if [ -f "$snapshot/images" ]; then
+            while read -r id tag; do
+                case "$tag" in tg-bot-bot-root|tg-bot-bot-secure|tg-bot-watchdog|tg-bot-node)
+                    docker image rm "$tag" >/dev/null 2>&1 || msg_warning "$tag" ;;
+                esac
+            done < "$snapshot/images"
+        fi
+        rm -rf -- "$snapshot" || exit 1
+    else
+        msg_info "$(deploy_text 'Копия сохранена' 'Backup saved'): $snapshot"
+    fi
+    if [ -f /var/lib/tgbot-deploy/service-uid ] && [ "$(id -u "$SERVICE_USER" 2>/dev/null)" = "$(cat /var/lib/tgbot-deploy/service-uid)" ]; then
+        userdel "$SERVICE_USER" && rm -f /var/lib/tgbot-deploy/service-uid || msg_warning "$SERVICE_USER"
+    fi
     msg_success "$(deploy_text 'Удалено.' 'Removed.')"
 )
 
@@ -1950,8 +2068,9 @@ Type=simple
 User=${user}
 WorkingDirectory=${BOT_INSTALL_PATH}
 EnvironmentFile=${BOT_INSTALL_PATH}/.env
-ExecStart=${VENV_PATH}/bin/python ${script}
-Restart=on-failure
+ExecStart=/usr/bin/python3 .runtime_guard.py agent
+Restart=always
+SuccessExitStatus=75
 RestartSec=5
 TimeoutStopSec=20
 
@@ -2055,6 +2174,7 @@ install_systemd_logic() {
     run_db_migrations "$exec_cmd" || return 1
     cleanup_for_systemd "установки"
     create_and_start_service "${WATCHDOG_SERVICE_NAME}" "${BOT_INSTALL_PATH}/watchdog.py" "root" "Наблюдатель" || return 1
+    install -m 755 "$BOT_INSTALL_PATH/scripts/runtime_guard.py" "$BOT_INSTALL_PATH/.runtime_guard.py" || return 1
     launch_attempted=yes
     create_and_start_service "${SERVICE_NAME}" "${BOT_INSTALL_PATH}/bot.py" "$mode" "Telegram Bot" || return 1
 
@@ -2081,6 +2201,7 @@ install_docker_logic() {
     install_extras
     setup_repo_and_dirs "root" || return 1
     check_docker_deps || return 1
+    check_deploy_space docker || return 1
     load_cached_env
     ask_env_details || return 1
     create_dockerfile || return 1
@@ -2271,10 +2392,16 @@ EOF
     [ "$node_mode" != secure ] || uid=1001
     printf '\nDEPLOY_MODE="%s"\nINSTALL_MODE="%s"\nNODE_UID="%s"\n' "$node_backend" "$node_mode" "$uid" >> "$ENV_FILE" || return 1
     chmod 600 "$ENV_FILE" || return 1
+    [ -f scripts/runtime_guard.py ] || return 1
+    mkdir client || return 1
+    cp -a node network_validation.py docs README.md scripts .gitignore client/ || return 1
+    mv .git client/ || return 1
+    rm -f config/.node-ready || return 1
     if [ "$node_backend" = docker ]; then
         check_docker_deps || return 1
+        check_deploy_space docker || return 1
         cp node/compose.yml docker-compose.yml && cp node/.dockerignore .dockerignore || return 1
-        chown -hR "$uid:$uid" config logs/node .env || return 1
+        chown -hR "$uid:$uid" config logs/node .env client || return 1
         launch_attempted=yes
         compose_project up -d --build --remove-orphans || return 1
     else
@@ -2282,7 +2409,7 @@ EOF
         if [ "$node_mode" = secure ]; then
             ensure_service_user || return 1
             node_user="$SERVICE_USER"
-            chown -hR "$node_user:$node_user" config logs/node .env || return 1
+            chown -hR "$node_user:$node_user" config logs/node .env client || return 1
         fi
         cat > "/etc/systemd/system/${NODE_SERVICE_NAME}.service" <<EOF || return 1
 [Unit]
@@ -2293,7 +2420,7 @@ Type=simple
 User=$node_user
 WorkingDirectory=$BOT_INSTALL_PATH
 EnvironmentFile=$ENV_FILE
-ExecStart=$VENV_PATH/bin/python node/node.py
+ExecStart=$VENV_PATH/bin/python scripts/runtime_guard.py node
 Restart=always
 RestartSec=10
 [Install]
@@ -2408,6 +2535,7 @@ update_bot() {
             local dc_cmd=""; if sudo docker compose version &>/dev/null; then dc_cmd="docker compose"; else dc_cmd="docker-compose"; fi
             local docker_mode
             docker_mode=$(grep '^INSTALL_MODE=' "${ENV_FILE}" | cut -d'=' -f2 | tr -d '"')
+            check_deploy_space docker || return 1
             prepare_docker_data "$docker_mode" || return 1
             write_env_value WATCHDOG_UID "$(if [ "$docker_mode" = secure ]; then echo 1001; else echo 0; fi)" || return 1
             compose_project --profile "$docker_mode" build || return 1
@@ -2474,7 +2602,14 @@ EOF
     else
          run_db_migrations "$exec_cmd" || return 1
          launch_attempted=yes
-         systemctl restart "$SERVICE_NAME" || return 1
+         local unit="/etc/systemd/system/$SERVICE_NAME.service"
+         [ -f "$BOT_INSTALL_PATH/scripts/runtime_guard.py" ] || return 1
+         install -m 755 "$BOT_INSTALL_PATH/scripts/runtime_guard.py" "$BOT_INSTALL_PATH/.runtime_guard.py" || return 1
+         sed -i -e "s|^ExecStart=.*bin/python .*bot.py$|ExecStart=/usr/bin/python3 .runtime_guard.py agent|" \
+             -e 's/^Restart=on-failure$/Restart=always/' "$unit" || return 1
+         grep -Fxq 'ExecStart=/usr/bin/python3 .runtime_guard.py agent' "$unit" || return 1
+         grep -q '^SuccessExitStatus=75$' "$unit" || printf '\n[Service]\nSuccessExitStatus=75\n' >> "$unit" || return 1
+         systemctl daemon-reload && systemctl restart "$SERVICE_NAME" || return 1
          check_runtime "$SERVICE_NAME" systemd || return 1
          cleanup_for_systemd "обновления"
     fi

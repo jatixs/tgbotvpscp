@@ -220,6 +220,11 @@ async def agent_monitor() -> None:
             cpu = psutil.cpu_percent(interval=None)
             mem = psutil.virtual_memory()
             ram_pct = round((mem.total - mem.available) / mem.total * 100, 1) if mem.total > 0 else 0
+            try:
+                swap = psutil.swap_memory()
+                swap_pct = swap.percent if swap.total else None
+            except (OSError, NotImplementedError):
+                swap_pct = None
             interfaces = {
                 name: (net.bytes_recv, net.bytes_sent)
                 for name, net in psutil.net_io_counters(pernic=True).items()
@@ -233,6 +238,7 @@ async def agent_monitor() -> None:
                     "t": int(time.time()),
                     "c": cpu,
                     "r": ram_pct,
+                    "swap": swap_pct,
                     "d": disk_pct,
                     "rx": rx_bytes,
                     "tx": tx_bytes,
@@ -242,6 +248,7 @@ async def agent_monitor() -> None:
                 metrics_history.AGENT_SOURCE,
                 cpu=cpu,
                 ram=ram_pct,
+                swap=swap_pct,
                 disk=disk_pct,
                 rx_bytes=rx_bytes,
                 tx_bytes=tx_bytes,

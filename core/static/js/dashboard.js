@@ -63,11 +63,10 @@ let agentIpRequest = null;
 let agentInterfaceSpeeds = {};
 let nodeResRangeCtl = null;
 let nodeNetRangeCtl = null;
-let quickCpuChart = null;
-let quickRamChart = null;
+let resourceCharts = null;
 let quickDiskChart = null;
 const QUICK_STATS_HISTORY_MAX = 30;
-const quickStatsHistory = { cpu: [], ram: [], disk: [] };
+const quickStatsHistory = { disk: [] };
 let allNodesData = [];
 window.currentNodeId = null;
 let currentRenderList = [];
@@ -120,6 +119,8 @@ window.initDashboard = function () {
     window.rebindDashboardSSE();
 
     initAgentChartRange();
+    resourceCharts?.destroy();
+    resourceCharts = window.initResourceCharts();
 
     if (document.getElementById('nodesList')) {
         const searchInput = document.getElementById('nodeSearch');
@@ -209,11 +210,11 @@ window.destroyDashboard = function () {
         agentChart.destroy?.();
         agentChart = null;
     }
-    [quickCpuChart, quickRamChart, quickDiskChart, chartRes, chartNet].forEach(chart => {
+    [quickDiskChart, chartRes, chartNet].forEach(chart => {
         try { chart?.destroy?.(); } catch {}
     });
-    quickCpuChart = null;
-    quickRamChart = null;
+    resourceCharts?.destroy();
+    resourceCharts = null;
     quickDiskChart = null;
     chartRes = null;
     chartNet = null;
@@ -256,7 +257,7 @@ function startNodeChartRanges() {
         mount: '[data-chart-range="nodeResChart"]',
         canvasId: 'nodeResChart',
         getSource,
-        getValues: point => [point.c, point.r],
+        getValues: point => [point.c, point.r, point.swap],
         render: renderNodeResChart
     }).start();
     nodeNetRangeCtl = window.createChartRangeController({
@@ -810,7 +811,7 @@ function applyAgentWarning(type, val, threshold, def) {
     const statEl = document.getElementById(`stat_${type}`);
     const progEl = document.getElementById(`prog_${type}`);
     const iconContainer = document.getElementById(`icon-${type}`);
-    if (!warnIcon || !statEl || !progEl) return;
+    if (!warnIcon || !statEl) return;
     
     const isPeak = val >= Math.max(threshold, 95) || val >= threshold + 5;
     const isWarn = val >= threshold;
@@ -818,17 +819,17 @@ function applyAgentWarning(type, val, threshold, def) {
     if (isPeak) {
         warnIcon.classList.remove('hidden');
         statEl.className = `kpi-value text-red-600 dark:text-red-400`;
-        progEl.className = `h-1.5 rounded-full transition-all duration-1000 ease-out bg-red-500`;
+        if (progEl) progEl.className = `h-1.5 rounded-full transition-all duration-1000 ease-out bg-red-500`;
         if (iconContainer) iconContainer.className = `kpi-icon-box relative bg-red-100 dark:bg-red-500/20 text-red-600 dark:text-red-400`;
     } else if (isWarn) {
         warnIcon.classList.remove('hidden');
         statEl.className = `kpi-value text-orange-500 dark:text-orange-400`;
-        progEl.className = `h-1.5 rounded-full transition-all duration-1000 ease-out bg-orange-500`;
+        if (progEl) progEl.className = `h-1.5 rounded-full transition-all duration-1000 ease-out bg-orange-500`;
         if (iconContainer) iconContainer.className = `kpi-icon-box relative bg-orange-100 dark:bg-orange-500/20 text-orange-600 dark:text-orange-400`;
     } else {
         warnIcon.classList.add('hidden');
         statEl.className = `kpi-value ${def.text}`;
-        progEl.className = `h-1.5 rounded-full transition-all duration-1000 ease-out ${def.bg}`;
+        if (progEl) progEl.className = `h-1.5 rounded-full transition-all duration-1000 ease-out ${def.bg}`;
         if (iconContainer) iconContainer.className = `kpi-icon-box kpi-icon-${type} relative`;
     }
 }
@@ -902,17 +903,21 @@ function renderAgentTraffic() {
 
 }
 
+function updateSwapReading(id, percent) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.hidden = !Number.isFinite(percent) || percent < 0 || percent > 100;
+    el.textContent = el.hidden ? '' : 'SWAP ' + Number(percent.toFixed(1)) + '%';
+}
+
 function updateAgentStatsUI(data) {
     try {
         const freeIcon = `<svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3 inline mb-0.5 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>`;
 
         if (data.stats) {
-            pushQuickStatHistory('cpu', data.stats.cpu);
-            pushQuickStatHistory('ram', data.stats.ram);
             pushQuickStatHistory('disk', data.stats.disk);
 
             const cpuEl = document.getElementById('stat_cpu');
-            const progCpu = document.getElementById('prog_cpu');
             if (cpuEl && data.stats.cpu != null) {
                 let html = `${Math.round(data.stats.cpu)}%`;
                 if (data.stats.cpu_freq) {
@@ -924,9 +929,6 @@ function updateAgentStatsUI(data) {
                     const title = (typeof window.I18N !== 'undefined' && window.I18N.web_top_cpu) ? window.I18N.web_top_cpu : "Top CPU Consumers";
                     hintCpu.innerHTML = window.DOMPurify.sanitize(formatProcessList(data.stats.process_cpu, title, "text-blue-500"));
                 }
-            }
-            if (progCpu) {
-                progCpu.style.width = data.stats.cpu + "%";
                 if (typeof window.SYS_CONFIG !== 'undefined') {
                     applyAgentWarning('cpu', data.stats.cpu, window.SYS_CONFIG.cpu_threshold || 90, {
                         text: 'text-sky-500 dark:text-sky-400',
@@ -936,8 +938,8 @@ function updateAgentStatsUI(data) {
                 }
             }
 
+            updateSwapReading('stat_swap', data.stats.swap);
             const ramEl = document.getElementById('stat_ram');
-            const progRam = document.getElementById('prog_ram');
             if (ramEl && data.stats.ram != null) {
                 let html = `${Math.round(data.stats.ram)}%`;
                 if (data.stats.ram_used !== undefined) {
@@ -949,9 +951,6 @@ function updateAgentStatsUI(data) {
                     const title = (typeof window.I18N !== 'undefined' && window.I18N.web_top_ram) ? window.I18N.web_top_ram : "Top Memory Consumers";
                     hintRam.innerHTML = window.DOMPurify.sanitize(formatProcessList(data.stats.process_ram, title, "text-purple-500"));
                 }
-            }
-            if (progRam) {
-                progRam.style.width = data.stats.ram + "%";
                 if (typeof window.SYS_CONFIG !== 'undefined') {
                     applyAgentWarning('ram', data.stats.ram, window.SYS_CONFIG.ram_threshold || 90, {
                         text: 'text-purple-600 dark:text-purple-400',
@@ -1107,6 +1106,10 @@ function renderAgentUptimePills(avail) {
     const pillsContainer = document.getElementById('uptimePillsContainer');
     if (!pillsContainer) return;
     const pills = avail.pills;
+    // Remove the loading row even if the first response has zero or one slot.
+    if (pillsContainer.firstElementChild?.classList.contains('uptime-history-skeleton')) {
+        pillsContainer.replaceChildren();
+    }
     if (!Array.isArray(pills) || pills.length === 0) return;
 
     window._uptimePillsData = pills;
@@ -1257,6 +1260,7 @@ function hidePillTooltip() {
 }
 
 function updateChartsColors() {
+    resourceCharts?.refresh();
     const isDark = document.documentElement.classList.contains('dark');
     const gridColor = isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.06)';
     const tickColor = isDark ? '#94a3b8' : '#64748b';
@@ -1290,7 +1294,7 @@ function getQuickStatColor(key, defaultRgb) {
     const hist = quickStatsHistory[key];
     const val = hist && hist.length ? hist[hist.length - 1] : 0;
     if (typeof window.SYS_CONFIG !== 'undefined') {
-        const threshold = (key === 'cpu' ? window.SYS_CONFIG.cpu_threshold : key === 'ram' ? window.SYS_CONFIG.ram_threshold : window.SYS_CONFIG.disk_threshold) || 90;
+        const threshold = window.SYS_CONFIG.disk_threshold || 90;
         const isPeak = val >= Math.max(threshold, 95) || val >= threshold + 5;
         const isWarn = val >= threshold;
         if (isPeak) return 'rgb(239, 68, 68)';
@@ -1361,8 +1365,6 @@ function renderQuickStatChart(canvasId, existingChart, colorRgb, historyKey) {
 }
 
 function updateQuickStatCharts() {
-    quickCpuChart = renderQuickStatChart('quickCpuChart', quickCpuChart, getQuickStatColor('cpu', 'rgb(56, 189, 248)'), 'cpu');
-    quickRamChart = renderQuickStatChart('quickRamChart', quickRamChart, getQuickStatColor('ram', 'rgb(192, 132, 252)'), 'ram');
     quickDiskChart = renderQuickStatChart('quickDiskChart', quickDiskChart, getQuickStatColor('disk', 'rgb(52, 211, 153)'), 'disk');
 }
 
@@ -1383,7 +1385,7 @@ function renderHistoryChart(canvasId, chart, series, animate, resources = false)
         return chart;
     }
     const { labels } = series;
-    const values = resources ? [series.cpu, series.ram] : [series.rx, series.tx, series.ping];
+    const values = resources ? [series.cpu, series.ram, series.swap] : [series.rx, series.tx, series.ping];
     const ctx = canvas.getContext('2d');
 
     const isDark = document.documentElement.classList.contains('dark');
@@ -1513,7 +1515,9 @@ function renderHistoryChart(canvasId, chart, series, animate, resources = false)
             label, data: values[i], yAxisID: 'y', borderColor: colors[i],
             backgroundColor: getGradient(ctx, colors[i]), borderWidth: 2, tension: 0.38, fill: true
         }));
-        if (!resources) {
+        if (resources) {
+            datasets.push(window.createSwapDataset(series.swap));
+        } else {
             const pingGrad = ctx.createLinearGradient(0, 0, 0, 260);
             pingGrad.addColorStop(0, 'rgba(244, 63, 94, 0.24)');
             pingGrad.addColorStop(1, 'rgba(244, 63, 94, 0)');
@@ -2326,6 +2330,7 @@ function setModalLoading() {
         const el = document.getElementById(id);
         if (el) el.innerText = '...';
     });
+    updateSwapReading('modalNodeSwap', null);
     window.renderNodeModalTitle(document.getElementById('modalNodeName'), '...');
     const lastSeen = document.getElementById('modalNodeLastSeen');
     if (lastSeen) {
@@ -2474,6 +2479,7 @@ async function openNodeDetails(nodeId, color) {
         nodeSSESource.close();
         nodeSSESource = null;
     }
+    window.resourceHistory.pause(true);
     startNodeChartRanges();
     nodeSSESource = new EventSource(`/api/events/node?node_id=${encodeURIComponent(nodeId)}`);
 
@@ -2556,6 +2562,7 @@ function updateNodeDetailsUI(data) {
 
     document.getElementById('modalNodeUptime').innerText = availability.current_uptime || (stats.uptime ? formatUptime((Date.now() / 1000) - stats.uptime) : '-');
 
+    updateSwapReading('modalNodeSwap', stats.swap);
     if (stats.ram_total) {
         const ramUsed = stats.ram_used || 0;
         document.getElementById('modalNodeRam').innerText = `${formatBytes(ramUsed)} / ${formatBytes(stats.ram_total)}`;
@@ -2685,6 +2692,7 @@ function closeNodeModal() {
     }
     removeModalLoading();
     stopNodeChartRanges();
+    window.resourceHistory.pause(false);
     window.hideDashboardSpeedHint?.();
     if (typeof window.hideDashboardAvailabilityPopover === 'function') window.hideDashboardAvailabilityPopover();
     if (nodeSSESource) {

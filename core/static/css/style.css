@@ -1123,6 +1123,12 @@ html.dark .header-billing-btn[data-status="gray"] {
 	gap: 0.375rem;
 }
 
+#networkMetricsStrip,
+#agentIpBadge > div {
+    min-width: 0;
+    max-width: 100%;
+}
+
 #agentIpCopyBtn {
 	padding: 0.125rem;
 }
@@ -2024,11 +2030,15 @@ html.amoled #node-modal-loader {
     padding: 2px 0;
 }
 
-.uptime-pill {
+.uptime-pill,
+.uptime-history-skeleton > span {
     flex: 1 1 0;
-    min-width: 6px;
+    min-width: 0;
     height: 26px;
     border-radius: 4px;
+}
+
+.uptime-pill {
     overflow: hidden;
     cursor: pointer;
     transition: transform 0.15s cubic-bezier(0.4, 0, 0.2, 1), filter 0.15s ease, box-shadow 0.15s ease;
@@ -6314,16 +6324,6 @@ html.dark #stat_disk:not(.text-orange-500):not(.text-red-600) {
 }
 
 /* Luminous cyber progress bars inside KPI cards */
-#prog_cpu:not(.bg-orange-500):not(.bg-red-500) {
-    background: linear-gradient(90deg, #0284c7, #38bdf8, #7dd3fc) !important;
-    box-shadow: 0 0 14px rgba(56, 189, 248, 0.72);
-}
-
-#prog_ram:not(.bg-orange-500):not(.bg-red-500) {
-    background: linear-gradient(90deg, #9333ea, #c084fc, #f0abfc) !important;
-    box-shadow: 0 0 14px rgba(192, 132, 252, 0.72);
-}
-
 #prog_disk:not(.bg-orange-500):not(.bg-red-500) {
     background: linear-gradient(90deg, #059669, #34d399, #6ee7b7) !important;
     box-shadow: 0 0 14px rgba(52, 211, 153, 0.72);
@@ -6443,6 +6443,11 @@ html.dark #stat_disk:not(.text-orange-500):not(.text-red-600) {
         border-radius: 12px !important;
     }
 
+    /* Let IPv6 use spare space beside the ping without shrinking the controls. */
+    body.panel-shell #networkMetricsStrip:has(#agentIpBadge[data-ip-family="6"]) {
+        grid-template-columns: minmax(max-content, 1fr) 1px minmax(0, 2fr) !important;
+    }
+
     body.panel-shell #networkMetricsStrip .network-badge {
         background: transparent !important;
         border: none !important;
@@ -6475,19 +6480,12 @@ html.dark #stat_disk:not(.text-orange-500):not(.text-red-600) {
         grid-column: 3 !important;
         grid-row: 1 !important;
         justify-content: center !important;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
         gap: 5px !important;
     }
 
-    body.panel-shell #agentIpBadge > div {
-        min-width: 0;
-        max-width: 100%;
-    }
-
     body.panel-shell #agentIpBadge #agentIp {
-        min-width: 0;
-        overflow-wrap: anywhere;
-        white-space: normal;
+        max-width: 100%;
         font-size: 11px !important;
         letter-spacing: -0.02em;
     }
@@ -6718,7 +6716,42 @@ body.panel-shell textarea:focus {
     background: color-mix(in srgb, var(--text-primary) 13%, transparent);
 }
 .kpi-value .ui-skeleton { width: 3.8em; }
-#uptime_percent_label .ui-skeleton { width: 7em; }
+/* Reserve the same rows during loading and after the first heartbeat. */
+[data-kpi-accent="uptime"] .quick-stat-chart {
+    container: uptime / inline-size;
+    min-height: max-content;
+}
+@container uptime (max-width: 320px) {
+    .uptime-summary {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+    }
+    #uptime_percent_label {
+        grid-column: 1 / -1;
+        grid-row: 1;
+        text-align: center;
+    }
+    #uptime_downtime_label { text-align: right; }
+}
+#stat_uptime .ui-skeleton {
+    font-size: inherit !important;
+    width: 6em;
+    max-width: 100%;
+}
+#uptime_online_label .ui-skeleton,
+#uptime_downtime_label .ui-skeleton { width: 7em; }
+#uptime_percent_label .ui-skeleton { width: 9em; }
+.uptime-pills-row > .uptime-history-skeleton {
+    display: flex;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    background: transparent;
+    pointer-events: none;
+}
+.uptime-history-skeleton > span {
+    background: color-mix(in srgb, var(--text-primary) 13%, transparent);
+}
 #agentIp .ui-skeleton { width: 7em; }
 #agentPing .ui-skeleton { width: 3em; }
 #stat_net_sent .ui-skeleton,
@@ -7633,4 +7666,198 @@ html.dark .plugins-config-btn,
 html.dark .plugins-config-btn:hover,
 .dark .plugins-config-btn:hover {
     background-color: rgba(112, 26, 117, 0.4);
+}
+
+/* CPU and RAM history */
+.resource-head .kpi-label:has(.swap-reading) { gap: 5px; }
+.swap-reading {
+    color: #b45309;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+.dark .swap-reading { color: #fbbf24; }
+.swap-reading::before {
+    content: "";
+    display: inline-block;
+    width: 12px;
+    margin-right: 4px;
+    border-top: 2px dashed currentColor;
+    vertical-align: middle;
+}
+@container (max-width: 180px) {
+    .resource-head .swap-reading { font-size: 9px; }
+    .resource-head .swap-reading::before { display: none; }
+    .resource-head:has(.swap-reading:not([hidden])) .kpi-icon-box { display: none; }
+}
+:is(.resource-card, .resource-dialog) {
+    --resource-color: #0275ad;
+    --resource-surface: #fff;
+    --resource-tint: color-mix(in srgb, var(--resource-color) 12%, transparent);
+    --resource-edge: color-mix(in srgb, var(--resource-color) 40%, transparent);
+    container-type: inline-size;
+}
+:is(.resource-card, .resource-dialog)[data-kpi-accent="ram"] { --resource-color: #8533c7; }
+.dark :is(.resource-card, .resource-dialog) {
+    --resource-color: #38bdf8;
+    --resource-surface: #111629;
+}
+.dark :is(.resource-card, .resource-dialog)[data-kpi-accent="ram"] { --resource-color: #c084fc; }
+.resource-head, .resource-plot { position: relative; z-index: 1; }
+.resource-head { align-items: center; flex-shrink: 0; }
+.resource-head .kpi-value { height: 1.2em; }
+/* Reserve the compact footprint even before the saved dashboard layout is applied. */
+.resource-plot { flex: 1 1 0; min-height: 46px; min-width: 0; }
+.resource-card:not([data-current-size="small"]) .resource-plot { min-height: 154px; }
+.resource-plot canvas { position: absolute; inset: 0; touch-action: none; }
+.resource-plot .traffic-skeleton path { color: var(--resource-color); }
+.resource-plot .chart-range-empty:not(.is-loading) .traffic-skeleton { display: none; }
+.resource-card[data-current-size="small"] .chart-range-empty.is-loading {
+    inset: 5% 0;
+}
+.resource-card[data-current-size="small"] :is(canvas, .chart-range-empty.is-loading) {
+    mask-image: linear-gradient(90deg, transparent, #000 5% 95%, transparent);
+    transition: filter .25s ease;
+}
+.resource-veil {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    display: grid;
+    place-items: center;
+    cursor: zoom-in;
+    color: var(--resource-color);
+    opacity: 0;
+    transition: opacity .25s ease;
+}
+.resource-veil::before {
+    content: "";
+    position: absolute;
+    inset: -6px;
+    background: radial-gradient(ellipse closest-side, #04071dd9, #080d2370 55%, transparent);
+    filter: blur(5px);
+}
+.resource-symbol { position: relative; width: 18px; height: 18px; }
+.resource-veil .resource-symbol { width: 24px; height: 24px; }
+.resource-veil:is(:hover, :focus-visible) { opacity: 1; }
+@media (hover: hover) {
+    .resource-plot:has(.resource-veil:is(:hover, :focus-visible)) canvas { filter: blur(2px); }
+}
+@media (hover: none), (pointer: coarse) {
+    .resource-veil { opacity: 1; place-items: start end; }
+    .resource-veil::before { display: none; }
+    .resource-veil .resource-symbol { width: 16px; height: 16px; }
+}
+.resource-tools {
+    margin-left: auto;
+    display: flex;
+    flex-shrink: 0;
+    gap: 8px;
+    cursor: default;
+}
+.resource-tools > button, .resource-tools > select {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+    border: 1px solid var(--resource-edge);
+    color: var(--resource-color);
+    background: color-mix(in srgb, var(--resource-color) 9%, transparent);
+    transition: background .18s, border-color .18s;
+}
+.resource-tools > .resource-period {
+    display: flex;
+    justify-content: space-between;
+    width: 92px;
+    padding: 0 10px;
+    font-size: 13px;
+    font-weight: 600;
+}
+.resource-period svg { width: 15px; }
+.resource-period[aria-expanded=true] svg { transform: rotate(180deg); }
+.resource-tools > button:is(:hover, :focus-visible, [aria-expanded=true]) {
+    background: var(--resource-tint);
+    border-color: var(--resource-color);
+}
+.resource-tools button:focus-visible { outline: 2px solid var(--resource-color); outline-offset: 2px; }
+@media (prefers-reduced-motion: no-preference) {
+    .resource-tools svg { transition: transform .2s ease; }
+    .resource-reset:is(:hover, :focus-visible) svg { transform: rotate(-35deg); }
+}
+.resource-card[data-current-size="small"] .resource-tools,
+.resource-card:not([data-current-size="small"]) .resource-veil,
+.resource-card .resource-close,
+.resource-dialog .resource-expand,
+.resource-dialog .resource-veil,
+.resource-tools > .hidden { display: none; }
+
+.resource-periods {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    width: min(248px, calc(100vw - 20px));
+    padding: 12px;
+    border: 1px solid var(--resource-edge);
+    border-radius: 16px;
+    color: var(--resource-color);
+    background: linear-gradient(140deg, var(--resource-tint), transparent 75%), var(--resource-surface);
+    box-shadow: 0 14px 36px #02061755, inset 0 1px #ffffff0d;
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+.resource-periods > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.resource-periods > div + div { margin-top: 11px; }
+.resource-periods b { width: 100%; color: var(--text-secondary); font-size: 10px; text-transform: uppercase; letter-spacing: 1px; }
+.resource-periods button {
+    flex: 1;
+    min-height: 36px;
+    padding: 6px 0;
+    border-radius: 8px;
+    border: 1px solid #96abcd40;
+    font-size: 12px;
+    font-weight: 600;
+    background: #96abcd14;
+    color: var(--text-secondary);
+}
+.resource-periods button:is(:hover, :focus-visible) {
+    color: var(--resource-color);
+    border-color: var(--resource-color);
+    background: var(--resource-tint);
+}
+.resource-periods button[aria-pressed=true] {
+    color: var(--resource-surface);
+    background: var(--resource-color);
+    border-color: transparent;
+}
+
+.resource-dialog {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    width: min(940px, 96vw);
+    height: min(560px, 88dvh);
+    padding: 16px;
+    border-radius: 20px;
+    border: 1px solid var(--resource-edge);
+    background: radial-gradient(ellipse at 5% 0%, var(--resource-tint), transparent 50%), var(--resource-surface);
+    box-shadow: 0 24px 70px #02061755;
+}
+.resource-dialog[open] { display: flex; flex-direction: column; gap: 10px; }
+.resource-dialog::backdrop { background: #030719c9; backdrop-filter: blur(5px); }
+body:has(.resource-dialog[open]) { overflow: hidden; }
+.resource-dialog .resource-plot { min-height: 110px; }
+.resource-dialog .resource-head { cursor: default; }
+@container (max-width: 365px) {
+    .resource-head:has(.resource-tools:not(:empty)) { gap: 5px; }
+    .resource-head .resource-tools { gap: 5px; }
+    .resource-tools > .resource-period { width: 76px; padding: 0 6px; }
+    :is(.resource-card:not([data-current-size="small"]), .resource-dialog) .resource-head .kpi-icon-box { display: none; }
+}
+@container (max-width: 270px) {
+    :is(.resource-card:not([data-current-size="small"]), .resource-dialog) .resource-head { flex-wrap: wrap; }
+    .resource-head .resource-tools { margin-left: 0; width: 100%; }
+    .resource-tools > .resource-period { flex: 1; }
 }

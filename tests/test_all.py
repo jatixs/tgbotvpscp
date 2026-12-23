@@ -719,6 +719,10 @@ _BUNDLED_CASES = {
     ),
     "test_backups.py": (
         "import os\n"
+        "import sqlite3\n"
+        "import zipfile\n"
+        "from contextlib import closing\n"
+        "from pathlib import Path\n"
         "import shutil\n"
         "import sys\n"
         "import tempfile\n"
@@ -806,8 +810,7 @@ _BUNDLED_CASES = {
         "        shutil.rmtree(self.test_dir, ignore_errors=True)\n"
         "\n"
         "    def test_backups_tier_is_always_on_in_bot(self):\n"
-        "        \"\"\"Verify modules.backups is ALWAYS_ON so auto-backup background task starts and is not "
-        "killed.\"\"\"\n"
+        "        \"\"\"Verify modules.backups is ALWAYS_ON so auto-backup background task starts and is not killed.\"\"\"\n"
         "        import ast\n"
         "        bot_path = os.path.join(os.path.dirname(__file__), \"..\", \"bot.py\")\n"
         "        with open(bot_path, \"r\", encoding=\"utf-8\") as f:\n"
@@ -823,8 +826,7 @@ _BUNDLED_CASES = {
         "                                if isinstance(k, ast.Constant) and k.value == \"modules.backups\":\n"
         "                                    if isinstance(v, ast.Dict):\n"
         "                                        for subk, subv in zip(v.keys, v.values):\n"
-        "                                            if isinstance(subk, ast.Constant) and subk.value == "
-        "\"tier\":\n"
+        "                                            if isinstance(subk, ast.Constant) and subk.value == \"tier\":\n"
         "                                                if isinstance(subv, ast.Attribute):\n"
         "                                                    tier_found = subv.attr\n"
         "        self.assertEqual(tier_found, \"ALWAYS_ON\")\n"
@@ -852,15 +854,71 @@ _BUNDLED_CASES = {
         "        self.assertTrue(filepath.endswith(\".zip\"))\n"
         "\n"
         "    def test_create_nodes_backup(self):\n"
-        "        \"\"\"Verify nodes backup zip creation.\"\"\"\n"
-        "        nodes_db = os.path.join(config.CONFIG_DIR, \"nodes.db\")\n"
-        "        with open(nodes_db, \"wb\") as f:\n"
-        "            f.write(b\"SQLITE_DUMMY_DATA\")\n"
+        "        path = Path(config.CONFIG_DIR) / \"node.db\"\n"
+        "        with closing(sqlite3.connect(path)) as db:\n"
+        "            db.execute(\"PRAGMA journal_mode=WAL\")\n"
+        "            db.execute(\"PRAGMA wal_autocheckpoint=0\")\n"
+        "            db.execute(\"CREATE TABLE nodes (id INTEGER PRIMARY KEY)\")\n"
+        "            db.execute(\"INSERT INTO nodes VALUES (42)\")\n"
+        "            db.commit()\n"
+        "            self.assertGreater(Path(str(path) + \"-wal\").stat().st_size, 0)\n"
+        "            for kind in (\"nodes\", \"config\"):\n"
+        "                archive = backups._create_backup_file(kind)\n"
+        "                with zipfile.ZipFile(archive) as zf:\n"
+        "                    self.assertEqual(zf.namelist(), [\"node.db\"])\n"
+        "                db.execute(\"DELETE FROM nodes\")\n"
+        "                db.commit()\n"
+        "                if kind == \"nodes\":\n"
+        "                    self.assertTrue(backups._restore_backup_file(kind, archive))\n"
+        "                else:\n"
+        "                    backups.restore_archive(archive, kind, config.CONFIG_DIR)\n"
+        "                self.assertEqual(db.execute(\"SELECT id FROM nodes\").fetchall(), [(42,)])\n"
+        "                self.assertEqual(db.execute(\"PRAGMA integrity_check\").fetchone(), (\"ok\",))\n"
         "\n"
-        "        filepath = backups._create_backup_file(\"nodes\")\n"
-        "        self.assertIsNotNone(filepath)\n"
-        "        self.assertTrue(os.path.exists(filepath))\n"
-        "        self.assertTrue(filepath.endswith(\".zip\"))\n"
+        "    def test_legacy_nodes_archive_targets_current_database(self):\n"
+        "        legacy = Path(self.test_dir) / \"nodes.db\"\n"
+        "        with closing(sqlite3.connect(legacy)) as db:\n"
+        "            db.execute(\"CREATE TABLE nodes (id INTEGER PRIMARY KEY)\")\n"
+        "            db.execute(\"INSERT INTO nodes VALUES (7)\")\n"
+        "            db.commit()\n"
+        "        archive = Path(self.test_dir) / \"legacy.zip\"\n"
+        "        with zipfile.ZipFile(archive, \"w\") as zf:\n"
+        "            zf.write(legacy, \"nodes.db\")\n"
+        "        self.assertTrue(backups._restore_backup_file(\"nodes\", archive))\n"
+        "        with closing(sqlite3.connect(Path(config.CONFIG_DIR) / \"node.db\")) as db:\n"
+        "            self.assertEqual(db.execute(\"SELECT id FROM nodes\").fetchall(), [(7,)])\n"
+        "        self.assertFalse((Path(config.CONFIG_DIR) / \"nodes.db\").exists())\n"
+        "\n"
+        "    def test_invalid_nodes_backups_leave_data_and_rotation_untouched(self):\n"
+        "        live = Path(config.CONFIG_DIR) / \"node.db\"\n"
+        "        with patch.object(backups, \"_rotate_backups\") as rotate:\n"
+        "            with self.assertRaises(FileNotFoundError):\n"
+        "                backups._create_backup_file(\"nodes\")\n"
+        "            live.write_bytes(b\"broken\")\n"
+        "            with self.assertRaises(sqlite3.DatabaseError):\n"
+        "                backups._create_backup_file(\"nodes\")\n"
+        "            rotate.assert_not_called()\n"
+        "        self.assertEqual(backups._list_backup_files(\"nodes\"), [])\n"
+        "        live.unlink()\n"
+        "        with closing(sqlite3.connect(live)) as db:\n"
+        "            db.execute(\"CREATE TABLE nodes (id INTEGER PRIMARY KEY)\")\n"
+        "            db.execute(\"INSERT INTO nodes VALUES (1)\")\n"
+        "            db.commit()\n"
+        "        wrong = Path(self.test_dir) / \"wrong.db\"\n"
+        "        with closing(sqlite3.connect(wrong)) as db:\n"
+        "            db.execute(\"CREATE TABLE unrelated (id INTEGER)\")\n"
+        "        outdated = Path(self.test_dir) / \"old.db\"\n"
+        "        with closing(sqlite3.connect(outdated)) as db:\n"
+        "            db.execute(\"CREATE TABLE nodes (old_id INTEGER)\")\n"
+        "        original = live.read_bytes()\n"
+        "        archive = Path(self.test_dir) / \"invalid.zip\"\n"
+        "        for payload in (None, b\"\", b\"invalid\", wrong.read_bytes(), outdated.read_bytes()):\n"
+        "            with zipfile.ZipFile(archive, \"w\") as zf:\n"
+        "                if payload is not None:\n"
+        "                    zf.writestr(\"node.db\", payload)\n"
+        "            with self.assertRaises((ValueError, sqlite3.DatabaseError)):\n"
+        "                backups._restore_backup_file(\"nodes\", archive)\n"
+        "            self.assertEqual(live.read_bytes(), original)\n"
         "\n"
         "    @patch(\"modules.traffic.get_current_traffic_total\", return_value=(1024, 2048))\n"
         "    @patch(\"modules.traffic.save_backup_file\")\n"
@@ -1294,6 +1352,71 @@ _BUNDLED_CASES = {
         "    dashboard.destroy();\n"
         "});\n"
     ),
+    "test_resource_history.cjs": r"""
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+test('CPU and RAM share a connection with independent periods and rolling updates', async () => {
+    const active = new Set();
+    class EventSource extends EventTarget {
+        constructor(url) {
+            super();
+            this.params = new URL(url, 'https://example.test').searchParams;
+            active.add(this);
+        }
+        close() { active.delete(this); }
+        send(range, t, c, r, full = true, swap) {
+            const data = JSON.stringify([{ t, c, r, swap }]);
+            this.dispatchEvent(new MessageEvent('metrics_history', {
+                data: JSON.stringify({ range, now: t, full, data })
+            }));
+        }
+    }
+    const window = { addEventListener() {} };
+    const document = { addEventListener() {}, removeEventListener() {} };
+    vm.runInNewContext(fs.readFileSync('core/static/js/chart_range.js', 'utf8'), {
+        window, document, EventSource, URLSearchParams, console, clearTimeout, queueMicrotask
+    });
+    const history = window.resourceHistory;
+    assert.equal(history.groups().flatMap(g => g.ranges).length, 10);
+    let cpu, ram, swap;
+    const offCpu = history.subscribe('3m', s => { cpu = s.cpu; swap = s.swap; });
+    let offRam = history.subscribe('3m', s => ram = s.ram);
+    await Promise.resolve();
+    assert.equal(active.size, 1);
+    const [first] = active;
+    assert.equal(first.params.get('source'), 'agent');
+    assert.equal(first.params.has('extra_range'), false);
+    first.send('3m', 100, 10, 40);
+    assert.deepEqual([...cpu, ...ram], [10, 40]);
+    assert.deepEqual([...swap], [null]);
+    first.send('3m', 100, 10, 40, false, 0);
+    assert.deepEqual([...swap], [0]);
+    first.send('3m', 100, 10, 40, false, 12.5);
+    assert.deepEqual([...swap], [12.5]);
+    offRam();
+    offRam = history.subscribe('7d', s => ram = s.ram);
+    await Promise.resolve();
+    assert.equal(active.size, 1);
+    const [second] = active;
+    assert.equal(second.params.get('extra_range'), '7d');
+    second.send('7d', 101, 13, 61);
+    second.send('3m', 102, 14, 43, false);
+    assert.deepEqual([...cpu, ...ram], [10, 14, 61]);
+    assert.deepEqual([...swap], [12.5, null]);
+    history.pause(true);
+    assert.equal(active.size, 0);
+    offCpu();
+    history.pause(false);
+    await Promise.resolve();
+    assert.equal([...active][0].params.get('range'), '7d');
+    offRam();
+    await Promise.resolve();
+    assert.equal(active.size, 0);
+});
+""",
     "test_click_spam.cjs": (
         "const assert = require('node:assert/strict');\n"
         "const fs = require('node:fs');\n"
@@ -2307,6 +2430,20 @@ _BUNDLED_CASES = {
         "\n"
         "\n"
         "class ModuleAsyncTests(unittest.IsolatedAsyncioTestCase):\n"
+        "    async def test_service_control_checks_both_managed_name_and_type(self):\n"
+        "        subject = load_functions('services.py', ['perform_service_action'],\n"
+        "                                 MANAGED_SERVICES=[{'name': 'nginx'}])\n"
+        "        proc = SimpleNamespace(returncode=0, communicate=AsyncMock(return_value=(b'', b'')))\n"
+        "        spawn = AsyncMock(return_value=proc)\n"
+        "        with patch.object(subject.asyncio, 'create_subprocess_exec', spawn):\n"
+        "            for name, kind in [('nginx', 'docker'), ('unknown', 'systemd'), ('--help', 'systemd')]:\n"
+        "                ok, _ = await subject.perform_service_action(name, kind, 'restart')\n"
+        "                self.assertFalse(ok)\n"
+        "            spawn.assert_not_awaited()\n"
+        "            ok, _ = await subject.perform_service_action('nginx', 'systemd', 'restart')\n"
+        "            self.assertTrue(ok)\n"
+        "            self.assertEqual(spawn.call_args.args, ('sudo', 'systemctl', 'restart', '--', 'nginx'))\n"
+        "\n"
         "    async def test_journal_session_login_produces_alert(self):\n"
         "        class LoginStream:\n"
         "            def __aiter__(self):\n"
@@ -3064,6 +3201,122 @@ _BUNDLED_CASES = {
         "        self.assertFalse(node.get(\"privileged\"))\n"
         "        self.assertNotIn(\"docker.sock\", str(node[\"volumes\"]))\n"
         "        self.assertIn(\"./config:/opt/tg-bot/config\", node[\"volumes\"])\n"
+        "\n"
+        "    def test_node_requires_fresh_heartbeat(self):\n"
+        "        for name in (\"deploy.sh\", \"deploy_en.sh\"):\n"
+        "            source = (ROOT / name).read_text()\n"
+        "            function = source.split(\"check_runtime() {\", 1)[1].split(\"\\n}\", 1)[0]\n"
+        "            script = \"\"\"\n"
+        "BOT_INSTALL_PATH=$1\n"
+        "read_env_value(){ echo false; }\n"
+        "sleep(){ :; }\n"
+        "msg_error(){ :; }\n"
+        "deploy_text(){ :; }\n"
+        "docker(){ echo started; }\n"
+        "systemctl(){ echo 42; }\n"
+        "check_runtime() {\n"
+        "\"\"\" + function + '\\n}\\ncheck_runtime tg-node \"$2\"'\n"
+        "            with tempfile.TemporaryDirectory() as directory:\n"
+        "                root = Path(directory)\n"
+        "                (root / \"client/node\").mkdir(parents=True)\n"
+        "                (root / \"client/node/node.py\").touch()\n"
+        "                (root / \"config\").mkdir()\n"
+        "                for backend in (\"docker\", \"systemd\"):\n"
+        "                    marker = root / \"config/.node-ready\"\n"
+        "                    marker.unlink(missing_ok=True)\n"
+        "                    args = [\"bash\", \"-c\", script, \"test\", directory, backend]\n"
+        "                    self.assertNotEqual(subprocess.run(args, timeout=10).returncode, 0)\n"
+        "                    marker.write_text(\"42\")\n"
+        "                    self.assertEqual(subprocess.run(args, timeout=10).returncode, 0)\n"
+        "\n"
+        "    def test_wal_survives_legacy_rename_and_retry(self):\n"
+        "        import sqlite3\n"
+        "        from contextlib import closing\n"
+        "        with tempfile.TemporaryDirectory() as directory:\n"
+        "            root = Path(directory)\n"
+        "            subprocess.run([sys.executable, \"-c\", \"\"\"\n"
+        "import os, sqlite3\n"
+        "db = sqlite3.connect(\"nodes.db\")\n"
+        "db.execute(\"PRAGMA journal_mode=WAL\")\n"
+        "db.execute(\"CREATE TABLE nodes (id INTEGER PRIMARY KEY)\")\n"
+        "db.execute(\"INSERT INTO nodes VALUES (1)\")\n"
+        "db.commit()\n"
+        "db.execute(\"PRAGMA wal_checkpoint(TRUNCATE)\")\n"
+        "db.execute(\"INSERT INTO nodes VALUES (2)\")\n"
+        "db.commit()\n"
+        "os._exit(0)\n"
+        "\"\"\"], cwd=root, check=True, timeout=10)\n"
+        "            self.assertGreater((root / \"nodes.db-wal\").stat().st_size, 0)\n"
+        "            code = (ROOT / \"core/config.py\").read_text()\n"
+        "            body = code[code.index(\"def migrate_nodes_database(\"):code.index(\"OLD_DB_URL =\")]\n"
+        "            subprocess.run([sys.executable, \"-c\", \"import logging, os\\n\" + body +\n"
+        "                            \"\\nfor _ in range(2): migrate_nodes_database(os.getcwd())\"],\n"
+        "                           cwd=root, timeout=15, check=True)\n"
+        "            for dbname in (\"node.db\", \"nodes.db.pre-migration.bak\"):\n"
+        "                with closing(sqlite3.connect(root / dbname)) as db:\n"
+        "                    self.assertEqual(db.execute(\"SELECT id FROM nodes ORDER BY id\").fetchall(), [(1,), (2,)])\n"
+        "                    self.assertEqual(db.execute(\"PRAGMA integrity_check\").fetchone(), (\"ok\",))\n"
+        "            self.assertFalse((root / \"nodes.db-wal\").exists())\n"
+        "\n"
+        "    def test_node_image_heartbeat(self):\n"
+        "        import os\n"
+        "        import uuid\n"
+        "        if os.getenv(\"GITHUB_ACTIONS\") != \"true\" and os.getenv(\"TEST_NODE_DOCKER\") != \"1\":\n"
+        "            self.skipTest(\"Set TEST_NODE_DOCKER=1 to build the node image\")\n"
+        "        docker = shutil.which(\"docker\")\n"
+        "        self.assertIsNotNone(docker)\n"
+        "        tag = \"tg-node-test-\" + uuid.uuid4().hex\n"
+        "        with tempfile.TemporaryDirectory() as directory:\n"
+        "            root = Path(directory)\n"
+        "            for name in (\"node/Dockerfile\", \"scripts/runtime_guard.py\", \"docs/CHANGELOG.md\",\n"
+        "                         \"network_validation.py\", \"README.md\", \"node/compose.yml\"):\n"
+        "                (root / name).parent.mkdir(exist_ok=True)\n"
+        "                shutil.copyfile(ROOT / name, root / name)\n"
+        "            shutil.copyfile(ROOT / \"node/.dockerignore\", root / \".dockerignore\")\n"
+        "            shutil.copyfile(ROOT / \"node/compose.yml\", root / \"docker-compose.yml\")\n"
+        "            subprocess.run([docker, \"compose\", \"config\", \"--quiet\"], cwd=root, check=True, timeout=15)\n"
+        "            subprocess.run([docker, \"build\", \"-t\", tag, \"-f\", \"node/Dockerfile\", \".\"],\n"
+        "                           cwd=root, check=True, timeout=160)\n"
+        "            self.addCleanup(subprocess.run, [docker, \"image\", \"rm\", tag], timeout=20)\n"
+        "            fixture = root / \"fixture\"\n"
+        "            (fixture / \"node\").mkdir(parents=True)\n"
+        "            for source in (ROOT / \"node\").glob(\"*.py\"):\n"
+        "                shutil.copyfile(source, fixture / \"node\" / source.name)\n"
+        "            shutil.copyfile(ROOT / \"network_validation.py\", fixture / \"network_validation.py\")\n"
+        "            probe = r\"\"\"\n"
+        "import hashlib, hmac, os, shutil, subprocess, sys\n"
+        "from pathlib import Path\n"
+        "from types import SimpleNamespace\n"
+        "from unittest.mock import patch\n"
+        "root = Path('/tmp/state')\n"
+        "shutil.copytree('/fixture', root / 'client')\n"
+        "os.chdir(root / 'client')\n"
+        "for args in (['init'], ['add', '.'], ['-c', 'user.name=CI', '-c', 'user.email=ci@example.invalid', 'commit', '-m', 'test']):\n"
+        "    subprocess.run(['/usr/bin/git', *args], check=True)\n"
+        "(root / '.env').write_text('MODE=node\\nAGENT_BASE_URL=https://test.invalid\\nAGENT_TOKEN=fixture\\n')\n"
+        "sys.path.insert(0, os.getcwd())\n"
+        "from node import node\n"
+        "node.CLIENT_UPDATER = node.ClientUpdater(os.getcwd())\n"
+        "assert node.CLIENT_UPDATER.supported\n"
+        "assert node.IN_CONTAINER\n"
+        "assert not node.get_services_status()\n"
+        "marker = root / 'config/.node-ready'\n"
+        "reply = SimpleNamespace(status_code=200, headers={}, content=b'{}')\n"
+        "with patch.object(node, 'get_system_stats', return_value={}), patch.object(node, 'check_agent_health', return_value=True), patch.object(node.requests, 'post', return_value=reply):\n"
+        "    node.send_heartbeat()\n"
+        "    assert not marker.exists()\n"
+        "    reply.headers['X-Signature'] = hmac.new(b'fixture', reply.content, hashlib.sha256).hexdigest()\n"
+        "    node.send_heartbeat()\n"
+        "    assert marker.read_text() == str(os.getpid())\n"
+        "\"\"\"\n"
+        "            for uid in (\"0\", \"1001\"):\n"
+        "                subprocess.run([docker, \"run\", \"--rm\", \"--network=none\", \"--cap-drop=ALL\",\n"
+        "                                \"--security-opt=no-new-privileges\", \"--user\", f\"{uid}:{uid}\",\n"
+        "                                \"--tmpfs\", \"/opt/tg-bot/logs:mode=1777\", \"--tmpfs\", \"/tmp:mode=1777\",\n"
+        "                                \"-v\", f\"{fixture}:/fixture:ro\", \"-e\", \"HOME=/tmp\",\n"
+        "                                \"-e\", \"TGBOT_NODE_CONTAINER=1\", \"-e\", \"TGBOT_NODE_STATE=/tmp/state\",\n"
+        "                                \"-e\", \"TGBOT_GUARD=node\", tag, \"python\", \"-c\", probe],\n"
+        "                               check=True, timeout=25)\n"
     ),
     "test_manage_cli_bootstrap.py": (
         "\"\"\"Regression checks for tgcp-bot command dispatch and DB bootstrap timing.\n"
@@ -3237,6 +3490,13 @@ _BUNDLED_CASES = {
         "        self.assertIsNone(outcome)\n"
         "        self.assertEqual(subject.NodeClientUpdate.filter.call_args.kwargs[\"commit\"], NEW)\n"
         "        query.update.assert_not_awaited()\n"
+        "        trial = {**report, \"commit\": NEW, \"busy\": True}\n"
+        "        for _ in range(2):\n"
+        "            self.assertEqual(await subject.heartbeat_task(8, trial), (None, None))\n"
+        "        query.update.assert_not_awaited()\n"
+        "        self.assertEqual(await subject.heartbeat_task(8, {**report, \"failed\": 20}), (None, (1, \"failed\")))\n"
+        "        query.update.assert_awaited_once_with(status=\"failed\")\n"
+        "        query.update.reset_mock()\n"
         "        self.assertEqual(await subject.heartbeat_task(8, {**report, \"commit\": NEW}), (None, (1, \"updated\")))\n"
         "        query.update.assert_awaited_once_with(status=\"updated\")\n"
         "\n"
@@ -3528,6 +3788,96 @@ _BUNDLED_CASES = {
         "            updater.worker.join(15)\n"
         "            self.assertFalse(updater.worker.is_alive())\n"
         "\n"
+        "    def test_trial_stays_busy_until_guard_accepts_heartbeat(self):\n"
+        "        with patch.dict(software_update.os.environ, {\"TGBOT_GUARD\": \"node\"}):\n"
+        "            updater = software_update.ClientUpdater(str(self.checkout))\n"
+        "        pending = self.checkout / \".release-rollback/pending\"\n"
+        "        pending.parent.mkdir()\n"
+        "        pending.touch()\n"
+        "        self.assertTrue(updater.report()[\"busy\"])\n"
+        "        pending.unlink()\n"
+        "        self.assertFalse(updater.report()[\"busy\"])\n"
+        "\n"
+        "    def test_agent_migration_failure_restores_state_and_venv(self):\n"
+        "        self.check_agent_rollback(False)\n"
+        "\n"
+        "    def test_agent_crash_after_marker_restores_state_and_venv(self):\n"
+        "        self.check_agent_rollback(True)\n"
+        "\n"
+        "    def check_agent_rollback(self, crash):\n"
+        "        import json\n"
+        "        root = self.checkout.parent / \"agent\"\n"
+        "        root.mkdir()\n"
+        "        for name in (\"config\", \"venv\", \"migrations\"):\n"
+        "            (root / name).mkdir()\n"
+        "            (root / name / \"state\").write_text(\"original\")\n"
+        "        (root / \"venv/bin\").mkdir()\n"
+        "        (root / \"venv/bin/python\").symlink_to(sys.executable)\n"
+        "        (root / \".env\").write_text(\"original\")\n"
+        "        self.git(root, \"init\", \"-b\", \"main\")\n"
+        "        self.git(root, \"config\", \"user.name\", \"Guard test\")\n"
+        "        self.git(root, \"config\", \"user.email\", \"test@example.invalid\")\n"
+        "        (root / \"bot.py\").write_text(\"print('previous agent')\\n\")\n"
+        "        self.git(root, \"add\", \"bot.py\")\n"
+        "        self.git(root, \"commit\", \"-m\", \"stable\")\n"
+        "        old = self.git(root, \"rev-parse\", \"HEAD\")\n"
+        "        (root / \"bot.py\").write_text(\n"
+        "            \"import os, time, pathlib\\n\"\n"
+        "            \"pathlib.Path(os.environ['TGBOT_READY']).write_text(str(os.getpid()))\\n\"\n"
+        "            \"time.sleep(2)\\nraise SystemExit(4)\\n\"\n"
+        "        )\n"
+        "        self.git(root, \"commit\", \"-am\", \"candidate\")\n"
+        "        new = self.git(root, \"rev-parse\", \"HEAD\")\n"
+        "        self.git(root, \"reset\", \"--hard\", old)\n"
+        "        (root / \".next-release\").write_text(json.dumps({\n"
+        "            \"previous\": old, \"commit\": new, \"expires\": time.time() + 120,\n"
+        "        }))\n"
+        "        test = \"\"\"\n"
+        "import sys\n"
+        "sys.path.insert(0, sys.argv[1])\n"
+        "import runtime_guard\n"
+        "def fail(root):\n"
+        "    for name in ('config/state', 'venv/state', 'migrations/state', '.env'):\n"
+        "        (root / name).write_text('changed')\n"
+        "    if sys.argv[2] == 'migration':\n"
+        "        raise RuntimeError('migration failed')\n"
+        "runtime_guard.migrate = fail\n"
+        "runtime_guard.launch('agent')\n"
+        "\"\"\"\n"
+        "        result = subprocess.run([sys.executable, \"-c\", test, str(ROOT / \"scripts\"),\n"
+        "                                 \"crash\" if crash else \"migration\"],\n"
+        "                                cwd=root, check=True, capture_output=True, text=True, timeout=15)\n"
+        "        self.assertIn(\"stopped during startup\" if crash else \"migration failed\", result.stderr)\n"
+        "        self.assertIn(\"previous agent\", result.stdout)\n"
+        "        self.assertEqual(self.git(root, \"rev-parse\", \"HEAD\"), old)\n"
+        "        for name in (\"config/state\", \"venv/state\", \"migrations/state\", \".env\"):\n"
+        "            self.assertEqual((root / name).read_text(), \"original\")\n"
+        "\n"
+        "    def guarded_update(self, source):\n"
+        "        (self.origin / \"node/node.py\").write_text(source)\n"
+        "        approved = self.commit(\"guarded candidate\")\n"
+        "        with patch.dict(software_update.os.environ, {\"TGBOT_GUARD\": \"node\"}):\n"
+        "            updater = software_update.ClientUpdater(str(self.checkout))\n"
+        "        self.update(updater, approved)\n"
+        "        self.assertTrue(updater.restart_requested.is_set())\n"
+        "        self.assertEqual(self.git(self.checkout, \"rev-parse\", \"HEAD\"), updater.commit)\n"
+        "        subprocess.run([sys.executable, str(ROOT / \"scripts/runtime_guard.py\"), \"node\"],\n"
+        "                       cwd=self.checkout.parent, timeout=15, check=True, capture_output=True)\n"
+        "        self.assertEqual((self.checkout / \"config/state\").read_text(), \"state\")\n"
+        "        self.assertFalse((self.checkout / \".release-rollback\").exists())\n"
+        "        return updater.commit, approved\n"
+        "\n"
+        "    def test_guard_reverts_on_failed_client_startup(self):\n"
+        "        previous, _ = self.guarded_update(\"raise SystemExit(1)\\n\")\n"
+        "        self.assertEqual(self.git(self.checkout, \"rev-parse\", \"HEAD\"), previous)\n"
+        "\n"
+        "    def test_guard_commits_confirmed_client(self):\n"
+        "        _, approved = self.guarded_update(\n"
+        "            'import os, time\\nfrom pathlib import Path\\n'\n"
+        "            'Path(os.environ[\"TGBOT_READY\"]).write_text(str(os.getpid()))\\ntime.sleep(2)\\n'\n"
+        "        )\n"
+        "        self.assertEqual(self.git(self.checkout, \"rev-parse\", \"HEAD\"), approved)\n"
+        "\n"
         "    def test_updates_to_pinned_commit_and_preserves_node_files(self):\n"
         "        (self.origin / \"node\" / \"node.py\").write_text(\"value = 2\\n\")\n"
         "        approved = self.commit(\"approved\")\n"
@@ -3698,6 +4048,7 @@ _BUNDLED_CASES = {
         "            (f\"nsc_{TOKEN}_my_service_d_restart\", 2),\n"
         "            (f\"nsc_{TOKEN}_missing_d_restart\", 1),\n"
         "            (f\"nsc_{TOKEN}_my_service_d_stop\", 1),\n"
+        "            (f\"nsc_{TOKEN}_my_service_s_restart\", 1),\n"
         "        ):\n"
         "            with self.subTest(data=data, user_id=user_id):\n"
         "                await self.env[\"cq_node_service_confirm\"](self.callback(data, user_id))\n"
@@ -5464,7 +5815,7 @@ _BUNDLED_CASES = {
         "        caches: {\n"
         "            open: async (name) => {\n"
         "                calls.cache++;\n"
-        "                assert.equal(name, 'tgbotvpscp-v1');\n"
+        "                assert.equal(name, 'tgbotvpscp-v1.29.0');\n"
         "                if (cacheError) throw new Error('Cache unavailable');\n"
         "                return { match: async () => cached };\n"
         "            },\n"
@@ -6128,6 +6479,9 @@ _BUNDLED_CASES = {
         "        self.assertEqual(process.exitcode, 0, f\"Telegram scenario exited with {process.exitcode}\")\n"
         "\n"
         "async def scenario():\n"
+        "    import os\n"
+        "    import tempfile\n"
+        "    from pathlib import Path\n"
         "    from collections import Counter\n"
         "    import logging\n"
         "    from unittest.mock import AsyncMock, patch\n"
@@ -6168,7 +6522,10 @@ _BUNDLED_CASES = {
         "                if self.calls[GetUpdates] == 2:\n"
         "                    raise TelegramServerError(method=method, message=\"Bad Gateway\")\n"
         "                if self.calls[GetUpdates] == 3:\n"
+        "                    assert not marker.exists()\n"
         "                    return []\n"
+        "                assert marker.read_text() == str(os.getpid())\n"
+        "                marker.unlink()\n"
         "                self.started.set()\n"
         "                await asyncio.Event().wait()\n"
         "            raise AssertionError(type(method))\n"
@@ -6181,6 +6538,10 @@ _BUNDLED_CASES = {
         "    for fail_shutdown in (False, True):\n"
         "        session = Session()\n"
         "        bot = Bot(\"123456:TEST_TOKEN\", session=session)\n"
+        "        temp = tempfile.TemporaryDirectory()\n"
+        "        marker = Path(temp.name) / \"ready\"\n"
+        "        readiness = telegram_runtime.PollingReadiness(str(marker))\n"
+        "        session.middleware.register(readiness)\n"
         "        dispatcher = Dispatcher()\n"
         "        lifecycle = []\n"
         "\n"
@@ -6197,11 +6558,8 @@ _BUNDLED_CASES = {
         "        prepare = telegram_runtime.prepare_bot\n"
         "        logger = logging.getLogger(\"aiogram.dispatcher\")\n"
         "        original_filters = list(logger.filters)\n"
-        "        with patch.object(telegram_runtime, \"prepare_bot\", lambda bot: prepare(bot, initial_delay=0)), "
-        "patch.object(Backoff, \"asleep\", new_callable=AsyncMock) as backoff_sleep, "
-        "unittest.TestCase().assertLogs(\"aiogram.dispatcher\", level=\"INFO\") as logs:\n"
-        "            task = asyncio.create_task(telegram_runtime.run_polling(bot, dispatcher, "
-        "allowed_updates=[\"message\"]))\n"
+        "        with patch.object(telegram_runtime, \"prepare_bot\", lambda bot: prepare(bot, initial_delay=0)), patch.object(Backoff, \"asleep\", new_callable=AsyncMock) as backoff_sleep, unittest.TestCase().assertLogs(\"aiogram.dispatcher\", level=\"INFO\") as logs:\n"
+        "            task = asyncio.create_task(telegram_runtime.run_polling(bot, dispatcher, allowed_updates=[\"message\"]))\n"
         "            await asyncio.wait_for(session.started.wait(), timeout=5)\n"
         "            task.cancel()\n"
         "            try:\n"
@@ -6221,6 +6579,8 @@ _BUNDLED_CASES = {
         "        assert session.calls[GetMe] == 2, session.calls  # Dispatcher uses the warmed cache.\n"
         "        assert session.closed == 0  # The caller closes the session after other services.\n"
         "        await bot.session.close()\n"
+        "        await readiness.wait_for_activation()\n"
+        "        temp.cleanup()\n"
         "        assert session.closed == 1\n"
         "        assert not [t for t in asyncio.all_tasks() if t is not asyncio.current_task() and not t.done()]\n"
         "\n"
@@ -7248,6 +7608,7 @@ _JAVASCRIPT_FILES = [
     "tests/test_login_feedback.cjs",
     "tests/test_browser_utils.cjs",
     "tests/test_chart_range.cjs",
+    "tests/test_resource_history.cjs",
     "tests/test_click_spam.cjs",
     "tests/test_dashboard_widgets.cjs",
     "tests/test_operations_live.cjs",
@@ -7298,6 +7659,32 @@ def _run_suite(command):
             + result.stdout[-24000:]
         )
     print(result.stdout[-5000:])
+
+
+class CommandArgumentsTest(unittest.TestCase):
+    def test_node_rejects_invalid_targets_before_launch(self):
+        import ast
+        import re
+        from unittest.mock import Mock
+        from network_validation import parse_public_ip, is_valid_iperf_server
+
+        # Load just the argument checks without starting the standalone node agent.
+        source = ROOT / "node/node.py"
+        tree = ast.parse(source.read_text(encoding="utf-8"))
+        tree.body = [f for f in tree.body if isinstance(f, ast.FunctionDef)
+                     and f.name in {"service_action", "_measure_iperf_rates"}]
+        launch = Mock(side_effect=AssertionError("unexpected command"))
+        import types
+        namespace = dict(re=re, parse_public_ip=parse_public_ip,
+                         is_valid_iperf_server=is_valid_iperf_server, _run_async_coro=Mock(),
+                         _exec_command=Mock(), asyncio=types.SimpleNamespace(create_subprocess_exec=launch))
+        exec(compile(tree, str(source), "exec"), namespace)
+        for name in ("--help", "nginx\n", "../nginx", None):
+            self.assertFalse(namespace["service_action"](name, "restart")["success"])
+        self.assertFalse(namespace["service_action"]("ssh", "start", "unknown")["success"])
+        for host, port in (("localhost", 5201), ("127.0.0.1", 5201), ("8.8.8.8", 65536), ("8.8.8.8", True)):
+            self.assertEqual(namespace["_measure_iperf_rates"](host, port), (0.0, 0.0))
+        launch.assert_not_called()
 
 
 class NodeInterfaceTest(unittest.TestCase):
@@ -7698,6 +8085,110 @@ class CustomPluginsToggleTest(ConfiguredAsyncTest):
         finally:
             config.PLUGINS_CONFIG.clear()
             config.PLUGINS_CONFIG.update(orig_cfg)
+
+
+class DashboardLayoutTest(unittest.TestCase):
+    def test_uptime_and_network_layout_in_chrome(self):
+        import json
+        import shutil
+        from jinja2 import Template
+
+        chrome = shutil.which("/opt/google/chrome/chrome") or shutil.which("google-chrome")
+        chrome = chrome or shutil.which("/usr/lib/chromium/chromium") or shutil.which("chromium-browser")
+        if not chrome:
+            self.skipTest("Chrome is unavailable")
+
+        core = ROOT / "core"
+        template = (core / "templates/dashboard.html").read_text()
+        start = template.index('<div data-block-id="quick_stats_uptime"')
+        end = template.index('<div data-block-id="quick_stats_cpu"', start)
+        card = Template(template[start:end]).render(
+            web_server_uptime="Аптайм сервера", web_uptime_7d_ago="7 дней назад",
+            web_uptime_today="Сегодня", web_uptime_interval_6h="Интервал: 6 ч",
+        )
+        network_start = template.index('<div id="networkBadgesContainer"')
+        network_end = template.index('\n\n', network_start)
+        network = Template(template[network_start:network_end]).render(web_agent_ping_label="Пинг")
+        common = (core / "static/js/common.js").read_text()
+        badge = common[common.index("function updateIpBadge("):common.index("function toggleIpBadge(")]
+        css = "".join((core / f"static/css/{name}.css").read_text() for name in ("main", "style"))
+        js = (core / "static/js/dashboard.js").read_text()
+        render = js[js.index("function renderAgentUptimePills("):js.index("function showPillTooltip(")]
+        duration = js[js.index("function formatDuration("):js.index("function setLogLoading(")]
+        fixture = f"""<!doctype html><meta charset="utf-8"><style>{css}</style>
+            <main class="px-4"><div id="dashboardBlocksContainer" class="grid grid-cols-12 kpi-4-col gap-6">
+            {card}</div></main><section style="padding-inline:40px">{network}</section>
+            <script>{duration}{render}{badge}
+            const escapeHtml = text => text;
+            window.matchMedia = () => ({{ matches: true }});
+            function hidePillTooltip() {{}}
+            </script>"""
+        check = """
+            const frame = document.querySelector('iframe');
+            const doc = frame.contentDocument;
+            const rects = selector => [...doc.querySelectorAll(selector)].map(e => {
+                const {x, y, width, height} = e.getBoundingClientRect();
+                return [x, y, width, height];
+            });
+            doc.body.classList.add('panel-shell');
+            doc.querySelector('#agentPing').textContent = '4.4 ms';
+            const badge = doc.querySelector('#agentIpBadge');
+            const ip = doc.querySelector('#agentIp');
+            const button = doc.querySelector('#agentIpCopyBtn');
+            for (const width of [320, 355, 390, 639, 768, 1280]) {
+                frame.width = width;
+                for (const address of ['192.0.2.42', '2001:db8:1820:3c::2',
+                                       '2001:0db8:abcd:1234:5678:9abc:def0:1234']) {
+                    const family = address.includes(':') ? '6' : '4';
+                    doc.querySelector('#agentIpInfoIcon').classList.toggle('hidden', address.length < 30);
+                    frame.contentWindow.updateIpBadge(badge, {key:'agent', family, ip:address,
+                        ipv4:'192.0.2.42', ipv6:'2001:db8:1820:3c::2'});
+                    const style = frame.contentWindow.getComputedStyle(ip);
+                    const text = ip.getBoundingClientRect();
+                    const copy = button.getBoundingClientRect();
+                    const label = badge.querySelector('.ip-family-label').getBoundingClientRect();
+                    if (style.whiteSpace !== 'nowrap' || style.textOverflow !== 'ellipsis' ||
+                        !text.width || text.height > parseFloat(style.lineHeight) + 1 ||
+                        Math.abs(label.y + label.height / 2 - text.y - text.height / 2) > 1 ||
+                        text.right > copy.left + 1 || !copy.width || copy.right > badge.getBoundingClientRect().right + 1 ||
+                        ip.textContent !== address || button.dataset.ip !== address)
+                        throw Error('IP layout ' + width + ' ' + address + ' ' + [text.width, text.height, copy.right]);
+                }
+            }
+            const widget = doc.querySelector('.kpi-card');
+            for (const [width, size, count] of [[320,'small',28], [390,'small',28],
+                    [768,'small',1], [1280,'medium',28], [1440,'small',0]]) {
+                frame.width = width;
+                const copy = widget.cloneNode(true);
+                copy.dataset.currentSize = size;
+                doc.querySelector('.kpi-card').replaceWith(copy);
+                const before = rects('.uptime-history-skeleton > span');
+                const visible = width < 1024 || size !== 'small';
+                if (before.length !== 28 || !!before[0][2] !== visible) throw Error('layout ' + width);
+                doc.querySelector('#stat_uptime').innerText = '3д 12ч';
+                frame.contentWindow.renderAgentUptimePills({total_online_secs:508000,
+                    total_downtime_secs:3500, rolling_uptime_pct:99.79, pills: Array(count).fill({})});
+                const after = rects('.uptime-pill');
+                if (after.length !== count || copy.querySelector('.ui-skeleton')) throw Error('cleanup ' + width);
+                if (count === 28 && JSON.stringify(before) !== JSON.stringify(after))
+                    throw Error('shift ' + width + ' ' + before[0] + ' -> ' + after[0]);
+            }
+        """
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            page = root / "test.html"
+            page.write_text('<!doctype html><iframe></iframe><script>const f=document.querySelector("iframe");'
+                            'f.onload=()=>{try{' + check + '}catch(e){document.body.innerText=e;return;}'
+                            'document.body.innerText="passed"};f.srcdoc=' +
+                            json.dumps(fixture).replace("</", "<\\/") + ';</script>')
+            output = root / "result.html"
+            with output.open("w") as stream:
+                subprocess.run([chrome, "--headless", "--disable-gpu", "--disable-dev-shm-usage",
+                                "--no-first-run", "--disable-background-networking", "--disable-extensions",
+                                f"--user-data-dir={root / 'profile'}", "--dump-dom", page.as_uri()],
+                               stdout=stream, timeout=40, check=True)
+            result = output.read_text()
+            self.assertIn("<body>passed</body>", result[:500], result[:250])
 
 
 class AllComponentsTest(unittest.TestCase):

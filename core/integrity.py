@@ -27,6 +27,7 @@ logger = logging.getLogger("core.integrity")
 
 # Paths & patterns to protect / inspect
 CORE_SYSTEM_PATTERNS = [
+    "scripts/runtime_guard.py",
     "core",
     "modules",
     "bot.py",

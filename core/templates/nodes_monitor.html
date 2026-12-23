@@ -199,6 +199,7 @@
                         <div class="bg-gray-50 dark:bg-black/20 p-3 rounded-xl border border-gray-200 dark:border-white/5 text-center">
                             <div class="text-[10px] text-gray-500 font-bold uppercase tracking-wider mb-1">{{ web_ram }}</div>
                             <div class="font-mono text-sm font-bold text-purple-600 dark:text-purple-400" id="modalRam">-</div>
+                            <div class="swap-reading" id="modalSwap" hidden></div>
                         </div>
                         <div class="bg-gray-50 dark:bg-black/20 p-3 rounded-xl border border-gray-200 dark:border-white/5 text-center">
                             <div class="text-[10px] text-gray-500 font-bold uppercase tracking-wider mb-1">{{ web_disk }}</div>
@@ -460,6 +461,7 @@
         <script src="/static/js/browser_utils.js?v={{ asset_ver }}"></script>
         <script src="/static/js/common.js?v={{ asset_ver }}"></script>
         <script src="/static/js/chart_range.js?v={{ asset_ver }}"></script>
+        <script src="/static/js/resource_charts.js?v={{ asset_ver }}"></script>
         <script src="/static/js/dashboard.js?v={{ asset_ver }}"></script>
         <script src="/static/js/nodes_monitor.js?v={{ asset_ver }}"></script>
         <script src="/static/js/node_vnc.js?v={{ asset_ver }}"></script>

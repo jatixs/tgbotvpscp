@@ -13,7 +13,7 @@ from tortoise import Tortoise
 from core import auth, config, i18n, keyboards, messaging, node_updates, nodes_db, plugins, shared_state, utils
 from core.i18n import I18nFilter, _, get_language_keyboard, log_text
 from core.log_maintenance import maintain_logs
-from core.telegram_runtime import run_polling, _install_shutdown_signal_handlers
+from core.telegram_runtime import PollingReadiness, run_polling, _install_shutdown_signal_handlers
 from core.middlewares import (
     AutoDeleteMessageMiddleware,
     CallbackTTLMiddleware,
@@ -626,7 +626,19 @@ async def main():
         await utils.load_services_config_async()
         await i18n.load_user_settings_async()
         await utils.load_agent_availability_async()
-        await utils.initial_restart_check(bot)
+        if marker := os.environ.get("TGBOT_READY"):
+            readiness = PollingReadiness(marker)
+            bot.session.middleware.register(readiness)
+
+            async def notify_after_activation():
+                await readiness.wait_for_activation()
+                await utils.initial_restart_check(bot)
+
+            notification = asyncio.create_task(notify_after_activation(), name="ReleaseNotification")
+            background_tasks.add(notification)
+            notification.add_done_callback(background_tasks.discard)
+        else:
+            await utils.initial_restart_check(bot)
         await utils.initial_reboot_check(bot)
         asyncio.create_task(auth.refresh_user_names(bot))
 
@@ -641,6 +653,8 @@ async def main():
         web_runner = await start_web_server(bot)
         if not web_runner:
             logging.warning("Web Server NOT started.")
+        if config.ENABLE_WEB_UI and not web_runner:
+            raise RuntimeError("WebUI startup failed")
         logging.info(log_text("polling_starting"))
         while True:
             try:
@@ -656,6 +670,7 @@ async def main():
         logging.info("Exit main.")
     except Exception as e:
         logging.critical(f"Critical error: {e}", exc_info=True)
+        raise
     finally:
         await shutdown(dp, bot, web_runner)
 
@@ -663,5 +678,8 @@ async def main():
 if __name__ == "__main__":
     try:
         asyncio.run(main())
+        # Older units use Restart=on-failure. A normal stop must still exit cleanly.
+        if shared_state.IS_RESTARTING:
+            raise SystemExit(75)
     except KeyboardInterrupt:
         pass

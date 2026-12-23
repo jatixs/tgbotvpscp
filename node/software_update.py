@@ -1,4 +1,5 @@
 """Apply a confirmed client revision to a systemd-managed node."""
+import json
 import logging
 import os
 import re
@@ -21,12 +22,19 @@ class ClientUpdater:
         self.supported = False
         self.failed = None
         self.worker = None
+        self.restart_requested = threading.Event()
+        self.guarded = os.environ.get("TGBOT_GUARD") == "node"
+        if self.guarded and os.getenv("TGBOT_FAILED_JOB", "").isdigit():
+            self.failed = int(os.environ["TGBOT_FAILED_JOB"])
         self.restarting = False
         self.lock = threading.Lock()
         if not (self.root / ".git").is_dir():
             return
         try:
             self.commit = self._git("rev-parse", "HEAD").decode().strip()
+            if self.guarded:
+                self.supported = bool(COMMIT.fullmatch(self.commit)) and os.access(self.root / ".git", os.W_OK)
+                return
             if not COMMIT.fullmatch(self.commit) or not hasattr(os, "geteuid") or os.geteuid() != 0:
                 return
             main_pid = self._systemctl("show", "--property=MainPID", "--value")
@@ -67,12 +75,14 @@ class ClientUpdater:
         return ""
 
     def report(self):
+        # A trial has not yet received and verified the agent's reply.
+        trial = self.guarded and (self.root / ".release-rollback/pending").exists()
         return {
             "commit": self.commit,
             "version": self.version,
             "supported": self.supported,
             "failed": self.failed,
-            "busy": self.restarting or bool(self.worker and self.worker.is_alive()),
+            "busy": trial or self.restarting or bool(self.worker and self.worker.is_alive()),
         }
 
     def offer(self, job):
@@ -118,6 +128,15 @@ class ClientUpdater:
                 raise RuntimeError("The node revision changed during the update")
             if self._git("status", "--porcelain", "--untracked-files=no"):
                 raise RuntimeError("The node checkout changed during the update")
+            if self.guarded:
+                request = self.root / ".next-release"
+                temporary = request.with_suffix(".tmp")
+                temporary.write_text(json.dumps({"id": job_id, "commit": commit, "previous": self.commit,
+                                                 "expires": expires}), encoding="ascii")
+                temporary.replace(request)
+                self.restarting = True
+                self.restart_requested.set()
+                return
             self._git("checkout", "--detach", "--no-overwrite-ignore", commit)
             try:
                 self.restarting = True

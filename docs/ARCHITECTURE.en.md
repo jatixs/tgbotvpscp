@@ -306,7 +306,9 @@ STRINGS = {
 #### **nodes_db.py** — Node Database
 **Purpose:** Remote server management via Tortoise ORM
 
-**ORM:** Tortoise ORM + SQLite (`config/node.db`, falling back to `config/nodes.db` if renaming fails)
+**ORM:** Tortoise ORM + SQLite (`config/node.db`).
+
+When only the legacy `config/nodes.db` exists, `migrate_nodes_database()` checkpoints the WAL, checks database integrity and creates `config/nodes.db.pre-migration.bak` before renaming the database to `node.db`. Migration errors stop startup.
 
 **Core Functions:**
 - `init_db()` — Initialize database and schema
@@ -778,13 +780,20 @@ def has_subcategory() -> bool:
 - Rotation: keep 5 latest copies, auto-delete oldest
 - Restore and bulk deletion
 
+The `core/backup_storage.py` module snapshots open databases through the SQLite Backup API. Node restores accept `node.db` or the legacy `nodes.db` and write to `config/node.db`. Empty archives and archives containing only `nodes.json` are rejected. Snapshots missing tables or columns from the live schema require migration before restore.
+
 ---
 
 ### 🔹 Directory `node/` — Client for Remote Servers
 
 ```
 node/
-└── node.py                 # Agent for sending metrics
+├── node.py                 # Metrics and agent communication
+├── operation_journal.py    # Local command journal
+├── software_update.py      # Client updates
+├── endpoint_migration.py   # HTTPS migration
+├── Dockerfile              # Client image
+└── compose.yml             # Docker deployment
 ```
 
 #### **node.py** — Node Agent
@@ -798,8 +807,8 @@ node/
 - Service management on node (on request from WebUI)
 
 **Requirements:**
-- Python 3.10+ for the agent. The main server requires Python 3.11+ because it uses Pillow 13.
-- Libraries: requests, psutil
+- Python 3.10+ for the node client and Python 3.11+ for the main agent.
+- The client uses `requests` and `psutil`, plus `PyYAML` for YAML checks.
 - Reachable public HTTPS origin on the master; managed TLS also needs inbound TCP/80
 
 ---
@@ -1119,6 +1128,7 @@ Sliding window: raw samples are kept ~1 h, minute buckets 25 h, five-minute buck
 - `core/log_maintenance.py` scans only direct files matching `logs/bot/bot.log.*`, `logs/watchdog/watchdog.log.*` and `logs/node/node.log.*`. Supported suffixes are `YYYY-MM-DD` and positive rotation numbers, optionally ending in `.gz`. Files must be strictly older than `LOG_RETENTION_DAYS` (7 days), measured by `mtime`. Active files, symlinks, nested directories, audit and backup directories are excluded. This prunes history; it does not limit active-file size.
 - `bot.py` starts `LogMaintenance` and tracks it with the other background tasks for shutdown. Scanning uses `asyncio.to_thread`; the normal interval is 6 hours, reduced to 5 minutes after an error. Orchestrator GC only unloads modules.
 - `core/telegram_runtime.py` clears the webhook and warms the `bot.me()` cache. Each operation gets up to 5 attempts with a 30-second timeout. Network errors, timeouts, 5xx responses and `RetryAfter` are retried; permanent errors and exhausted attempts fail startup. The dispatcher starts once; aiogram retries subsequent `getUpdates` calls. The shared SIGINT/SIGTERM handler cancels the main task, including preparation; polling cancellation stops the dispatcher first. The bot owner closes its session.
+- During updates managed by `scripts/runtime_guard.py`, the agent writes its PID to `.release-ready` after the first successful `getUpdates` response. The guard checks that the process stays alive for five more seconds. The node client writes its PID after verifying the signed agent response and reports `busy=true` while `.release-rollback/pending` exists. The startup deadline is 120 seconds.
 - `.backups/pre_update_*` stores local-edit snapshots, not temporary installation files. Snapshots and legacy `.backup` are never deleted automatically; administrators remove old copies manually after reviewing the changes they need. Both survive reinstalls and are excluded from Git and the Docker build context. An ordinary restart flag does not confirm a successful update or authorize backup cleanup.
 
 ## 📚 Dependencies

@@ -736,6 +736,7 @@ window.openNodeDetail = async function(token) {
     window.currentNodeId = token;
     renderNodeNetwork(document.getElementById('monitorNodeTraffic'), token, {});
     const modal = document.getElementById('nodeDetailModal');
+    updateSwapReading('modalSwap', null);
     for (const id of ['modalUptime', 'modalCpu', 'modalRam', 'modalDisk']) {
         const placeholder = document.createElement('span');
         placeholder.className = 'ui-skeleton';
@@ -765,7 +766,7 @@ function startModalChartRanges() {
         mount: '[data-chart-range="modalResChart"]',
         canvasId: 'modalResChart',
         getSource,
-        getValues: point => [point.c, point.r],
+        getValues: point => [point.c, point.r, point.swap],
         render: (series, animate) => updateModalCharts(series, 'res', animate)
     }).start();
     modalNetRangeCtl = window.createChartRangeController({
@@ -937,6 +938,7 @@ function updateNodeModal(data) {
     document.getElementById('modalUptime').textContent = stats.uptime == null ? '—' : formatUptime(stats.uptime);
     document.getElementById('modalCpu').textContent = stats.cpu == null ? '—' : stats.cpu + '%';
     document.getElementById('modalRam').textContent = stats.ram == null ? '—' : stats.ram + '%';
+    updateSwapReading('modalSwap', stats.swap);
     document.getElementById('modalDisk').textContent = stats.disk == null ? '—' : stats.disk + '%';
 
     const availability = data.availability || {};

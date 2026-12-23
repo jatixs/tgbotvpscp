@@ -25,3 +25,7 @@ installstate
 assets/*
 !assets/web_1.png
 !assets/bot_1.png
+.release-rollback
+.release-ready
+.next-release
+.next-release.tmp

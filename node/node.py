@@ -43,7 +43,11 @@ except ImportError:
     from software_update import ClientUpdater
     from operation_journal import heartbeat_state, open_journal
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CODE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BASE_DIR = os.environ.get("TGBOT_NODE_STATE", CODE_DIR)
+IN_CONTAINER = os.environ.get("TGBOT_NODE_CONTAINER") == "1"
+if IN_CONTAINER:
+    psutil.PROCFS_PATH = "/proc_host"
 ENV_FILE = os.path.join(BASE_DIR, '.env')
 CONFIG_DIR = os.path.join(BASE_DIR, 'config')
 SPEEDTEST_MODE_FILE = os.path.join(CONFIG_DIR, '.speedtest_mode')
@@ -674,6 +678,8 @@ def format_uptime_simple(seconds):
 
 
 def get_services_status():
+    if IN_CONTAINER:
+        return []
     """Get status of common services on the node - only installed ones"""
     services = []
     common_services = [
@@ -756,7 +762,9 @@ def service_action(service_name, action, service_type="systemd"):
     allowed_actions = ["start", "stop", "restart"]
     if action not in allowed_actions:
         return {"success": False, "error": f"Invalid action: {action}"}
-    if not re.match(r"^[\w\-\.]+$", service_name):
+    if service_type not in ("docker", "systemd"):
+        return {"success": False, "error": "Invalid service type"}
+    if not isinstance(service_name, str) or not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,254}", service_name):
         return {"success": False, "error": "Invalid service name format"}
     try:
         if service_type == "docker":
@@ -764,7 +772,7 @@ def service_action(service_name, action, service_type="systemd"):
             rc, _stdout, stderr = _run_async_coro(
                 _exec_command(
                     asyncio.create_subprocess_exec(
-                        "docker", action, service_name,
+                        "docker", action, "--", service_name,
                         stdout=asyncio.subprocess.PIPE,
                         stderr=asyncio.subprocess.PIPE,
                     ),
@@ -776,7 +784,7 @@ def service_action(service_name, action, service_type="systemd"):
             rc, _stdout, stderr = _run_async_coro(
                 _exec_command(
                     asyncio.create_subprocess_exec(
-                        "systemctl", action, service_name,
+                        "systemctl", action, "--", service_name,
                         stdout=asyncio.subprocess.PIPE,
                         stderr=asyncio.subprocess.PIPE,
                     ),
@@ -850,6 +858,8 @@ def parse_iperf_json(output: str, direction: str) -> float:
 
 
 def get_top_processes(metric):
+    if IN_CONTAINER:
+        return []
     try:
         attrs = ['pid', 'name', 'cpu_percent', 'memory_percent']
         procs = []
@@ -988,8 +998,13 @@ def get_system_stats():
         rx_bytes = sum(rx for rx, _ in interfaces.values())
         tx_bytes = sum(tx for _, tx in interfaces.values())
         mem = psutil.virtual_memory()
+        try:
+            swap = psutil.swap_memory()
+            swap_pct = swap.percent if swap.total else None
+        except (OSError, NotImplementedError):
+            swap_pct = None
         disk = psutil.disk_usage('/')
-        freq = psutil.cpu_freq()
+        freq = None if IN_CONTAINER else psutil.cpu_freq()
 
         ext_ip = get_external_ip()
 
@@ -1048,6 +1063,7 @@ def get_system_stats():
         result = {
             "cpu": psutil.cpu_percent(interval=None),
             "ram": ram_pct,
+            "swap": swap_pct,
             "disk": disk.percent,
             "ram_total": mem.total,
             "ram_used": ram_used,
@@ -1437,6 +1453,11 @@ def _selftest_command():
 
 
 def _measure_iperf_rates(host, port):
+    # Only use a resolved public IP here. Do not resolve a feed hostname again.
+    address = parse_public_ip(host)
+    if address is None or not is_valid_iperf_server({"IP/HOST": str(address), "PORT": port}):
+        return 0.0, 0.0
+    host, port = str(address), int(port)
     dl_speed = 0.0
     ul_speed = 0.0
 
@@ -1704,6 +1725,9 @@ def _service_command(task):
 def _execute_command(task):
     cmd = task.get("command")
     logging.info(f"Executing command: {cmd}")
+    if IN_CONTAINER and cmd in ("update", "reboot", "services_list", "service_action", "top"):
+        return {"type": "i18n", "key": "error_with_details",
+                "params": {"error": "Host operation unavailable in Docker"}}
 
     result_payload = None
     try:
@@ -2393,6 +2417,16 @@ def send_heartbeat():
             data = _read_heartbeat_response(response)
 
             _apply_agent_settings(data, operations_paused)
+            if not getattr(send_heartbeat, "ready", False):
+                # Only a successfully authenticated response acknowledges this boot.
+                marker = os.path.join(CONFIG_DIR, ".node-ready")
+                with open(marker + ".tmp", "w", encoding="ascii") as out:
+                    out.write(str(os.getpid()))
+                os.replace(marker + ".tmp", marker)
+                if os.environ.get("TGBOT_READY"):
+                    with open(os.environ["TGBOT_READY"], "w", encoding="ascii") as out:
+                        out.write(str(os.getpid()))
+                send_heartbeat.ready = True
 
             _discard_delivered_events(current_results, current_ssh_events)
 
@@ -2415,7 +2449,7 @@ def send_heartbeat():
 
 def main():
     global CLIENT_UPDATER
-    CLIENT_UPDATER = ClientUpdater(BASE_DIR)
+    CLIENT_UPDATER = ClientUpdater(CODE_DIR)
     # Check and update environment variables
     ensure_env_variables()
 
@@ -2436,7 +2470,8 @@ def main():
             SSH_EVENTS.extend(new_events)
 
         send_heartbeat()
-        time.sleep(UPDATE_INTERVAL)
+        if CLIENT_UPDATER.restart_requested.wait(UPDATE_INTERVAL):
+            return
 
 
 if __name__ == "__main__":
