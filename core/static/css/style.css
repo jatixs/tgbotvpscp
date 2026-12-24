@@ -2515,7 +2515,9 @@ html.perf-mode :is(.network-hint, .availability-hint, .uptime-pill-tooltip) {
 .chart-card-body {
     position: relative;
     flex: 1 1 auto;
+    min-width: 0;
     min-height: 0;
+    overflow: hidden;
 }
 
 .chart-range {
@@ -2860,6 +2862,8 @@ html.amoled .chart-range-pop {
 
 .agent-stats-chart {
     position: relative;
+    min-width: 0;
+    overflow: hidden;
 }
 
 /* ==========================================================================
@@ -5938,7 +5942,7 @@ html.dark .dashboard-block[data-kpi-accent="disk"]::after {
     }
 }
 
-.agent-stats-chart canvas, .resource-plot canvas {
+.agent-stats-chart canvas, .resource-plot canvas, .chart-card-body canvas {
     max-width: 100%;
 }
 
@@ -6406,6 +6410,7 @@ html.dark #stat_disk:not(.text-orange-500):not(.text-red-600) {
     overflow: hidden;
     border-radius: inherit;
     color: #7c3aed;
+    transition: color 0.35s ease;
     -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 14%, #000 86%, transparent 100%);
     mask-image: linear-gradient(to right, transparent 0%, #000 14%, #000 86%, transparent 100%);
 }
@@ -6454,11 +6459,12 @@ html.dark .uptime-ecg-bg {
 
 .uptime-ecg-base {
     stroke-width: 1.25;
-    opacity: 0.11;
+    opacity: 0.08;
+    transition: opacity 0.35s ease, stroke-width 0.35s ease;
 }
 
 html.dark .uptime-ecg-base {
-    opacity: 0.15;
+    opacity: 0.10;
 }
 
 .uptime-ecg-glow,
@@ -6499,27 +6505,41 @@ html.dark .uptime-ecg-base {
 
 @media (prefers-reduced-motion: no-preference) {
     html:not(.perf-mode):not(.a11y-mode) .uptime-ecg-glow {
-        --ecg-peak-opacity: 0.18;
+        --ecg-peak-opacity: 0.12;
         animation: uptime-ecg-sweep 3.8s linear infinite;
     }
 
     html.dark:not(.perf-mode):not(.a11y-mode) .uptime-ecg-glow {
-        --ecg-peak-opacity: 0.28;
+        --ecg-peak-opacity: 0.18;
     }
 
     html:not(.perf-mode):not(.a11y-mode) .uptime-ecg-pulse {
-        --ecg-peak-opacity: 0.55;
+        --ecg-peak-opacity: 0.36;
         animation: uptime-ecg-sweep 3.8s linear infinite;
     }
 
     html.dark:not(.perf-mode):not(.a11y-mode) .uptime-ecg-pulse {
-        --ecg-peak-opacity: 0.82;
-        filter: drop-shadow(0 0 5px rgba(167, 139, 250, 0.75));
+        --ecg-peak-opacity: 0.52;
+        filter: drop-shadow(0 0 4px rgba(167, 139, 250, 0.5));
     }
 }
 
 html.perf-mode .uptime-ecg-bg {
     display: none;
+}
+
+[data-block-id="quick_stats_uptime"]:has(#stat_uptime .ui-skeleton) .uptime-ecg-bg {
+    color: var(--text-primary);
+}
+
+[data-block-id="quick_stats_uptime"]:has(#stat_uptime .ui-skeleton) .uptime-ecg-base {
+    stroke-width: 1.25;
+    opacity: 0.13;
+}
+
+[data-block-id="quick_stats_uptime"]:has(#stat_uptime .ui-skeleton) :is(.uptime-ecg-glow, .uptime-ecg-pulse) {
+    animation: none;
+    opacity: 0;
 }
 
 .kpi-card[data-block-id="quick_stats_uptime"][data-current-size="small"] .quick-stat-bar {
@@ -7064,12 +7084,15 @@ html.a11y-mode #log-loader svg path {
 .chart-range-empty.is-loading {
     inset: 14% 4%;
     padding: 0;
+    max-width: 100%;
+    overflow: hidden;
     border-radius: 10px;
     background: repeating-linear-gradient(to bottom,
         color-mix(in srgb, var(--text-primary) 8%, transparent) 0 12%,
         transparent 12% 22%);
 }
 .chart-range-empty.is-loading:has(.traffic-skeleton) {
+    display: block;
     inset: 12% 6%;
     border-radius: 0;
     --grid-line: color-mix(in srgb, var(--text-primary) 8%, transparent);
@@ -7079,9 +7102,14 @@ html.a11y-mode #log-loader svg path {
     border-bottom: 1px solid var(--grid-line);
 }
 .traffic-skeleton {
+    position: absolute;
+    inset: 0;
+    display: block;
     width: 100%;
     height: 100%;
+    max-width: 100%;
     overflow: hidden;
+    -webkit-mask-image: linear-gradient(black 55%, transparent);
     mask-image: linear-gradient(black 55%, transparent);
 }
 .traffic-skeleton path {
@@ -7100,7 +7128,7 @@ html.a11y-mode #log-loader svg path {
     to { opacity: .43; }
 }
 @media (prefers-reduced-motion: no-preference) {
-    html:not(.perf-mode):not(.a11y-mode) :is(.ui-skeleton, .skeleton-lines, .chart-range-empty.is-loading) {
+    html:not(.perf-mode):not(.a11y-mode) :is(.ui-skeleton, .skeleton-lines, .chart-range-empty.is-loading, [data-block-id="quick_stats_uptime"]:has(#stat_uptime .ui-skeleton) .uptime-ecg-bg) {
         animation: skeleton-pulse 950ms ease-in-out infinite alternate;
     }
 }
