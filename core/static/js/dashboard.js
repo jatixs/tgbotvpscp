@@ -61,6 +61,7 @@ let agentTrafficSnapshot = null;
 let agentAddressData = null;
 let agentIpRequest = null;
 let agentInterfaceSpeeds = {};
+let agentDiskIo = null;
 let nodeResRangeCtl = null;
 let nodeNetRangeCtl = null;
 let resourceCharts = null;
@@ -910,6 +911,26 @@ function renderAgentTraffic() {
 
 }
 
+function formatBootSince(bootTime) {
+    if (!bootTime) return '';
+    const lang = document.documentElement?.lang || undefined;
+    const date = new Date(bootTime * 1000).toLocaleString(lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    return (window.I18N?.web_uptime_since || 'Since {date}').replace('{date}', date);
+}
+
+// Disk throughput comes from cumulative counters, exactly like the network speeds.
+function updateDiskIo(stats) {
+    const el = document.getElementById('stat_disk_io');
+    if (!el || !Number.isFinite(stats.disk_read) || !Number.isFinite(stats.disk_write)) return;
+    const previous = agentDiskIo;
+    const dt = stats.disk_sample_time - (previous?.time || 0);
+    agentDiskIo = { read: stats.disk_read, write: stats.disk_write, time: stats.disk_sample_time };
+    const valid = previous && dt > 0 && dt <= 120 && stats.disk_read >= previous.read && stats.disk_write >= previous.write;
+    const unit = window.I18N?.web_unit_per_sec || '/s';
+    const rate = (now, old) => valid ? formatBytes((now - old) / dt) + unit : '—';
+    el.textContent = '↓ ' + rate(stats.disk_read, previous?.read) + '  ↑ ' + rate(stats.disk_write, previous?.write);
+}
+
 function formatSwapReading(percent) {
     return Number.isFinite(percent) && percent >= 0 && percent <= 100
         ? 'SWAP ' + Number(percent.toFixed(1)) + '%'
@@ -990,6 +1011,7 @@ function updateAgentStatsUI(data) {
                     hintDisk.innerHTML = window.DOMPurify.sanitize(formatProcessList(data.stats.process_disk, title, "text-emerald-500"));
                 }
             }
+            updateDiskIo(data.stats);
             if (progDisk) {
                 progDisk.style.width = data.stats.disk + "%";
                 if (typeof window.SYS_CONFIG !== 'undefined') {
@@ -1020,6 +1042,8 @@ function updateAgentStatsUI(data) {
 
             const uptimeEl = document.getElementById('stat_uptime');
             if (uptimeEl && data.stats.boot_time != null) uptimeEl.innerText = formatUptime(data.stats.boot_time);
+            const sinceEl = document.getElementById('stat_uptime_since');
+            if (sinceEl && data.stats.boot_time) sinceEl.textContent = formatBootSince(data.stats.boot_time);
 
             const avail = data.stats.agent_availability || {};
             renderAgentUptimePills(avail);
@@ -1280,6 +1304,13 @@ function updateChartsColors() {
     const isDark = document.documentElement.classList.contains('dark');
     const gridColor = isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.06)';
     const tickColor = isDark ? '#94a3b8' : '#64748b';
+    if (quickDiskChart) {
+        const diskGrid = isDark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(15, 23, 42, 0.08)';
+        const diskTick = isDark ? '#a6b6d2' : '#52637a';
+        quickDiskChart.options.scales.y.grid.color = diskGrid;
+        quickDiskChart.options.scales.y.ticks.color = diskTick;
+        quickDiskChart.update('none');
+    }
     [agentChart, chartRes, chartNet].forEach(chart => {
         if (chart) {
             chart.options.scales.x.grid.color = 'transparent';
@@ -1342,10 +1373,8 @@ function renderQuickStatChart(canvasId, existingChart, colorRgb, historyKey) {
         if (!dataChanged && !colorChanged) {
             return existingChart;
         }
-        const ctx = canvas.getContext('2d');
         if (colorChanged) {
             existingChart.data.datasets[0].borderColor = colorRgb;
-            existingChart.data.datasets[0].backgroundColor = getGradient(ctx, colorRgb);
         }
         existingChart.data.labels = nextData.map(() => '');
         existingChart.data.datasets[0].data = nextData;
@@ -1353,18 +1382,36 @@ function renderQuickStatChart(canvasId, existingChart, colorRgb, historyKey) {
         return existingChart;
     }
 
+    const isDark = document.documentElement.classList.contains('dark');
+    const tickColor = isDark ? '#a6b6d2' : '#52637a';
+    const gridColor = isDark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(15, 23, 42, 0.08)';
+    let gradient, gradientArea, gradientColor;
+    const dataset = {
+        data: data.slice(),
+        borderColor: colorRgb,
+        borderWidth: 2,
+        backgroundColor({ chart }) {
+            const area = chart.chartArea;
+            if (!area) return 'transparent';
+            const color = dataset.borderColor;
+            if (gradientArea !== area || gradientColor !== color) {
+                gradientColor = color;
+                gradientArea = area;
+                gradient = chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
+                gradient.addColorStop(0, color.replace(')', ', 0.55)').replace('rgb', 'rgba'));
+                gradient.addColorStop(0.65, color.replace(')', ', 0.24)').replace('rgb', 'rgba'));
+                gradient.addColorStop(1, color.replace(')', ', 0.03)').replace('rgb', 'rgba'));
+            }
+            return gradient;
+        },
+        fill: true
+    };
     const ctx = canvas.getContext('2d');
     return new window.Chart(ctx, {
         type: 'line',
         data: {
             labels: data.map(() => ''),
-            datasets: [{
-                data: data.slice(),
-                borderColor: colorRgb,
-                borderWidth: 2,
-                backgroundColor: getGradient(ctx, colorRgb),
-                fill: true
-            }]
+            datasets: [dataset]
         },
         options: {
             responsive: true,
@@ -1372,7 +1419,14 @@ function renderQuickStatChart(canvasId, existingChart, colorRgb, historyKey) {
             animation: document.documentElement.classList.contains('perf-mode') ? false : undefined,
             scales: {
                 x: { display: false },
-                y: { display: false, min: 0, max: 100 }
+                y: {
+                    display: true,
+                    min: 0,
+                    max: 100,
+                    grid: { color: gridColor, drawTicks: false },
+                    border: { display: false, dash: [3, 3] },
+                    ticks: { color: tickColor, stepSize: 50, font: { size: 10 }, padding: 6, callback: n => n + '%' }
+                }
             },
             plugins: { legend: { display: false }, tooltip: { enabled: false } },
             elements: { line: { tension: 0.4 }, point: { radius: 0 } }
@@ -2655,7 +2709,8 @@ function renderNodeNetwork(row, id, stats, animate = false) {
         ? document.getElementById('nodeVolumeHint') : null;
     if (volumeHint) volumeHint.querySelector('[data-interface-name]').textContent = data.name;
     const labels = [];
-    if (data.name) labels.push(data.name);
+    // The modal shows the interface chip in its label row to keep every card two lines tall.
+    if (data.name && !isModal) labels.push(data.name);
     for (const dir of ['rx', 'tx']) {
         const bytes = data[dir];
         const rate = data[`${dir}Speed`];
@@ -2679,6 +2734,11 @@ function renderNodeNetwork(row, id, stats, animate = false) {
     }
     if (card) return;
     if (isModal) {
+        const chip = document.getElementById('modalNodeTrafficIface');
+        if (chip) {
+            chip.hidden = !data.name;
+            chip.textContent = data.name || '';
+        }
         const volumes = labels.splice(-2).join(' ');
         labels.push(volumes);
         row.style.setProperty('--volume-chars', volumes.length);
@@ -2686,7 +2746,7 @@ function renderNodeNetwork(row, id, stats, animate = false) {
     if (row.children.length !== labels.length) {
         row.replaceChildren(...labels.map(() => document.createElement('span')));
     }
-    row.classList.toggle('has-interface', !!data.name);
+    row.classList.toggle('has-interface', !!data.name && !isModal);
     labels.forEach((label, index) => {
         if (row.children[index].textContent !== label) row.children[index].textContent = label;
     });

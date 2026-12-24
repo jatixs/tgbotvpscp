@@ -197,9 +197,8 @@
                             <div class="font-mono text-sm font-bold text-indigo-600 dark:text-indigo-400" id="modalCpu">-</div>
                         </div>
                         <div class="bg-gray-50 dark:bg-black/20 p-3 rounded-xl border border-gray-200 dark:border-white/5 text-center">
-                            <div class="text-[10px] text-gray-500 font-bold uppercase tracking-wider mb-1">{{ web_ram }}</div>
+                            <div class="text-[10px] text-gray-500 font-bold uppercase tracking-wider mb-1 flex items-center justify-center gap-1">{{ web_ram }}<span class="swap-reading" id="modalSwap" hidden></span></div>
                             <div class="font-mono text-sm font-bold text-purple-600 dark:text-purple-400" id="modalRam">-</div>
-                            <div class="swap-reading" id="modalSwap" hidden></div>
                         </div>
                         <div class="bg-gray-50 dark:bg-black/20 p-3 rounded-xl border border-gray-200 dark:border-white/5 text-center">
                             <div class="text-[10px] text-gray-500 font-bold uppercase tracking-wider mb-1">{{ web_disk }}</div>

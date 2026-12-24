@@ -507,6 +507,10 @@ async def _stream_agent_snapshot(response, psutil):
         mem = psutil.virtual_memory()
         disk = psutil.disk_usage(get_host_path("/"))
         freq = psutil.cpu_freq()
+        try:
+            disk_io = psutil.disk_io_counters()
+        except Exception:
+            disk_io = None
         proc_cpu = await asyncio.to_thread(_get_top_processes, "cpu")
         proc_ram = await asyncio.to_thread(_get_top_processes, "ram")
         proc_disk = await _get_top_folders() or await asyncio.to_thread(_get_top_processes, "disk")
@@ -519,6 +523,9 @@ async def _stream_agent_snapshot(response, psutil):
                 "ram_used": mem.total - mem.available,
                 "disk_total": disk.total,
                 "disk_free": disk.free,
+                "disk_read": disk_io.read_bytes if disk_io else None,
+                "disk_write": disk_io.write_bytes if disk_io else None,
+                "disk_sample_time": time.time(),
                 "cpu_freq": freq.current if freq else 0,
                 "process_cpu": proc_cpu,
                 "process_ram": proc_ram,

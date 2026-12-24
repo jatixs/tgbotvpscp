@@ -2326,6 +2326,16 @@ html.perf-mode :is(.network-hint, .availability-hint, .uptime-pill-tooltip) {
     font-size: min(13px, calc(100cqi / (0.63 * var(--volume-chars))));
 }
 
+.node-iface-chip {
+    padding: 0 5px;
+    border-radius: 6px;
+    background: rgb(59 130 246 / 14%);
+    color: #2563eb;
+    font-size: 10px;
+    letter-spacing: 0;
+    text-transform: none;
+}
+.dark .node-iface-chip { color: #93c5fd; }
 .node-network.has-interface span:first-child {
     padding: 1px 6px;
     border-radius: 6px;
@@ -5695,7 +5705,7 @@ body.panel-shell .node-card:hover {
 }
 
 /* Signature Cyber Glow Glass: luminous corner rims + outer bloom + inner light wash */
-.dashboard-block[data-kpi-accent] > *:not(.edit-overlay):not(.resize-handle):not(.size-picker) {
+.dashboard-block[data-kpi-accent] > *:not(.edit-overlay):not(.resize-handle):not(.size-picker):not(.uptime-ecg-bg) {
     position: relative;
     z-index: 1;
 }
@@ -6154,6 +6164,24 @@ html.dark .dashboard-block[data-kpi-accent="disk"]::after {
     text-overflow: ellipsis;
 }
 
+/* One muted detail line under the value keeps every KPI card two-tier and balanced. */
+.kpi-sub {
+    min-height: 1.2em;
+    margin-top: 5px;
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--text-secondary);
+    opacity: 0.85;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+}
+@media (max-width: 380px) {
+    .kpi-sub { font-size: 9.5px; }
+}
+
 /* Explicit cyber colors for KPI values (main.css omits dynamic Tailwind sky utilities in dark mode) */
 #stat_cpu:not(.text-orange-500):not(.text-red-600) {
     color: #0284c7 !important;
@@ -6284,6 +6312,214 @@ html.dark #stat_disk:not(.text-orange-500):not(.text-red-600) {
     display: block !important;
     height: 64px !important;
     margin-top: auto !important;
+}
+
+.kpi-card:is([data-block-id="quick_stats_uptime"], [data-block-id="quick_stats_disk"]):not([data-current-size="small"]) {
+    padding: 16px 18px 15px !important;
+    gap: 12px;
+}
+
+.kpi-card:is([data-block-id="quick_stats_uptime"], [data-block-id="quick_stats_disk"]):not([data-current-size="small"]) .kpi-label {
+    font-size: 11.5px;
+    margin-bottom: 4px;
+}
+
+.kpi-card:is([data-block-id="quick_stats_uptime"], [data-block-id="quick_stats_disk"]):not([data-current-size="small"]) .kpi-value {
+    font-size: clamp(24px, 2.2vw, 32px);
+    line-height: 1.12;
+}
+
+.kpi-card:is([data-block-id="quick_stats_uptime"], [data-block-id="quick_stats_disk"]):not([data-current-size="small"]) .kpi-value > span {
+    font-size: 13px !important;
+}
+
+.kpi-card:is([data-block-id="quick_stats_uptime"], [data-block-id="quick_stats_disk"]):not([data-current-size="small"]) .kpi-sub {
+    margin-top: 6px;
+    font-size: 12px;
+}
+
+.kpi-card:is([data-block-id="quick_stats_uptime"], [data-block-id="quick_stats_disk"]):not([data-current-size="small"]) .kpi-icon-box {
+    width: 42px;
+    height: 42px;
+    border-radius: 13px;
+}
+
+.kpi-card:is([data-block-id="quick_stats_uptime"], [data-block-id="quick_stats_disk"]):not([data-current-size="small"]) .kpi-icon-box svg {
+    width: 21px !important;
+    height: 21px !important;
+}
+
+.kpi-card[data-block-id="quick_stats_uptime"]:not([data-current-size="small"]) .quick-stat-chart {
+    display: flex !important;
+    flex-direction: column;
+    justify-content: flex-end;
+    flex: 1 1 auto;
+    height: auto !important;
+    margin-top: 4px !important;
+}
+
+.kpi-card[data-block-id="quick_stats_uptime"]:not([data-current-size="small"]) .uptime-summary {
+    font-size: 11.5px;
+    line-height: 1.35;
+    margin-bottom: 8px;
+}
+
+.kpi-card[data-block-id="quick_stats_uptime"]:not([data-current-size="small"]) #uptime_percent_label {
+    font-size: 13px;
+    line-height: 1.35;
+}
+
+.kpi-card[data-block-id="quick_stats_uptime"]:not([data-current-size="small"]) .uptime-pills-row {
+    gap: 4px;
+}
+
+.kpi-card[data-block-id="quick_stats_uptime"]:not([data-current-size="small"]) .quick-stat-chart > .uptime-pills-row {
+    flex: 0 0 auto;
+    height: 32px;
+}
+
+.kpi-card[data-block-id="quick_stats_uptime"]:not([data-current-size="small"]) :is(.uptime-pill, .uptime-history-skeleton > span) {
+    height: 28px;
+    border-radius: 5px;
+}
+
+.kpi-card[data-block-id="quick_stats_uptime"]:not([data-current-size="small"]) .quick-stat-chart > div:last-child {
+    font-size: 11px;
+    margin-top: 6px;
+}
+
+.kpi-card[data-block-id="quick_stats_disk"]:not([data-current-size="small"]) .quick-stat-chart {
+    display: block !important;
+    position: relative;
+    flex: 1 1 0;
+    min-height: 120px;
+    height: auto !important;
+    margin-top: 4px !important;
+}
+
+/* Ambient ECG heartbeat pulse behind the Uptime KPI card */
+.uptime-ecg-bg {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    overflow: hidden;
+    border-radius: inherit;
+    color: #7c3aed;
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 14%, #000 86%, transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0%, #000 14%, #000 86%, transparent 100%);
+}
+
+.kpi-card[data-block-id="quick_stats_uptime"][data-current-size="small"] .uptime-ecg-bg {
+    -webkit-mask-image: linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.25) 32%, #000 54%, #000 88%, transparent 100%);
+    mask-image: linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.25) 32%, #000 54%, #000 88%, transparent 100%);
+}
+
+html.dark .uptime-ecg-bg {
+    color: #a78bfa;
+}
+
+.uptime-ecg-svg {
+    position: absolute;
+    left: 0;
+    top: 46%;
+    width: 100%;
+    height: 46px;
+    overflow: visible;
+}
+
+.kpi-card[data-block-id="quick_stats_uptime"]:not([data-current-size="small"]) .uptime-ecg-svg {
+    top: 33%;
+    height: 92px;
+}
+
+@media (max-width: 1023px) {
+    #dashboardBlocksContainer:not(.has-custom-layout) .kpi-card[data-block-id="quick_stats_uptime"] .uptime-ecg-bg {
+        -webkit-mask-image: linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.25) 32%, #000 54%, #000 88%, transparent 100%);
+        mask-image: linear-gradient(to right, transparent 0%, rgba(0, 0, 0, 0.25) 32%, #000 54%, #000 88%, transparent 100%);
+    }
+
+    #dashboardBlocksContainer:not(.has-custom-layout) .kpi-card[data-block-id="quick_stats_uptime"] .uptime-ecg-svg {
+        top: 16%;
+        height: 52px;
+    }
+}
+
+.uptime-ecg-svg path {
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+}
+
+.uptime-ecg-base {
+    stroke-width: 1.25;
+    opacity: 0.11;
+}
+
+html.dark .uptime-ecg-base {
+    opacity: 0.15;
+}
+
+.uptime-ecg-glow,
+.uptime-ecg-pulse {
+    stroke-dasharray: 24 100;
+    stroke-dashoffset: 24;
+    opacity: 0;
+}
+
+.uptime-ecg-glow {
+    stroke-width: 5.5;
+}
+
+.uptime-ecg-pulse {
+    stroke-width: 1.75;
+}
+
+@keyframes uptime-ecg-sweep {
+    0% {
+        stroke-dashoffset: 24;
+        opacity: 0;
+    }
+    8% {
+        opacity: var(--ecg-peak-opacity, 0.75);
+    }
+    74% {
+        opacity: var(--ecg-peak-opacity, 0.75);
+    }
+    86% {
+        stroke-dashoffset: -100;
+        opacity: 0;
+    }
+    100% {
+        stroke-dashoffset: -100;
+        opacity: 0;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    html:not(.perf-mode):not(.a11y-mode) .uptime-ecg-glow {
+        --ecg-peak-opacity: 0.18;
+        animation: uptime-ecg-sweep 3.8s linear infinite;
+    }
+
+    html.dark:not(.perf-mode):not(.a11y-mode) .uptime-ecg-glow {
+        --ecg-peak-opacity: 0.28;
+    }
+
+    html:not(.perf-mode):not(.a11y-mode) .uptime-ecg-pulse {
+        --ecg-peak-opacity: 0.55;
+        animation: uptime-ecg-sweep 3.8s linear infinite;
+    }
+
+    html.dark:not(.perf-mode):not(.a11y-mode) .uptime-ecg-pulse {
+        --ecg-peak-opacity: 0.82;
+        filter: drop-shadow(0 0 5px rgba(167, 139, 250, 0.75));
+    }
+}
+
+html.perf-mode .uptime-ecg-bg {
+    display: none;
 }
 
 .kpi-card[data-block-id="quick_stats_uptime"][data-current-size="small"] .quick-stat-bar {
@@ -6747,6 +6983,10 @@ body.panel-shell textarea:focus {
         text-align: center;
     }
     #uptime_downtime_label { text-align: right; }
+}
+#stat_uptime {
+    height: 1.15em;
+    line-height: 1.15;
 }
 #stat_uptime .ui-skeleton {
     font-size: inherit !important;

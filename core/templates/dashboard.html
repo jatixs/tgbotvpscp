@@ -74,6 +74,13 @@
             </div>
             <div data-block-id="quick_stats_uptime" data-default-size="small" data-current-size="small" data-kpi-accent="uptime" class="dashboard-block kpi-card relative col-span-12 sm:col-span-6 lg:col-span-3 lg:row-span-1 bg-white/60 dark:bg-white/5 backdrop-blur-md border border-white/40 dark:border-white/10 rounded-2xl p-5 shadow-lg dark:shadow-none flex flex-col justify-between h-32 overflow-hidden group hover:scale-[1.02] transition-all duration-300 cursor-help"
                 onclick="toggleHint(event, 'hint-uptime')">
+                <div class="uptime-ecg-bg" aria-hidden="true">
+                    <svg class="uptime-ecg-svg" viewBox="0 0 400 80" preserveAspectRatio="none" fill="none">
+                        <path class="uptime-ecg-base" pathLength="100" d="M0 46 H52 C58 46 60 40 66 40 C72 40 74 46 80 46 H88 L93 52 L101 14 L109 64 L115 46 H124 C131 46 134 34 142 34 C150 34 153 46 161 46 H232 C238 46 240 40 246 40 C252 40 254 46 260 46 H268 L273 52 L281 14 L289 64 L295 46 H304 C311 46 314 34 322 34 C330 34 333 46 341 46 H400" />
+                        <path class="uptime-ecg-glow" pathLength="100" d="M0 46 H52 C58 46 60 40 66 40 C72 40 74 46 80 46 H88 L93 52 L101 14 L109 64 L115 46 H124 C131 46 134 34 142 34 C150 34 153 46 161 46 H232 C238 46 240 40 246 40 C252 40 254 46 260 46 H268 L273 52 L281 14 L289 64 L295 46 H304 C311 46 314 34 322 34 C330 34 333 46 341 46 H400" />
+                        <path class="uptime-ecg-pulse" pathLength="100" d="M0 46 H52 C58 46 60 40 66 40 C72 40 74 46 80 46 H88 L93 52 L101 14 L109 64 L115 46 H124 C131 46 134 34 142 34 C150 34 153 46 161 46 H232 C238 46 240 40 246 40 C252 40 254 46 260 46 H268 L273 52 L281 14 L289 64 L295 46 H304 C311 46 314 34 322 34 C330 34 333 46 341 46 H400" />
+                    </svg>
+                </div>
                 <div class="flex justify-between items-start gap-2">
                     <div class="min-w-0">
                         <div class="flex items-center gap-1">
@@ -81,6 +88,7 @@
                             <div id="hint-uptime" class="hidden"></div>
                         </div>
                         <h3 class="kpi-value text-gray-900 dark:text-white" id="stat_uptime"><span class="ui-skeleton" aria-hidden="true"></span></h3>
+                        <p class="kpi-sub" id="stat_uptime_since"></p>
                     </div>
                     <div class="kpi-icon-box kpi-icon-uptime">
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -193,6 +201,7 @@
                             <div id="hint-disk" class="hidden">{{ web_hint_disk_usage }}</div>
                         </div>
                         <h3 class="kpi-value text-emerald-600 dark:text-emerald-400" id="stat_disk"><span class="ui-skeleton" aria-hidden="true"></span></h3>
+                        <p class="kpi-sub" id="stat_disk_io"></p>
                     </div>
                     <div id="icon-disk" class="kpi-icon-box kpi-icon-disk relative">
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4.5 w-4.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -772,11 +781,9 @@
                     </div>
                     <div
                         class="bg-gray-50 dark:bg-black/20 p-2.5 rounded-xl border border-gray-200 dark:border-white/5 text-center">
-                        <div class="text-[10px] text-gray-500 font-bold uppercase tracking-wider mb-1">{{ web_ram }}
-                        </div>
+                        <div class="text-[10px] text-gray-500 font-bold uppercase tracking-wider mb-1 flex items-center justify-center gap-1">{{ web_ram }}<span class="swap-reading" id="modalNodeSwap" hidden></span></div>
                         <div class="font-mono text-xs sm:text-sm font-bold text-purple-600 dark:text-purple-400 truncate"
                             id="modalNodeRam">-</div>
-                        <div class="swap-reading" id="modalNodeSwap" hidden></div>
                     </div>
                     <div
                         class="bg-gray-50 dark:bg-black/20 p-2.5 rounded-xl border border-gray-200 dark:border-white/5 text-center">
@@ -793,6 +800,7 @@
                             <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3 text-blue-400 dark:text-blue-500 opacity-80" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                             </svg>
+                            <span class="node-iface-chip" id="modalNodeTrafficIface" hidden></span>
                         </div>
                         <div class="node-network justify-center"
                             id="modalNodeTraffic">-</div>
