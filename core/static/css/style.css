@@ -7032,6 +7032,11 @@ html.a11y-mode #log-loader svg path {
         linear-gradient(90deg, var(--grid-line) 1px, transparent 1px) 0 0 / 16.6667% 100%;
     border-bottom: 1px solid var(--grid-line);
 }
+@media (max-width: 1023px), (pointer: coarse) and (hover: none) {
+    .chart-range-empty.is-loading:has(.traffic-skeleton) {
+        inset: var(--network-plot-inset, 12% 6%);
+    }
+}
 .traffic-skeleton {
     position: absolute;
     inset: 0;

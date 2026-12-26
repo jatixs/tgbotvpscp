@@ -1475,6 +1475,18 @@ function renderAgentChart(series, animate = true) {
     agentChart = renderHistoryChart('agentChart', agentChart, series, animate);
 }
 
+// Axis gutters change with the selected period, tick labels and viewport size.
+const networkSkeletonPlugin = {
+    id: 'networkSkeleton',
+    afterLayout({ canvas, chartArea, width, height }) {
+        const overlay = canvas.parentElement?.querySelector('.chart-range-empty.is-loading');
+        if (!overlay || !chartArea) return;
+        const { top, right, bottom, left } = chartArea;
+        overlay.style.setProperty('--network-plot-inset',
+            `${top}px ${width - right}px ${height - bottom}px ${left}px`);
+    }
+};
+
 function renderHistoryChart(canvasId, chart, series, animate, resources = false) {
     const canvas = document.getElementById(canvasId);
     if (!canvas) return chart;
@@ -1630,8 +1642,10 @@ function renderHistoryChart(canvasId, chart, series, animate, resources = false)
                 pointBackgroundColor: '#ef4444', fill: true, tension: 0.35
             });
         }
+        const plugins = [window.liveSeriesPlugin];
+        if (!resources) plugins.push(networkSkeletonPlugin);
         chart = new window.Chart(ctx, {
-            type: 'line', plugins: [window.liveSeriesPlugin], data: { labels, datasets }, options: opts
+            type: 'line', plugins, data: { labels, datasets }, options: opts
         });
         chart.__chartTimeWindow = series.timeWindow;
         if (window.attachChartInteractions) window.attachChartInteractions(chart, canvasId);
