@@ -3533,6 +3533,25 @@ html[data-panel-navigating]::view-transition-new(panel-main) {
     animation: var(--panel-transition-duration) var(--panel-transition-easing) both panelMainIn;
 }
 
+/* One viewport snapshot avoids resizing tall pages and fading the mobile header twice. */
+@media (max-width: 1023px) {
+    html[data-panel-navigating] :is(main[data-panel-page], .app-topbar, #mobileSettingsDropdown .more-sheet-card) {
+        view-transition-name: none !important;
+    }
+    html[data-panel-navigating]::view-transition-group(root) {
+        animation: none;
+    }
+    html[data-panel-navigating]::view-transition-new(root) {
+        animation: panelMobileIn 180ms ease-out both !important;
+    }
+    main.panel-page-enter { animation: panelMobileIn 180ms ease-out backwards; }
+    main[data-panel-page] .lazy-block.is-visible { will-change: auto; }
+}
+@keyframes panelMobileIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
 @keyframes panelHeaderOut {
     0% { opacity: 1; }
     45%, 100% { opacity: 0; }

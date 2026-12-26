@@ -190,10 +190,11 @@
 
     function scheduleNavigation(href) {
         clearTimeout(navigationTimer);
+        // Coalesce taps in the same task without delaying the mobile request.
         navigationTimer = setTimeout(() => {
             navigationTimer = null;
             navigate(href);
-        }, 120);
+        }, window.innerWidth < 1024 ? 0 : 120);
     }
 
     function normalizePath(pathname) {
@@ -309,6 +310,11 @@
             if (!main || !nav || main.dataset.panelPage !== expectedPage) throw new Error('Unexpected page');
             if (controller.signal.aborted) return;
 
+            // Reveal cards with the page, before the browser captures the new frame.
+            if (window.innerWidth < 1024) {
+                main.querySelectorAll('.lazy-block').forEach(block => block.classList.add('is-visible'));
+            }
+
             const targetModalId = expectedPage ? Reflect.get(modalIdMap, expectedPage) : undefined;
             const sections = [main, nav, targetModalId ? doc.getElementById(targetModalId) : null].filter(Boolean);
             sections.forEach(section => {
@@ -413,8 +419,6 @@
             if (controller.signal.aborted) return;
             const newMain = document.querySelector('main');
             if (newMain && !hasViewTransitions && !isPerfMode) {
-                newMain.classList.remove('panel-page-enter');
-                void newMain.offsetWidth;
                 newMain.classList.add('panel-page-enter');
             }
         } catch (error) {
