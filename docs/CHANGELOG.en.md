@@ -6,7 +6,11 @@
 
 ## [1.29.0]
 
+> **Upgrading from 1.28.2.** Make a backup. Update the agent first with `deploy_en.sh`, then run the installer once on each older node to update its client. Check that each node receives a signed response from the agent.
+
 ### 🚀 Added
+* **The Server Uptime card** pulses whenever the agent sends new statistics. The left peak shows CPU load and the right peak shows RAM usage. The pulse stops if updates stop arriving. The card also shows the server’s boot date and time below the uptime.
+* **The Disk card** shows current read and write speeds calculated from consecutive samples.
 * **CPU and RAM history** is now available in the agent’s dashboard cards. Each card independently supports the same 10 periods as the traffic chart, from 3 minutes to 7 days. The dashboard remembers each selection and updates both charts over one connection.
 * **SWAP usage** appears alongside RAM for the agent and nodes. A dashed amber line shows the percentage of swap space in use. RAM and SWAP percentages are calculated separately. The chart leaves gaps when swap is disabled or readings are unavailable and displays measured values of 0%.
 * **On upgrade**, the dashboard adds a SWAP field to the existing database and preserves resource history. Collection starts once the agent and the relevant node clients are updated. Earlier SWAP readings are unavailable.
@@ -14,23 +18,30 @@
 * **Global WebUI Search:** Added search for panel sections, commands, nodes and services on the current page via `Ctrl+K` (`⌘K` on Mac) or Search in the More menu, with support for typos, transposed letters, transliteration and incorrect keyboard layouts.
 * **Plugin Management:** Administrators can enable or disable installed extensions from `custom/` individually or in groups without restarting the bot. Plugin state is synchronized across Telegram and the WebUI.
 * **Billing Period Widget:** Added a customizable dashboard card displaying payment status and the server renewal date.
-* **Node Installation Modes:** Node clients support Docker and Systemd with Root and Secure profiles. Confirmed client updates work in all four modes.
+* **Node installation modes.** Node clients support Docker and Systemd with Root and Secure profiles. Confirmed client updates work in all four modes. Docker clients report host CPU, RAM, network traffic and uptime, but disk usage reflects the container filesystem. Managing host services, listing processes, rebooting and updating the OS require Systemd.
 
 ### 🐛 Fixed
-* **Dashboard loading** is more stable on hard refresh. CPU and RAM cards retain their dimensions and show the same animated loading skeleton as the traffic chart until readings arrive.
-* **The period menu** opens beside its button without briefly flashing elsewhere. The expanded chart keeps all scale labels from 0% to 100% inside the window.
+* **Network Activity chart.** When switching periods on phones and tablets, the loading animation stays inside the plot area and leaves the axis labels visible.
+* **WebUI on narrow screens.** The dashboard no longer scrolls horizontally or cuts off CPU and disk readings. Settings buttons and the selected ping target have room for their labels. In landscape mode, the SSH connection form scrolls so the Connect button stays within reach.
+* **WebUI sessions.** Signing out in the Telegram Mini App no longer triggers an automatic sign-in or a session expiry message. The panel rechecks the session when the browser restores a cached page from its history.
 * **Telegram sign-in** uses a local widget with an allowlist of destinations and a predefined authentication callback. The installer preserves this version when downloading dependencies.
 * **Node Database Migration:** Migrating from `nodes.db` to `node.db` preserves the latest SQLite WAL entries and creates a verified backup before renaming the file.
-* **Node Backups:** Fixed empty archives after the database rename. Backups include committed changes from the SQLite WAL. Restore checks database integrity and schema compatibility.
+* **Node backups.** Fixed empty archives after the database rename. Backups include committed changes from the SQLite WAL. Restore accepts both `nodes.db` and `node.db` and checks integrity and schema compatibility before replacing the current database.
 * **Agent Updates:** Fixed Systemd restarts after updates from Telegram and the WebUI. The new version must receive a successful Telegram polling response and keep running for five more seconds. Startup failures trigger a rollback.
-* **Node Update Status:** The agent confirms success on a subsequent heartbeat after the node verifies the signed response and completes startup. A lost response no longer triggers a false success notification.
+* **Node updates.** The agent confirms success on a subsequent heartbeat after the node verifies the signed response and completes startup. A lost response no longer triggers a false success notification. If the new client exits during startup or fails to confirm startup within 120 seconds, the previous version is restored.
 * **Local Change Detection Before Updates:** System files are compared against the installed revision — incoming changes are no longer reported as local edits.
 * **Fresh Installations:** Fixed false APT lock detection caused by the background `unattended-upgrade-shutdown` process on systems without `fuser`.
 
 ### ✨ Changed
+* **Settings backups** include a consistent snapshot of the live `bot.db` database with the latest committed changes. Restore checks database integrity and schema compatibility before replacing the current database.
+* **Node network interfaces.** The panel remembers the selected interface separately for each node and synchronizes the choice across browser tabs. Changing one node’s interface leaves the others unchanged.
+* **Dashboard layout.** Visible cards share the available row width according to their selected sizes. Dragging a card preserves its size. The editor previews the resulting widths as percentages and explains why a card may still fill the row after a size change.
+* **Mobile navigation.** The panel requests the next page without the previous 120 ms delay. The header and cards appear together in a single transition.
+* **CPU and RAM thresholds.** The card background, border and chart turn orange at the warning threshold and red under critical load. The original colors return when usage falls below the threshold.
+* **Installation and recovery.** The installer checks free disk space and prevents concurrent runs. Before modifying an existing installation, it saves a snapshot and attempts to restore files and services if deployment fails. Update Docker agents on the host with `deploy_en.sh`. Systemd agents still support updates from Telegram and the WebUI.
 * **Resource cards** adapt to desktops, tablets and phones. In size S, a horizontal line animates into a miniature chart. Hovering reveals a magnifier over a softly shaded background. Clicking or tapping opens the full chart with the selected period. Sizes M, STD, W and L offer period selection, tooltips, zoom and reset directly in the card. The menu and magnifier match the resource color.
 * **Service controls** check the target name and type against the list of managed Systemd services and Docker containers. Nodes validate the server’s public IP address and port before starting an iPerf test.
-* **Documentation** now includes an updated WebUI screenshot. The temporary resource card preview was removed once the charts were integrated into the dashboard.
+* **Documentation.** Updated the WebUI screenshot and the Telegram and WebUI plugin guides. The [Operations Center guide](OPERATIONS.en.md) is now available in English.
 * **Removal:** The installer saves a backup by default. Removing the current installation without keeping a copy requires typing `DELETE`.
 * **PWA Updates:** Activating a new version clears outdated dashboard caches while preserving caches from other applications.
 * **WebUI Redesign & Responsive Navigation:** Refreshed all pages across light, dark and AMOLED themes. On desktop, the sidebar can be pinned, expanded on hover or collapsed to icons; on phones and tablets, the bottom navigation can be pinned, hidden on downward scrolling or displayed without text labels.
