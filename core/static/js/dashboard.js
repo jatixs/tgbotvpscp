@@ -945,6 +945,35 @@ function updateSwapReading(id, percent) {
     el.textContent = text;
 }
 
+function updateUptimePulse(stats) {
+    const svg = document.querySelector('.uptime-ecg-svg');
+    if (!svg) return;
+
+    // Both peaks rise from y=46. Keep idle (10 units) distinct from missing (flat).
+    function beat(x, value) {
+        if (!Number.isFinite(value)) return '';
+        const height = 10 + Math.round(30 * Math.min(100, Math.max(0, value)) / 100);
+        return `H${x} c6 0 8 -5 14 -5 s8 5 14 5 h8 l5 6 L${x + 49} ${46 - height} l8 ${height + 12} 6 -12 h9 c7 0 10 -8 18 -8 s11 8 19 8`;
+    }
+    const trace = `M0 46 ${beat(52, stats.cpu)} ${beat(232, stats.ram)} H400`;
+    svg.querySelectorAll('path').forEach(path => path.setAttribute('d', trace));
+    if (!svg.animate || !svg.getAnimations) return;
+    const layers = svg.querySelectorAll('.uptime-ecg-glow, .uptime-ecg-pulse');
+    layers.forEach(path => path.getAnimations().forEach(animation => animation.cancel()));
+    if (document.hidden || document.documentElement.matches('.perf-mode, .a11y-mode')
+        || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    // One sweep per agent_stats event. A stalled stream cannot produce another beat.
+    for (const path of layers) {
+        path.animate([
+            { strokeDashoffset: '24', opacity: 0 },
+            { offset: 0.08, opacity: 'var(--ecg-peak-opacity)' },
+            { offset: 0.86, opacity: 'var(--ecg-peak-opacity)' },
+            { strokeDashoffset: '-100', opacity: 0 }
+        ], 2400);
+    }
+}
+
 function updateAgentStatsUI(data) {
     try {
         const freeIcon = `<svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3 inline mb-0.5 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>`;
@@ -1041,7 +1070,10 @@ function updateAgentStatsUI(data) {
             renderAgentTraffic();
 
             const uptimeEl = document.getElementById('stat_uptime');
-            if (uptimeEl && data.stats.boot_time != null) uptimeEl.innerText = formatUptime(data.stats.boot_time);
+            if (uptimeEl && data.stats.boot_time != null) {
+                uptimeEl.innerText = formatUptime(data.stats.boot_time);
+                updateUptimePulse(data.stats);
+            }
             const sinceEl = document.getElementById('stat_uptime_since');
             if (sinceEl && data.stats.boot_time) sinceEl.textContent = formatBootSince(data.stats.boot_time);
 
@@ -1059,6 +1091,7 @@ function updateAgentStatsUI(data) {
                     </div>`;
 
                 hintUptime.innerHTML = window.DOMPurify.sanitize(`
+                    <p class="text-xs text-gray-500 dark:text-gray-400">${escapeHtml(window.I18N?.web_uptime_pulse || 'Each sweep marks a server update. Left peak: CPU load. Right peak: RAM usage.')}</p>
                     <div class="flex flex-col divide-y divide-gray-100 dark:divide-white/5 mt-2">
                         ${mkRow(window.I18N?.web_agent_uptime_os || 'Current OS Uptime', data.stats.boot_time ? formatUptime(data.stats.boot_time) : '—')}
                         ${mkRow(window.I18N?.web_nodes_monitor_last_outage || 'Last outage', fmtDt(avail.last_downtime_at))}
@@ -3973,6 +4006,44 @@ document.addEventListener('app:action:toggle-service-managed', e => {
 });
 const SIZES_ORDER = ['small', 'medium', 'standard', 'wide', 'large'];
 
+// Predict the flex row after saving, without resizing live charts to test each option.
+function dashboardSizePreview(block) {
+    const grid = block.parentElement;
+    const width = grid.clientWidth;
+    const gap = parseFloat(getComputedStyle(grid).columnGap);
+    const cards = [...grid.children].filter(card => card.matches('.dashboard-block') && card.offsetWidth);
+    const weights = cards.map(card => Number(getComputedStyle(card).getPropertyValue('--card-' + card.dataset.currentSize)));
+    const index = cards.indexOf(block);
+    const style = getComputedStyle(block);
+    const capacity = Number(style.getPropertyValue('--card-large'));
+    return Object.fromEntries(SIZES_ORDER.map(size => {
+        const weight = Number(style.getPropertyValue('--card-' + size));
+        let used = 0;
+        for (let i = 0; i < cards.length; i++) {
+            const next = i === index ? weight : weights[i];
+            if (used + next > capacity) {
+                if (i > index) break;
+                used = 0;
+            }
+            used += next;
+        }
+        const pixels = (width + gap) * weight / used - gap;
+        return [size, Math.round(100 * pixels / width) + '%'];
+    }));
+}
+
+function explainUnchangedWidth(block, previousSize, previousWidth) {
+    if (block.dataset.currentSize === previousSize || Math.abs(block.offsetWidth - previousWidth) > 1) return;
+    const ru = document.documentElement.lang === 'ru';
+    const singleColumn = window.innerWidth < 1024 && (!block.classList.contains('kpi-card') || window.innerWidth < 360);
+    const message = singleColumn
+        ? (ru ? 'Размер сохранён. На этом экране карточка занимает всю строку.'
+              : 'Size saved. This card uses the full row on this screen.')
+        : (ru ? 'Размер сохранён. Карточка осталась одна в ряду и заняла всю ширину. Для двух карточек уменьшите одну из них.'
+              : 'Size saved. The card still fills the row on its own. Reduce either card’s size to fit both side by side.');
+    window.showToast?.(message, { key: 'dashboard-size' });
+}
+
 let isDashboardEditMode = false;
 let dashboardSortable = null;
 
@@ -4039,60 +4110,6 @@ function saveDashboardLayout() {
     if (container) container.classList.add('has-custom-layout');
 }
 
-function autoSizeMovedBlock(item) {
-    const blocks = Array.from(document.querySelectorAll('.dashboard-block:not(.hidden-block)'));
-    const spanOf = (size) => size === 'small' ? 3 : size === 'medium' ? 4 : size === 'standard' ? 6 : size === 'wide' ? 8 : 12;
-
-    const currentSize = item.getAttribute('data-current-size');
-    const currentSpan = spanOf(currentSize);
-
-    // Walk only the blocks preceding the dropped item (in its new position) to find
-    // how much of its actual row is already occupied, mirroring CSS grid auto-flow.
-    let rowSpace = 0;
-    let smallsInRow = 0;
-    for (const b of blocks) {
-        if (b === item) break;
-        const span = spanOf(b.getAttribute('data-current-size'));
-        if (rowSpace + span > 12) {
-            // This block wraps to a new row — reset counters
-            rowSpace = span;
-            smallsInRow = (b.getAttribute('data-current-size') === 'small') ? 1 : 0;
-        } else {
-            rowSpace += span;
-            if (b.getAttribute('data-current-size') === 'small') smallsInRow++;
-        }
-    }
-
-    // If preceding blocks fill the row exactly, the dropped item starts a new row
-    if (rowSpace >= 12) {
-        rowSpace = 0;
-        smallsInRow = 0;
-    }
-
-    const remaining = 12 - rowSpace;
-
-    // If the block already fits in the remaining space, keep its size
-    if (currentSpan <= remaining) return;
-
-    // Don't resize small blocks if the row already has 4 smalls (full row of smalls)
-    if (currentSize === 'small' && smallsInRow >= 4) return;
-
-    // Block doesn't fit — resize to the remaining space
-    let newSize = 'standard';
-    if (remaining <= 3) newSize = 'small';
-    else if (remaining <= 4) newSize = 'medium';
-    else if (remaining <= 6) newSize = 'standard';
-    else if (remaining <= 8) newSize = 'wide';
-    else newSize = 'large';
-    
-    item.setAttribute('data-current-size', newSize);
-    Object.values(DASHBOARD_SIZES).forEach(cls => {
-        cls.split(' ').forEach(c => item.classList.remove(c));
-    });
-    DASHBOARD_SIZES[newSize].split(' ').forEach(c => item.classList.add(c));
-    setTimeout(() => updateQuickStatCharts(), 160);
-}
-
 function toggleDashboardEditMode() {
     const container = document.getElementById('dashboardBlocksContainer');
     const panel = document.getElementById('hiddenBlocksPanel');
@@ -4128,10 +4145,7 @@ function toggleDashboardEditMode() {
                 filter: 'button',
                 preventOnFilter: false,
                 ghostClass: 'opacity-50',
-                onEnd: function(evt) {
-                    if (window.innerWidth >= 640) {
-                        autoSizeMovedBlock(evt.item);
-                    }
+                onEnd: function () {
                     saveDashboardLayout();
                     applyDashboardLayout();
                 }
@@ -4182,8 +4196,9 @@ function showSizePickerOverlay(e, btn) {
     const lblSize = widgetEditors.get(block)?.sizeLabel || ((typeof window.I18N !== 'undefined' && window.I18N.web_widget_size) ? window.I18N.web_widget_size : 'Размер');
 
     const sizeLabels = { small: 'S', medium: 'M', standard: 'STD', wide: 'W', large: 'L' };
-    const sizeFractions = { small: '3/12', medium: '4/12', standard: '6/12', wide: '8/12', large: '12/12' };
-    const sizeWidths = { small: '25%', medium: '33.3%', standard: '50%', wide: '66.6%', large: '100%' };
+    const preview = widgetEditors.has(block) ? null : dashboardSizePreview(block);
+    const sizeFractions = preview || { small: '3/12', medium: '4/12', standard: '6/12', wide: '8/12', large: '12/12' };
+    const sizeWidths = preview || { small: '25%', medium: '33.3%', standard: '50%', wide: '66.6%', large: '100%' };
 
     let itemsHtml = SIZES_ORDER.map(size => {
         const isActive = size === currentSize;
@@ -4233,6 +4248,8 @@ function applyPickedSize(e, size) {
         picker?.remove();
         return;
     }
+    const previousSize = block.dataset.currentSize;
+    const previousWidth = block.offsetWidth;
     block.setAttribute('data-current-size', size);
     Object.values(DASHBOARD_SIZES).forEach(classes => {
         classes.split(' ').forEach(cls => block.classList.remove(cls));
@@ -4245,6 +4262,7 @@ function applyPickedSize(e, size) {
 
     saveDashboardLayout();
     if (picker) picker.remove();
+    explainUnchangedWidth(block, previousSize, previousWidth);
 }
 
 function closeSizePicker(e) {
@@ -4258,6 +4276,7 @@ function closeSizePicker(e) {
 
 // --- Resize Handles (drag-to-resize) ---
 function initResizeHandle(handle, block) {
+    let previousSize, previousWidth;
     let startX = 0;
     let startWidth = 0;
     let containerWidth = 0;
@@ -4271,6 +4290,13 @@ function initResizeHandle(handle, block) {
         containerWidth = container.getBoundingClientRect().width;
         startX = e.clientX;
         startWidth = block.getBoundingClientRect().width;
+        previousSize = block.dataset.currentSize;
+        previousWidth = block.offsetWidth;
+        // A sparse row can stretch a small card to full width. Resize from its saved weight.
+        if (window.innerWidth >= 1024 && !widgetEditors.has(block)) {
+            const span = Number(getComputedStyle(block).getPropertyValue('--card-span'));
+            if (span) startWidth = containerWidth * span / 20;
+        }
         document.body.style.cursor = 'col-resize';
         document.body.style.userSelect = 'none';
         block.classList.add('is-resizing');
@@ -4314,6 +4340,7 @@ function initResizeHandle(handle, block) {
         if (widgetEditors.has(block)) return;
         setTimeout(() => updateQuickStatCharts(), 160);
         saveDashboardLayout();
+        explainUnchangedWidth(block, previousSize, previousWidth);
     }
 
     handle.addEventListener('pointerdown', onPointerDown);

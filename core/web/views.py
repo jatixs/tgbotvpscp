@@ -923,6 +923,7 @@ async def handle_dashboard(request: web.Request) -> web.StreamResponse:
             "web_top_ram": _("web_top_ram", lang),
             "web_top_disk": _("web_top_disk", lang),
             "web_uptime_since": _("web_uptime_since", lang),
+            "web_uptime_pulse": _("web_uptime_pulse", lang),
             "web_unit_per_sec": _("web_unit_per_sec", lang),
             "web_hint_traffic_in": _("web_hint_traffic_in", lang),
             "web_hint_traffic_out": _("web_hint_traffic_out", lang),

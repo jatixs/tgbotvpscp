@@ -5915,53 +5915,49 @@ html.dark .dashboard-block[data-kpi-accent="disk"]::after {
     background: radial-gradient(240px circle at 10% 8%, rgba(52, 211, 153, 0.16), transparent 62%), radial-gradient(220px circle at 90% 92%, rgba(16, 185, 129, 0.13), transparent 60%);
 }
 
-/* --- 20-Column Smart Dashboard Grid (Supports 5 KPIs OR 4 KPIs in 1 row without gap blowup) --- */
+/* Preferred widths include a share of the gap. Each row redistributes its
+   unused space by weight, without changing the saved size or card order. */
 #dashboardBlocksContainer {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-    grid-auto-flow: dense;
+    --card-gap: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: var(--card-gap);
     padding-bottom: 16px;
 }
 
-@media (max-width: 1023px) {
-    #dashboardBlocksContainer.edit-mode {
-        padding-bottom: 190px !important;
-    }
+#dashboardBlocksContainer > .dashboard-block {
+    --card-small: 20;
+    --card-medium: 20;
+    --card-standard: 20;
+    --card-wide: 20;
+    --card-large: 20;
+    --card-span: var(--card-large);
+    /* Leave a subpixel margin for rounding before flex-grow fills the row. */
+    flex: var(--card-span) 0 calc((100% + var(--card-gap)) * var(--card-span) / 20 - var(--card-gap) - 0.1px);
+    min-width: 0;
+    transition-property: opacity, transform, background-color, border-color, box-shadow;
 }
 
-#dashboardBlocksContainer .dashboard-block {
-    grid-column: span 2;
-    min-width: 0;
+@media (min-width: 640px) {
+    #dashboardBlocksContainer { --card-gap: 16px; }
+}
+
+@media (max-width: 1023px) {
+    #dashboardBlocksContainer.edit-mode { padding-bottom: 190px !important; }
+}
+
+@media (min-width: 360px) and (max-width: 1023px) {
+    #dashboardBlocksContainer > .kpi-card { --card-small: 10; }
+    #dashboardBlocksContainer:not(.has-custom-layout) > [data-block-id="quick_stats_uptime"] { --card-span: 20; }
 }
 
 @media (max-width: 639px) {
-    #dashboardBlocksContainer .kpi-card[data-current-size="small"],
-    #dashboardBlocksContainer .kpi-card[data-default-size="small"]:not([data-current-size]) {
-        grid-column: span 1;
-    }
-
-    #dashboardBlocksContainer:not(.has-custom-layout) .kpi-card[data-block-id="quick_stats_uptime"] {
-        grid-column: span 2;
-    }
-
-    .edit-mode .kpi-card .edit-overlay > .flex {
-        flex-direction: column;
-    }
-
-    .edit-mode .kpi-card .size-btn-desktop {
-        display: inline-flex !important;
-    }
+    .edit-mode .kpi-card .edit-overlay > .flex { flex-direction: column; }
+    .edit-mode .kpi-card .size-btn-desktop { display: inline-flex !important; }
 }
 
-@media (max-width: 359px) {
-    #dashboardBlocksContainer .kpi-card[data-current-size="small"],
-    #dashboardBlocksContainer .kpi-card[data-default-size="small"]:not([data-current-size]) {
-        grid-column: 1 / -1;
-    }
-}
-
-.agent-stats-chart canvas, .resource-plot canvas, .chart-card-body canvas {
+.agent-stats-chart canvas, .resource-plot canvas {
     max-width: 100%;
 }
 
@@ -5986,80 +5982,19 @@ html.dark .dashboard-block[data-kpi-accent="disk"]::after {
     }
 }
 
-@media (min-width: 640px) and (max-width: 1023px) {
-    #dashboardBlocksContainer {
-        grid-template-columns: repeat(12, minmax(0, 1fr));
-        gap: 16px;
-    }
-
-    #dashboardBlocksContainer .dashboard-block[data-current-size="small"],
-    #dashboardBlocksContainer .dashboard-block[data-default-size="small"]:not([data-current-size]) {
-        grid-column: span 6;
-    }
-
-    #dashboardBlocksContainer:not(.has-custom-layout) .dashboard-block[data-block-id="quick_stats_uptime"] {
-        grid-column: span 12;
-    }
-
-    #dashboardBlocksContainer .dashboard-block[data-current-size="medium"],
-    #dashboardBlocksContainer .dashboard-block[data-default-size="medium"]:not([data-current-size]),
-    #dashboardBlocksContainer .dashboard-block[data-current-size="standard"],
-    #dashboardBlocksContainer .dashboard-block[data-default-size="standard"]:not([data-current-size]),
-    #dashboardBlocksContainer .dashboard-block[data-current-size="wide"],
-    #dashboardBlocksContainer .dashboard-block[data-default-size="wide"]:not([data-current-size]),
-    #dashboardBlocksContainer .dashboard-block[data-current-size="large"],
-    #dashboardBlocksContainer .dashboard-block[data-default-size="large"]:not([data-current-size]) {
-        grid-column: span 12;
-    }
-}
-
 @media (min-width: 1024px) {
-    #dashboardBlocksContainer {
-        grid-template-columns: repeat(20, minmax(0, 1fr));
-        gap: 16px;
-        grid-auto-flow: dense;
+    #dashboardBlocksContainer > .dashboard-block {
+        --card-small: 4;
+        --card-medium: 7;
+        --card-standard: 10;
+        --card-wide: 13;
     }
-
-    /* 5 KPI cards in top row (span 4 * 5 = 20) */
-    #dashboardBlocksContainer .dashboard-block[data-current-size="small"],
-    #dashboardBlocksContainer .dashboard-block[data-default-size="small"]:not([data-current-size]) {
-        grid-column: span 4;
-        grid-row: span 1;
-    }
-
-    /* When billing card is hidden/not configured, 4 KPI cards expand cleanly (5 * 4 = 20) */
-    #dashboardBlocksContainer.kpi-4-col .dashboard-block[data-current-size="small"],
-    #dashboardBlocksContainer.kpi-4-col .dashboard-block[data-default-size="small"]:not([data-current-size]) {
-        grid-column: span 5;
-    }
-
-    /* Equal height side-by-side cards (13 + 7 = 20) matching Desktop Concept */
-    #dashboardBlocksContainer .dashboard-block[data-current-size="medium"],
-    #dashboardBlocksContainer .dashboard-block[data-default-size="medium"]:not([data-current-size]) {
-        grid-column: span 7;
-        grid-row: span 2;
-        height: 100%;
-    }
-
-    #dashboardBlocksContainer .dashboard-block[data-current-size="standard"],
-    #dashboardBlocksContainer .dashboard-block[data-default-size="standard"]:not([data-current-size]) {
-        grid-column: span 10;
-        grid-row: span 2;
-    }
-
-    #dashboardBlocksContainer .dashboard-block[data-current-size="wide"],
-    #dashboardBlocksContainer .dashboard-block[data-default-size="wide"]:not([data-current-size]) {
-        grid-column: span 13;
-        grid-row: span 2;
-        height: 100%;
-    }
-
-    #dashboardBlocksContainer .dashboard-block[data-current-size="large"],
-    #dashboardBlocksContainer .dashboard-block[data-default-size="large"]:not([data-current-size]) {
-        grid-column: span 20;
-        grid-row: span 2;
-    }
+    #dashboardBlocksContainer.kpi-4-col > .dashboard-block { --card-small: 5; }
 }
+#dashboardBlocksContainer > .dashboard-block[data-current-size="small"] { --card-span: var(--card-small); }
+#dashboardBlocksContainer > :is([data-current-size="medium"], [data-default-size="medium"]:not([data-current-size])) { --card-span: var(--card-medium); }
+#dashboardBlocksContainer > :is([data-current-size="standard"], [data-default-size="standard"]:not([data-current-size])) { --card-span: var(--card-standard); }
+#dashboardBlocksContainer > :is([data-current-size="wide"], [data-default-size="wide"]:not([data-current-size])) { --card-span: var(--card-wide); }
 
 /* --- KPI Cards: Value, Icon Badge, Progress Bar & Always-Visible Sparklines --- */
 .kpi-card {
@@ -6420,7 +6355,7 @@ html.dark #stat_disk:not(.text-orange-500):not(.text-red-600) {
     margin-top: 4px !important;
 }
 
-/* Ambient ECG heartbeat pulse behind the Uptime KPI card */
+/* Agent snapshots drive the uptime trace and its sweep. */
 .uptime-ecg-bg {
     position: absolute;
     inset: 0;
@@ -6501,31 +6436,9 @@ html.dark .uptime-ecg-base {
     stroke-width: 1.75;
 }
 
-@keyframes uptime-ecg-sweep {
-    0% {
-        stroke-dashoffset: 24;
-        opacity: 0;
-    }
-    8% {
-        opacity: var(--ecg-peak-opacity, 0.75);
-    }
-    74% {
-        opacity: var(--ecg-peak-opacity, 0.75);
-    }
-    86% {
-        stroke-dashoffset: -100;
-        opacity: 0;
-    }
-    100% {
-        stroke-dashoffset: -100;
-        opacity: 0;
-    }
-}
-
 @media (prefers-reduced-motion: no-preference) {
     html:not(.perf-mode):not(.a11y-mode) .uptime-ecg-glow {
         --ecg-peak-opacity: 0.12;
-        animation: uptime-ecg-sweep 3.8s linear infinite;
     }
 
     html.dark:not(.perf-mode):not(.a11y-mode) .uptime-ecg-glow {
@@ -6534,7 +6447,6 @@ html.dark .uptime-ecg-base {
 
     html:not(.perf-mode):not(.a11y-mode) .uptime-ecg-pulse {
         --ecg-peak-opacity: 0.36;
-        animation: uptime-ecg-sweep 3.8s linear infinite;
     }
 
     html.dark:not(.perf-mode):not(.a11y-mode) .uptime-ecg-pulse {

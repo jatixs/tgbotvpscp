@@ -56,7 +56,7 @@
           data-panel-role="{{ panel_role }}" data-panel-role-level="{{ user_role_level }}" data-panel-owner="{{ panel_owner }}"
           data-panel-billing="{{ master_billing_json | forceescape }}" data-panel-config="{{ config_json | forceescape }}" data-panel-ping-mode="{{ global_ping_mode }}"
           class="max-w-7xl mx-auto px-4 mt-4 sm:mt-8 relative z-10">
-        <div id="dashboardBlocksContainer" class="kpi-4-col grid grid-cols-12 gap-6 pb-20 grid-flow-row-dense">
+        <div id="dashboardBlocksContainer" class="kpi-4-col">
             <div data-block-id="quick_stats_billing" data-default-size="small" data-current-size="small" data-kpi-accent="billing"
                 class="dashboard-block kpi-card billing-empty relative col-span-12 sm:col-span-6 lg:col-span-3 lg:row-span-1 bg-white/60 dark:bg-white/5 backdrop-blur-md border border-white/40 dark:border-white/10 rounded-2xl p-5 shadow-lg dark:shadow-none flex flex-col justify-between overflow-hidden group hover:scale-[1.02] transition-all duration-300 cursor-pointer">
                 <div class="flex flex-wrap justify-between items-center gap-2">
@@ -76,9 +76,9 @@
                 onclick="toggleHint(event, 'hint-uptime')">
                 <div class="uptime-ecg-bg" aria-hidden="true">
                     <svg class="uptime-ecg-svg" viewBox="0 0 400 80" preserveAspectRatio="none" fill="none">
-                        <path class="uptime-ecg-base" pathLength="100" d="M0 46 H52 C58 46 60 40 66 40 C72 40 74 46 80 46 H88 L93 52 L101 14 L109 64 L115 46 H124 C131 46 134 34 142 34 C150 34 153 46 161 46 H232 C238 46 240 40 246 40 C252 40 254 46 260 46 H268 L273 52 L281 14 L289 64 L295 46 H304 C311 46 314 34 322 34 C330 34 333 46 341 46 H400" />
-                        <path class="uptime-ecg-glow" pathLength="100" d="M0 46 H52 C58 46 60 40 66 40 C72 40 74 46 80 46 H88 L93 52 L101 14 L109 64 L115 46 H124 C131 46 134 34 142 34 C150 34 153 46 161 46 H232 C238 46 240 40 246 40 C252 40 254 46 260 46 H268 L273 52 L281 14 L289 64 L295 46 H304 C311 46 314 34 322 34 C330 34 333 46 341 46 H400" />
-                        <path class="uptime-ecg-pulse" pathLength="100" d="M0 46 H52 C58 46 60 40 66 40 C72 40 74 46 80 46 H88 L93 52 L101 14 L109 64 L115 46 H124 C131 46 134 34 142 34 C150 34 153 46 161 46 H232 C238 46 240 40 246 40 C252 40 254 46 260 46 H268 L273 52 L281 14 L289 64 L295 46 H304 C311 46 314 34 322 34 C330 34 333 46 341 46 H400" />
+                        <path class="uptime-ecg-base" pathLength="100" d="M0 46 H400" />
+                        <path class="uptime-ecg-glow" pathLength="100" d="M0 46 H400" />
+                        <path class="uptime-ecg-pulse" pathLength="100" d="M0 46 H400" />
                     </svg>
                 </div>
                 <div class="flex justify-between items-start gap-2">
