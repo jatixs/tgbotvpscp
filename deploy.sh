@@ -1321,7 +1321,9 @@ retire_units() {
     local svc
     for svc in "$SERVICE_NAME" "$WATCHDOG_SERVICE_NAME" "$NODE_SERVICE_NAME"; do
         [ -f "/etc/systemd/system/$svc.service" ] || continue
-        systemctl disable "$svc" || return 1
+        if grep -q '^\[Install\]' "/etc/systemd/system/$svc.service"; then
+            systemctl disable "$svc" || return 1
+        fi
         rm -f "/etc/systemd/system/$svc.service" || return 1
     done
     if [ -d /run/systemd/system ]; then systemctl daemon-reload || return 1; fi
@@ -2114,7 +2116,7 @@ run_db_migrations() {
 
     # Always recreate aerich.ini with correct TOML format (quoted values)
     sudo bash -c "cat > '${aerich_cfg}'" <<'EOF'
-[aerich]
+[tool.aerich]
 tortoise_orm = "core.config.TORTOISE_ORM"
 location = "./migrations"
 src_folder = "."
