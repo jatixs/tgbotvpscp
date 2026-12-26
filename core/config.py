@@ -61,11 +61,22 @@ DATA_ENCRYPTION_KEY = load_or_create_key()
 CIPHER_SUITE = Fernet(DATA_ENCRYPTION_KEY)
 
 
+_BOOTSTRAPPING = True
+
+
 def _run_async_compat(coro, operation_name: str):
     try:
         asyncio.get_running_loop()
     except RuntimeError:
         return asyncio.run(coro)
+    if _BOOTSTRAPPING:
+        # Importing this module from inside a running loop (e.g. the aerich CLI)
+        # must still work: run the coroutine on a private loop in a worker thread.
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            return pool.submit(asyncio.run, coro).result()
+    coro.close()
     raise RuntimeError(
         f"{operation_name} must be awaited in async code. "
         f"Use the async API instead of the sync compatibility wrapper."
@@ -651,3 +662,5 @@ TORTOISE_ORM = {
         }
     },
 }
+
+_BOOTSTRAPPING = False
