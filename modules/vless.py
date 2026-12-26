@@ -84,7 +84,7 @@ async def process_vless_file(message: types.Message, state: FSMContext):
     user_id = message.from_user.id
     lang = get_user_lang(user_id)
     command = "generate_vless"
-    
+
     # Initialize cancel keyboard at the start of function
     cancel_keyboard = InlineKeyboardMarkup(
         inline_keyboard=[
@@ -95,7 +95,7 @@ async def process_vless_file(message: types.Message, state: FSMContext):
             ]
         ]
     )
-    
+
     original_question_msg_id = None
     if user_id in LAST_MESSAGE_IDS and command in LAST_MESSAGE_IDS[user_id]:
         original_question_msg_id = LAST_MESSAGE_IDS[user_id].pop(command)
@@ -121,7 +121,7 @@ async def process_vless_file(message: types.Message, state: FSMContext):
     try:
         file = await message.bot.get_file(document.file_id)
         file_download_result = await message.bot.download_file(file.file_path)
-        
+
         # Security: Check file size before reading (max 10MB)
         file_size = len(file_download_result.getvalue()) if hasattr(file_download_result, 'getvalue') else 0
         if file_size > 10 * 1024 * 1024:  # 10MB limit
@@ -132,9 +132,9 @@ async def process_vless_file(message: types.Message, state: FSMContext):
             )
             LAST_MESSAGE_IDS.setdefault(user_id, {})[command] = sent_message.message_id
             return
-        
+
         json_data = file_download_result.read().decode("utf-8")
-        
+
         # Security: Validate JSON safely with size limit
         if len(json_data) > 10 * 1024 * 1024:
             sent_message = await message.answer(
@@ -144,7 +144,7 @@ async def process_vless_file(message: types.Message, state: FSMContext):
             )
             LAST_MESSAGE_IDS.setdefault(user_id, {})[command] = sent_message.message_id
             return
-        
+
         # Parse JSON safely
         try:
             json.loads(json_data)  # Validate it's valid JSON
@@ -156,7 +156,7 @@ async def process_vless_file(message: types.Message, state: FSMContext):
             )
             LAST_MESSAGE_IDS.setdefault(user_id, {})[command] = sent_message.message_id
             return
-        
+
         await state.update_data(json_data=json_data)
         cancel_keyboard = InlineKeyboardMarkup(
             inline_keyboard=[
@@ -184,7 +184,7 @@ async def process_vless_link(message: types.Message, state: FSMContext):
     user_id = message.from_user.id
     lang = get_user_lang(user_id)
     command = "generate_vless"
-    
+
     if user_id in LAST_MESSAGE_IDS and command in LAST_MESSAGE_IDS[user_id]:
         try:
             await message.bot.delete_message(
@@ -199,12 +199,12 @@ async def process_vless_link(message: types.Message, state: FSMContext):
 
     try:
         json_data, custom_name = convert_vless_to_json(message.text.strip())
-        
+
         # We need to send the json as a file and a QR code of the link
         # The user provided the link, but let's provide the JSON as a file back
         json_bytes = json_data.encode("utf-8")
         json_file = BufferedInputFile(json_bytes, filename=f"{custom_name or 'vless_config'}.json")
-        
+
         qr_file = None
         try:
             qr = qrcode.QRCode(
@@ -222,13 +222,13 @@ async def process_vless_link(message: types.Message, state: FSMContext):
             qr_file = BufferedInputFile(img_buffer.read(), filename="vless_qr.png")
         except Exception as qr_e:
             logging.warning(f"Could not generate QR code: {qr_e}")
-            
+
         caption_text = _(
             "vless_success_json_caption",
             lang,
             name=escape_html(custom_name)
         )
-        
+
         if qr_file:
             await message.bot.send_photo(
                 chat_id=message.chat.id,
@@ -243,13 +243,13 @@ async def process_vless_link(message: types.Message, state: FSMContext):
                 parse_mode="HTML",
                 disable_web_page_preview=True
             )
-        
+
         await message.bot.send_document(
             chat_id=message.chat.id,
             document=json_file,
             caption="JSON Configuration File"
         )
-        
+
         sent_message = await message.answer(
             _("vless_menu_return", lang), reply_markup=get_main_reply_keyboard(user_id)
         )

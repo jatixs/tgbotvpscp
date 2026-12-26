@@ -29,6 +29,12 @@ window.tailwind.config = {
 
 (function() {
     try {
+        // Apply navigation geometry before the first paint, including direct page loads.
+        const sidebar = localStorage.getItem('panel_sidebar');
+        const dock = localStorage.getItem('panel_dock');
+        document.documentElement.dataset.sidebar = ['hover', 'icons'].includes(sidebar) ? sidebar : 'expanded';
+        document.documentElement.dataset.dock = ['auto', 'icons'].includes(dock) ? dock : 'fixed';
+
         let theme = localStorage.getItem('theme');
         if (!theme || theme === 'system') {
             theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';

@@ -33,8 +33,12 @@ class OperationJournal:
         fd = os.open(self.path, os.O_CREAT | os.O_WRONLY | os.O_APPEND, 0o600)
         os.close(fd)
         with self.connect() as db:
-            db.execute("CREATE TABLE IF NOT EXISTS operations (id TEXT PRIMARY KEY, status TEXT, result TEXT, updated REAL)")
-            db.execute("CREATE INDEX IF NOT EXISTS operations_pending ON operations(updated) WHERE status != 'acknowledged'")
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS operations (id TEXT PRIMARY KEY, status TEXT, result TEXT, updated REAL)"
+            )
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS operations_pending ON operations(updated) WHERE status != 'acknowledged'"
+            )
             db.execute("UPDATE operations SET status='unknown' WHERE status='running'")
 
     @contextmanager
@@ -88,5 +92,8 @@ class OperationJournal:
         with self.connect() as db:
             for operation_id in ids[:100]:
                 if isinstance(operation_id, str):
-                    db.execute("UPDATE operations SET status='acknowledged',result=NULL WHERE id=? AND status IN ('finished','failed','unknown')",
-                               (operation_id,))
+                    db.execute(
+                        "UPDATE operations SET status='acknowledged',result=NULL WHERE id=? AND status IN "
+                        "('finished','failed','unknown')",
+                        (operation_id,),
+                    )

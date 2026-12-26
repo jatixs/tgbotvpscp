@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import gzip
 import hashlib
@@ -27,6 +28,7 @@ from cryptography.hazmat.primitives.asymmetric import (
 )
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
+from .avatar import get_avatar_url
 from .. import config as current_config
 from ..auth import save_users_async
 from ..config import (
@@ -351,6 +353,32 @@ async def fetch_telegram_jwks(force_refresh: bool = False) -> dict[str, dict[str
         return TELEGRAM_JWKS_CACHE.get("keys", {})
 
 
+def _validate_telegram_claims(claims, expected_client_id):
+    if claims.get("iss") != "https://oauth.telegram.org":
+        logging.warning("Invalid Telegram issuer: %s", claims.get("iss"))
+        return None
+
+    client_id_to_check = expected_client_id or current_config.get_telegram_client_id()
+    if client_id_to_check:
+        claim_aud = str(claims.get("aud", ""))
+        if claim_aud != str(client_id_to_check):
+            logging.warning("Telegram audience mismatch: %s != %s", claim_aud, client_id_to_check)
+            return None
+
+    now = time.time()
+    exp = claims.get("exp", 0)
+    if now > exp + 60:
+        logging.warning("Telegram claims expired (exp: %s, now: %s)", exp, now)
+        return None
+
+    iat = claims.get("iat", 0)
+    if iat > now + 60:
+        logging.warning("Telegram claims issued in the future (iat: %s, now: %s)", iat, now)
+        return None
+
+    return claims
+
+
 async def verify_telegram_id_token(
     id_token: str,
     expected_client_id: str | None = None,
@@ -418,29 +446,7 @@ async def verify_telegram_id_token(
         payload_bytes = _b64url_decode(parts[1])
         claims = json.loads(payload_bytes.decode("utf-8"))
 
-        if claims.get("iss") != "https://oauth.telegram.org":
-            logging.warning("Invalid Telegram issuer: %s", claims.get("iss"))
-            return None
-
-        client_id_to_check = expected_client_id or current_config.get_telegram_client_id()
-        if client_id_to_check:
-            claim_aud = str(claims.get("aud", ""))
-            if claim_aud != str(client_id_to_check):
-                logging.warning("Telegram audience mismatch: %s != %s", claim_aud, client_id_to_check)
-                return None
-
-        now = time.time()
-        exp = claims.get("exp", 0)
-        if now > exp + 60:
-            logging.warning("Telegram claims expired (exp: %s, now: %s)", exp, now)
-            return None
-
-        iat = claims.get("iat", 0)
-        if iat > now + 60:
-            logging.warning("Telegram claims issued in the future (iat: %s, now: %s)", iat, now)
-            return None
-
-        return claims
+        return _validate_telegram_claims(claims, expected_client_id)
     except Exception as exc:
         logging.warning("Telegram signature verification failed: %s", exc)
         return None
@@ -502,7 +508,7 @@ def check_webapp_auth(init_data: str, bot_token: str) -> dict[str, Any] | None:
         user_json = parsed_data.get("user")
         if not user_json:
             return None
-            
+
         return json.loads(user_json)
     except Exception:
         logging.exception("Web App auth validation failed")
@@ -554,7 +560,50 @@ def _create_session(
         "photo_url": photo_url,
     }
     _save_sessions_to_disk()
+    SERVER_SESSIONS[session_token]["dashboard_entry"] = True
+    SERVER_SESSIONS[session_token]["welcome_avatar_pending"] = True
     return session_token
+
+
+def consume_dashboard_entry(request: web.Request) -> bool:
+    """Animate only the first dashboard render after a successful sign-in."""
+    session = SERVER_SESSIONS.get(request.cookies.get(COOKIE_NAME, ""), {})
+    return bool(session.pop("dashboard_entry", False) and time.time() - session["created"] < 60)
+
+
+def welcome_profile(user_id: int, photo_url: str | None = None) -> dict[str, str]:
+    return {
+        "name": USER_NAMES.get(str(user_id)) or f"ID: {user_id}",
+        "avatar": get_avatar_url({"photo_url": photo_url}) or "/api/me/avatar",
+    }
+
+
+@routes.get("/api/me/avatar")
+async def handle_welcome_avatar(request: web.Request) -> web.Response:
+    """Fetch the signed-in user's small Telegram photo once per welcome screen."""
+    user = get_current_user(request)
+    if not user:
+        raise web.HTTPUnauthorized()
+    session = SERVER_SESSIONS[request.cookies[COOKIE_NAME]]
+    bot = request.app.get("bot")
+    headers = {"Cache-Control": "private, no-store"}
+    if not session.pop("welcome_avatar_pending", False) or time.time() - session["created"] >= 60 or not bot:
+        return web.Response(status=204, headers=headers)
+
+    async def thumbnail():
+        chat = await bot.get_chat(user["id"])
+        if chat.photo:
+            image = await bot.download(chat.photo.small_file_id)
+            return image.read() if image else None
+
+    try:
+        data = await asyncio.wait_for(thumbnail(), timeout=1.2)
+    except Exception as exc:
+        logging.debug("Welcome avatar unavailable (%s)", type(exc).__name__)
+        data = None
+    if not data:
+        return web.Response(status=204, headers=headers)
+    return web.Response(body=data, content_type="image/jpeg", headers=headers)
 
 
 def _set_session_cookie(
@@ -613,7 +662,7 @@ async def handle_login_request(request: web.Request) -> web.StreamResponse:
     try:
         lang = get_user_lang(user_id)
         keyboard = InlineKeyboardMarkup(
-            inline_keyboard=[[InlineKeyboardButton(text=_("web_login_btn", lang), url=link)]]
+            inline_keyboard=[[InlineKeyboardButton(text="🔓 " + _("web_login_btn", lang), url=link)]]
         )
         await bot.send_message(
             user_id,
@@ -630,8 +679,11 @@ async def handle_login_request(request: web.Request) -> web.StreamResponse:
 @routes.post("/api/login/password")
 async def handle_login_password(request: web.Request) -> web.StreamResponse:
     """Authenticate the main admin by password and create a web session."""
+    wants_json = request.headers.get("Accept") == "application/json"
     settings = await current_config.get_bot_config("security_settings", {})
     if settings.get("telegram_only_mode", False):
+        if wants_json:
+            return web.json_response({"error": "telegram_only"}, status=403)
         return web.Response(
             text="Password login disabled. Only Telegram widget login is allowed.",
             status=403,
@@ -648,6 +700,8 @@ async def handle_login_password(request: web.Request) -> web.StreamResponse:
         return web.Response(text="Invalid ID", status=400)
 
     if user_id != ADMIN_USER_ID:
+        if wants_json:
+            return web.json_response({"error": "invalid_credentials"}, status=403)
         return web.Response(text="Password login for Main Admin only.", status=403)
 
     if check_user_password(user_id, data.get("password")):
@@ -656,7 +710,10 @@ async def handle_login_password(request: web.Request) -> web.StreamResponse:
             user_id=user_id,
             max_age=SESSION_TTL_PASSWORD,
         )
-        response = web.HTTPFound("/")
+        response = (
+            web.json_response({"status": "ok", "welcome": welcome_profile(user_id)})
+            if wants_json else web.HTTPFound("/login?welcome=1")
+        )
         _set_session_cookie(
             response,
             request=request,
@@ -667,6 +724,8 @@ async def handle_login_password(request: web.Request) -> web.StreamResponse:
         return response
 
     add_login_attempt(client_ip)
+    if wants_json:
+        return web.json_response({"error": "invalid_credentials"}, status=403)
     return web.Response(text="Invalid password", status=403)
 
 
@@ -690,7 +749,7 @@ async def handle_magic_login(request: web.Request) -> web.StreamResponse:
         user_id=user_id,
         max_age=SESSION_TTL_MAGIC,
     )
-    response = web.HTTPFound("/")
+    response = web.HTTPFound("/login?welcome=1")
     _set_session_cookie(
         response,
         request=request,
@@ -739,7 +798,10 @@ async def handle_telegram_auth(request: web.Request) -> web.StreamResponse:
             photo_url=photo_url,
         )
         csrf_token = generate_csrf_token()
-        response = web.json_response({"status": "ok", "csrf_token": csrf_token})
+        response = web.json_response({
+            "status": "ok", "csrf_token": csrf_token,
+            "welcome": welcome_profile(user_id, photo_url),
+        })
         _set_session_cookie(
             response,
             request=request,
@@ -777,7 +839,10 @@ async def handle_webapp_auth(request: web.Request) -> web.StreamResponse:
             photo_url=user_data.get("photo_url"),
         )
         csrf_token = generate_csrf_token()
-        response = web.json_response({"status": "ok", "csrf_token": csrf_token})
+        response = web.json_response({
+            "status": "ok", "csrf_token": csrf_token,
+            "welcome": welcome_profile(user_id, user_data.get("photo_url")),
+        })
         _set_session_cookie(
             response,
             request=request,
@@ -793,14 +858,17 @@ async def handle_webapp_auth(request: web.Request) -> web.StreamResponse:
 
 @routes.post("/logout")
 async def handle_logout(request: web.Request) -> web.StreamResponse:
-    """Destroy the current web session and redirect to login."""
+    """End the session for both asynchronous and native form submissions."""
     session_token = request.cookies.get(COOKIE_NAME)
     if session_token:
         SERVER_SESSIONS.pop(session_token, None)
         _save_sessions_to_disk()
 
     is_secure = _is_secure_request(request)
-    response = web.HTTPFound("/login")
+    if request.headers.get("Accept") == "application/json":
+        response = web.json_response({"status": "ok"})
+    else:
+        response = web.HTTPFound("/login?logged_out=1")
     response.del_cookie(COOKIE_NAME, path="/", secure=is_secure, httponly=True, samesite="Lax")
     response.del_cookie(CSRF_TOKEN_COOKIE, path="/", secure=is_secure, samesite="Lax")
     return response
@@ -915,7 +983,7 @@ async def handle_get_telegram_only_mode(request: web.Request) -> web.StreamRespo
         await response.write(event_str.encode("utf-8"))
     except Exception:
         logging.exception("Failed to read telegram_only_mode")
-        
+
     return response
 
 
@@ -949,7 +1017,7 @@ async def api_get_sessions(request: web.Request) -> web.StreamResponse:
     user = get_current_user(request)
     if not user:
         return web.Response(status=401)
-        
+
     response = await prepare_event_stream(request)
 
     current_token = request.cookies.get(COOKIE_NAME)
@@ -989,7 +1057,7 @@ async def api_get_sessions(request: web.Request) -> web.StreamResponse:
     payload = json.dumps({"sessions": user_sessions})
     event_str = f"event: sessions_list\ndata: {payload}\n\n"
     await response.write(event_str.encode("utf-8"))
-    
+
     return response
 
 

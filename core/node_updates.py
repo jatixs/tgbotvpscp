@@ -152,7 +152,7 @@ async def queue_updates(node_ids: tuple[int, ...], branch: str, commit: str, use
 
 
 async def heartbeat_task(node_id: int, report: dict):
-    if not running_commit or not report.get("supported"):
+    if not running_commit or not report.get("supported") or report.get("busy"):
         return None, None
     job = await NodeClientUpdate.filter(
         node_id=node_id, commit=running_commit, status="pending", expires_at__gt=time.time(),

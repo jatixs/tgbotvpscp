@@ -100,11 +100,21 @@ def _get_token_hash(token: str) -> str:
 async def init_db():
     await Tortoise.init(config=TORTOISE_ORM)
     await Tortoise.generate_schemas()
+    await _ensure_swap_column()
     from .i18n import log_text
 
-    logging.info(log_text("orm_initialized", db=TORTOISE_ORM['connections']['default']))
+    db = TORTOISE_ORM["connections"]["default"]
+    logging.info(log_text("orm_initialized", db=db), extra={"deploy_status": "database"})
     await _ensure_billing_columns()
     await _migrate_from_json_if_needed()
+
+
+async def _ensure_swap_column():
+    """Keep existing samples unknown until a source reports swap usage."""
+    conn = Tortoise.get_connection("default")
+    _, columns = await conn.execute_query("PRAGMA table_info(metric_samples)")
+    if not any(row["name"] == "swap" for row in columns):
+        await conn.execute_query("ALTER TABLE metric_samples ADD COLUMN swap REAL NULL")
 
 
 async def _ensure_billing_columns():
@@ -229,15 +239,20 @@ async def get_node_by_id(node_id: int):
 
 
 async def create_node(name: str) -> str:
+    token, _ = await create_node_with_id(name)
+    return token
+
+
+async def create_node_with_id(name: str) -> tuple[str, int]:
     raw_token = secrets.token_hex(16)
-    await Node.create(
+    node = await Node.create(
         token_hash=_get_token_hash(raw_token),
         token_safe=raw_token,
         name=name,
         ip="Unknown",
     )
     logging.info(f"Created new encrypted node: {name}")
-    return raw_token
+    return raw_token, node.id
 
 
 async def update_node_name(token: str, new_name: str):
@@ -260,10 +275,53 @@ async def delete_node(token: str):
     logging.info("Node deleted.")
 
 
-def _record_node_metrics(node_id: int, prev_stats: dict, prev_last_seen: float, stats: dict, now: float) -> None:
+def _update_interface_traffic(stats: dict, previous: dict, extra: dict, dt: float, reboot: bool) -> None:
+    """Persist raw baselines and lifetime byte totals in the same write as the heartbeat."""
+    current = metrics_history.interface_pairs(stats.get("interface_counters"))
+    prior = metrics_history.interface_pairs(previous.get("interface_counters"))
+    state = extra.get("interface_totals", {})
+    # Seed existing installations from the last heartbeat before the upgrade.
+    if not state:
+        state = {name: [rx, tx, rx, tx] for name, (rx, tx) in prior.items()}
+    if reboot:
+        for record in state.values():
+            record[:2] = [0, 0]
+
+    traffic = {}
+    for name, (rx, tx) in current.items():
+        old_rx, old_tx, total_rx, total_tx = state.pop(name, [0, 0, 0, 0])
+        continuous = name in prior and not reboot and 0 < dt <= NODE_OFFLINE_TIMEOUT
+        total_rx += rx - old_rx if rx >= old_rx else rx
+        total_tx += tx - old_tx if tx >= old_tx else tx
+        state[name] = [rx, tx, total_rx, total_tx]
+        # Convert byte deltas to the same Kbps units as the agent (8 / 1024).
+        traffic[name] = {
+            "rx": total_rx,
+            "tx": total_tx,
+            "rx_speed": round((rx - old_rx) / dt / 128, 2) if continuous and rx >= old_rx else None,
+            "tx_speed": round((tx - old_tx) / dt / 128, 2) if continuous and tx >= old_tx else None,
+        }
+
+    # Keep a bounded set of recently absent devices (e.g. transient Docker interfaces).
+    extra["interface_totals"] = dict(list(state.items())[-(len(current) + 128):])
+    stats["interface_traffic"] = traffic
+
+
+def node_network_summary(stats: dict) -> dict:
+    return {
+        "traffic": {"rx": stats.get("net_rx", 0), "tx": stats.get("net_tx", 0)},
+        "net_rx_speed": stats.get("net_rx_speed", 0),
+        "net_tx_speed": stats.get("net_tx_speed", 0),
+        "interface_traffic": stats.get("interface_traffic", stats.get("interface_counters", {})),
+    }
+
+
+def _record_node_metrics(
+    node_id: int, prev_stats: dict, prev_last_seen: float, stats: dict, now: float, reboot: bool
+) -> None:
     rx_rate = tx_rate = None
     dt = now - prev_last_seen
-    if prev_stats and 0 < dt <= NODE_OFFLINE_TIMEOUT:
+    if prev_stats and not reboot and 0 < dt <= NODE_OFFLINE_TIMEOUT:
         rx_delta = _coerce_float(stats.get("net_rx")) - _coerce_float(prev_stats.get("net_rx"))
         tx_delta = _coerce_float(stats.get("net_tx")) - _coerce_float(prev_stats.get("net_tx"))
         if rx_delta >= 0 and tx_delta >= 0:
@@ -276,10 +334,12 @@ def _record_node_metrics(node_id: int, prev_stats: dict, prev_last_seen: float, 
         metrics_history.node_source(node_id),
         cpu=_coerce_float(stats.get("cpu")),
         ram=_coerce_float(stats.get("ram")),
+        swap=stats.get("swap"),
         disk=_coerce_float(stats.get("disk")),
         rx_rate=rx_rate,
         tx_rate=tx_rate,
         interfaces=stats.get("interface_counters"),
+        reset_interfaces=reboot or dt > NODE_OFFLINE_TIMEOUT,
         ping=stats.get("ping"),
         t=now,
     )
@@ -313,7 +373,9 @@ async def update_node_heartbeat(token: str, ip: str, stats: dict):
             availability["total_online_seconds"] += max(0.0, prev_last_seen - status_since)
         downtime_started_at = (
             _coerce_float(availability.get("current_downtime_started_at"), 0.0)
-            or (_coerce_float(availability.get("status_since"), 0.0) if availability.get("status") == "offline" else 0.0)
+            or (
+                _coerce_float(availability.get("status_since"), 0.0) if availability.get("status") == "offline" else 0.0
+            )
             or prev_last_seen
             or now
         )
@@ -331,7 +393,7 @@ async def update_node_heartbeat(token: str, ip: str, stats: dict):
                 availability["last_internet_downtime_at"] = downtime_started_at
 
             availability["last_downtime_at"] = downtime_started_at
-        
+
         availability["last_downtime_recovered_at"] = now
         availability["current_downtime_started_at"] = 0.0
         availability["current_downtime_kind"] = downtime_kind
@@ -353,7 +415,8 @@ async def update_node_heartbeat(token: str, ip: str, stats: dict):
     history.append(point)
     if len(history) > 60:
         history = history[-60:]
-    _record_node_metrics(node.id, prev_stats, prev_last_seen, stats, now)
+    _update_interface_traffic(stats, prev_stats, extra, now - prev_last_seen, reboot_detected)
+    _record_node_metrics(node.id, prev_stats, prev_last_seen, stats, now, reboot_detected)
     extra["availability"] = availability
     node.last_seen = now
     node.ip = ip
@@ -371,22 +434,22 @@ async def reset_node_availability(token: str) -> bool:
 
     now = time.time()
     extra = node.extra_state or {}
-    
+
     # Reset all counters but maintain current status
     availability = extra.get("availability", {})
     current_status = availability.get("status", "unknown")
-    
+
     new_availability = _build_default_availability_state(now)
     new_availability["status"] = current_status
     if current_status != "unknown":
         new_availability["status_since"] = now
-    
+
     if node.stats:
         current_boot_time = _coerce_float(node.stats.get("boot_time"), 0.0)
         if current_boot_time:
             new_availability["last_boot_time"] = current_boot_time
             new_availability["last_reboot_at"] = current_boot_time
-            
+
     extra["availability"] = new_availability
     node.extra_state = extra
     await node.save(update_fields=["extra_state"])

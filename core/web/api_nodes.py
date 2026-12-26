@@ -117,7 +117,9 @@ def _get_alert_reporter_hash(all_nodes: dict[str, dict[str, Any]], *, now: float
     return hashlib.sha256(selected_tokens[0].encode()).hexdigest()
 
 
-def _build_nodes_monitor_payload(all_nodes: dict[str, dict[str, Any]], *, now: float, lang: str) -> dict[str, list[dict[str, Any]]]:
+def _build_nodes_monitor_payload(
+    all_nodes: dict[str, dict[str, Any]], *, now: float, lang: str
+) -> dict[str, list[dict[str, Any]]]:
     nodes_data: list[dict[str, Any]] = []
 
     for token, node in all_nodes.items():
@@ -141,16 +143,100 @@ def _build_nodes_monitor_payload(all_nodes: dict[str, dict[str, Any]], *, now: f
                 "disk": stats.get("disk", 0),
                 "uptime": stats.get("uptime", 0),
                 "ping": encrypt_for_web(ping) if ping is not None else "",
-                "traffic": {
-                    "rx": stats.get("net_rx", 0),
-                    "tx": stats.get("net_tx", 0),
-                },
+                **nodes_db.node_network_summary(stats),
                 "last_seen": last_seen,
                 "availability": availability,
             }
         )
 
     return {"nodes": nodes_data}
+
+
+def _resolve_result_params(params, lang):
+    resolved_params: dict[str, Any] = {}
+    for param_key, param_value in params.items():
+        if isinstance(param_value, dict) and "key" in param_value:
+            resolved_params[param_key] = _(param_value["key"], lang, **param_value.get("params", {}))
+        elif isinstance(param_value, dict) and "format" in param_value:
+            fmt = param_value["format"]
+            val = param_value.get("value", 0)
+            if fmt == "traffic":
+                resolved_params[param_key] = format_traffic(val, lang)
+            elif fmt == "uptime":
+                resolved_params[param_key] = format_uptime(val, lang)
+            else:
+                resolved_params[param_key] = str(val)
+        else:
+            resolved_params[param_key] = param_value
+    return resolved_params
+
+
+async def _format_node_result(text, cmd, lang):
+    final_text = text
+    if isinstance(text, dict) and text.get("type") == "i18n":
+        try:
+            key = text.get("key")
+            params = text.get("params", {})
+            resolved_params = _resolve_result_params(params, lang)
+            final_text = _(key, lang, **resolved_params)
+            if cmd == "selftest" and key == "node_selftest_results_body":
+                ptr = await get_preferred_reverse_ptr(params.get("ipv4", ""), params.get("ipv6", ""))
+                if ptr:
+                    final_text += "\n" + _("selftest_reverse_ptr", lang, ptr=escape_html(ptr))
+        except Exception as exc:
+            logging.error("Error processing i18n node result: %s", exc)
+            final_text = str(text)
+    elif isinstance(text, dict):
+        final_text = str(text)
+    return final_text
+
+
+async def _send_node_response(bot, user_id, lang, node_name, final_text):
+    max_retries = 3
+    for attempt in range(max_retries):
+        try:
+            await bot.send_message(
+                chat_id=user_id,
+                text=_("node_response_template", lang, name=node_name, text=final_text),
+                parse_mode="HTML",
+            )
+            break
+        except TelegramRetryAfter as e:
+            # If we hit the rate limit, wait for the requested duration and retry
+            await asyncio.sleep(e.retry_after)
+        except Exception as exc:
+            logging.error("Background send error: %s", exc)
+            break
+
+
+async def _update_traffic_message(bot, user_id, token, traffic_session, final_text):
+    monitors = getattr(shared_state, "NODE_TRAFFIC_MONITORS", {})
+    if user_id not in monitors:
+        return True
+    monitor = monitors[user_id]
+    if traffic_session is not None and monitor.get("session_id") != traffic_session:
+        return True
+    if monitor.get("token") == token:
+        msg_id = monitor.get("message_id")
+        stop_kb = InlineKeyboardMarkup(
+            inline_keyboard=[[InlineKeyboardButton(text="⏹ Stop", callback_data=f"node_stop_traffic_{token}")]]
+        )
+        try:
+            await bot.edit_message_text(
+                text=final_text,
+                chat_id=user_id,
+                message_id=msg_id,
+                reply_markup=stop_kb,
+                parse_mode="HTML",
+            )
+        except Exception as exc:
+            logging.debug(
+                "Could not update final traffic-monitor message for user %s: %s",
+                user_id,
+                exc,
+            )
+        return True
+    return False
 
 
 async def process_node_result_background(
@@ -171,70 +257,17 @@ async def process_node_result_background(
             await nodes_db.update_node_extra(token, "services", services)
         return
 
-    final_text = text
     # Retrieve user language once to avoid redundant database calls
     lang = get_user_lang(user_id)
-    
-    if isinstance(text, dict) and text.get("type") == "i18n":
-        try:
-            key = text.get("key")
-            params = text.get("params", {})
-            resolved_params: dict[str, Any] = {}
-            for param_key, param_value in params.items():
-                if isinstance(param_value, dict) and "key" in param_value:
-                    resolved_params[param_key] = _(param_value["key"], lang, **param_value.get("params", {}))
-                elif isinstance(param_value, dict) and "format" in param_value:
-                    fmt = param_value["format"]
-                    val = param_value.get("value", 0)
-                    if fmt == "traffic":
-                        resolved_params[param_key] = format_traffic(val, lang)
-                    elif fmt == "uptime":
-                        resolved_params[param_key] = format_uptime(val, lang)
-                    else:
-                        resolved_params[param_key] = str(val)
-                else:
-                    resolved_params[param_key] = param_value
-            final_text = _(key, lang, **resolved_params)
-            if cmd == "selftest" and key == "node_selftest_results_body":
-                ptr = await get_preferred_reverse_ptr(params.get("ipv4", ""), params.get("ipv6", ""))
-                if ptr:
-                    final_text += "\n" + _("selftest_reverse_ptr", lang, ptr=escape_html(ptr))
-        except Exception as exc:
-            logging.error("Error processing i18n node result: %s", exc)
-            final_text = str(text)
-    elif isinstance(text, dict):
-        final_text = str(text)
+
+    final_text = await _format_node_result(text, cmd, lang)
 
     if not final_text:
         return
 
     try:
         if cmd == "traffic":
-            monitors = getattr(shared_state, "NODE_TRAFFIC_MONITORS", {})
-            if user_id not in monitors:
-                return
-            monitor = monitors[user_id]
-            if traffic_session is not None and monitor.get("session_id") != traffic_session:
-                return
-            if monitor.get("token") == token:
-                msg_id = monitor.get("message_id")
-                stop_kb = InlineKeyboardMarkup(
-                    inline_keyboard=[[InlineKeyboardButton(text="⏹ Stop", callback_data=f"node_stop_traffic_{token}")]]
-                )
-                try:
-                    await bot.edit_message_text(
-                        text=final_text,
-                        chat_id=user_id,
-                        message_id=msg_id,
-                        reply_markup=stop_kb,
-                        parse_mode="HTML",
-                    )
-                except Exception as exc:
-                    logging.debug(
-                        "Could not update final traffic-monitor message for user %s: %s",
-                        user_id,
-                        exc,
-                    )
+            if await _update_traffic_message(bot, user_id, token, traffic_session, final_text):
                 return
 
         if cmd == "speedtest":
@@ -254,21 +287,7 @@ async def process_node_result_background(
                     getattr(shared_state, "ACTIVE_NODE_SPEEDTESTS", {}).pop(key, None)
                     # Fallback to sending new message
 
-        max_retries = 3
-        for attempt in range(max_retries):
-            try:
-                await bot.send_message(
-                    chat_id=user_id,
-                    text=_("node_response_template", lang, name=node_name, text=final_text),
-                    parse_mode="HTML",
-                )
-                break
-            except TelegramRetryAfter as e:
-                # If we hit the rate limit, wait for the requested duration and retry
-                await asyncio.sleep(e.retry_after)
-            except Exception as exc:
-                logging.error("Background send error: %s", exc)
-                break
+        await _send_node_response(bot, user_id, lang, node_name, final_text)
 
     except Exception as exc:
         logging.error("Background send error: %s", exc)
@@ -313,33 +332,7 @@ async def handle_node_bootstrap(request: web.Request) -> web.StreamResponse:
     )
 
 
-@routes.post("/api/heartbeat")
-async def handle_heartbeat(request: web.Request) -> web.StreamResponse:
-    signature = request.headers.get("X-Signature")
-    if not signature:
-        return web.json_response({"error": "Signature missing"}, status=401)
-
-    try:
-        body_bytes = await request.read()
-        data = json.loads(body_bytes)
-    except Exception:
-        return web.json_response({"error": "Invalid JSON"}, status=400)
-
-    token = request.headers.get("X-Node-Token") or data.get("token")
-    if not token:
-        return web.json_response({"error": "Token missing"}, status=401)
-
-    expected_signature = hmac.new(token.encode(), body_bytes, hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(expected_signature, signature):
-        safe_ip = str(request.remote or "unknown").replace("\n", "").replace("\r", "")
-        logging.warning("Invalid signature from %s", _mask_ip(safe_ip))
-        return web.json_response({"error": "Invalid signature"}, status=403)
-
-    node = await nodes_db.get_node_by_token(token)
-    if not node:
-        return web.json_response({"error": "Auth fail"}, status=401)
-
-    bot = request.app.get("bot")
+async def _notify_node_logins(data, bot, node, token):
     ssh_logins = data.get("ssh_logins", [])
     if ssh_logins and bot:
         server_tz = get_server_timezone_label()
@@ -392,6 +385,8 @@ async def handle_heartbeat(request: web.Request) -> web.StreamResponse:
                 node_token=token,
             )
 
+
+async def _record_node_heartbeat(request, data, bot, token, node):
     stats = data.get("stats", {})
     client_report = node_updates.normalize_report(data.get("client_update"))
     stats["client_update"] = client_report
@@ -428,6 +423,39 @@ async def handle_heartbeat(request: web.Request) -> web.StreamResponse:
     services = data.get("services", [])
     if services:
         await nodes_db.update_node_extra(token, "services", services)
+    return stats, client_report
+
+
+@routes.post("/api/heartbeat")
+async def handle_heartbeat(request: web.Request) -> web.StreamResponse:
+    signature = request.headers.get("X-Signature")
+    if not signature:
+        return web.json_response({"error": "Signature missing"}, status=401)
+
+    try:
+        body_bytes = await request.read()
+        data = json.loads(body_bytes)
+    except Exception:
+        return web.json_response({"error": "Invalid JSON"}, status=400)
+
+    token = request.headers.get("X-Node-Token") or data.get("token")
+    if not token:
+        return web.json_response({"error": "Token missing"}, status=401)
+
+    expected_signature = hmac.new(token.encode(), body_bytes, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected_signature, signature):
+        safe_ip = str(request.remote or "unknown").replace("\n", "").replace("\r", "")
+        logging.warning("Invalid signature from %s", _mask_ip(safe_ip))
+        return web.json_response({"error": "Invalid signature"}, status=403)
+
+    node = await nodes_db.get_node_by_token(token)
+    if not node:
+        return web.json_response({"error": "Auth fail"}, status=401)
+
+    bot = request.app.get("bot")
+    await _notify_node_logins(data, bot, node, token)
+
+    stats, client_report = await _record_node_heartbeat(request, data, bot, token, node)
 
     current_node = await nodes_db.get_node_by_token(token)
     reliable = data.get("operations_protocol") == 1
@@ -494,7 +522,7 @@ async def handle_nodes_list_json(request: web.Request) -> web.StreamResponse:
         return web.Response(status=401)
 
     lang = get_user_lang(int(user["id"]))
-    
+
     response = await prepare_event_stream(request)
 
     all_nodes = await nodes_db.get_all_nodes()
@@ -519,6 +547,7 @@ async def handle_nodes_list_json(request: web.Request) -> web.StreamResponse:
                 "cpu": stats.get("cpu", 0),
                 "ram": stats.get("ram", 0),
                 "disk": stats.get("disk", 0),
+                **nodes_db.node_network_summary(stats),
                 "availability": availability,
             }
         )
@@ -553,7 +582,7 @@ async def handle_node_add(request: web.Request) -> web.StreamResponse:
         if not name:
             return encrypted_json_response({"error": "Name required"}, status=400)
 
-        token = await nodes_db.create_node(name)
+        token, node_id = await nodes_db.create_node_with_id(name)
         lang = get_user_lang(int(user["id"]))
         script = "deploy_en.sh" if lang == "en" else "deploy.sh"
         command = (
@@ -564,6 +593,7 @@ async def handle_node_add(request: web.Request) -> web.StreamResponse:
         return encrypted_json_response(
             {
                 "status": "ok",
+                "id": node_id,
                 "token": encrypt_for_web(token),
                 "command": encrypt_for_web(command),
             }
@@ -623,6 +653,42 @@ async def handle_node_rename(request: web.Request) -> web.StreamResponse:
         return encrypted_json_response({"error": "Internal Server Error"}, status=500)
 
 
+async def _monitor_disconnected(request, response, current_token):
+    if shared_state.IS_RESTARTING:
+        try:
+            await response.write(b"event: shutdown\ndata: restarting\n\n")
+        except Exception:
+            logging.debug("Unable to send shutdown event", exc_info=True)
+        return True
+
+    try:
+        if request.transport is None or request.transport.is_closing():
+            return True
+    except Exception:
+        return True
+
+    if _session_expired(current_token):
+        try:
+            await response.write(b"event: session_status\ndata: expired\n\n")
+        except Exception:
+            logging.debug("Unable to send session expiry event", exc_info=True)
+        return True
+    return False
+
+
+async def _wait_for_monitor_shutdown(shutdown_event):
+    if shutdown_event:
+        try:
+            if not shared_state.IS_RESTARTING:
+                await asyncio.wait_for(shutdown_event.wait(), timeout=NODES_MONITOR_STREAM_INTERVAL)
+                return True
+        except asyncio.TimeoutError:
+            pass
+    else:
+        await asyncio.sleep(NODES_MONITOR_STREAM_INTERVAL)
+    return False
+
+
 @routes.get("/api/nodes/monitor/list")
 async def handle_nodes_monitor_list(request: web.Request) -> web.StreamResponse:
     """Stream extended node data for the monitoring page via SSE."""
@@ -647,24 +713,7 @@ async def handle_nodes_monitor_list(request: web.Request) -> web.StreamResponse:
 
     try:
         while True:
-            if shared_state.IS_RESTARTING:
-                try:
-                    await response.write(b"event: shutdown\ndata: restarting\n\n")
-                except Exception:
-                    logging.debug("Unable to send shutdown event", exc_info=True)
-                break
-
-            try:
-                if request.transport is None or request.transport.is_closing():
-                    break
-            except Exception:
-                break
-
-            if _session_expired(current_token):
-                try:
-                    await response.write(b"event: session_status\ndata: expired\n\n")
-                except Exception:
-                    logging.debug("Unable to send session expiry event", exc_info=True)
+            if await _monitor_disconnected(request, response, current_token):
                 break
 
             try:
@@ -680,15 +729,8 @@ async def handle_nodes_monitor_list(request: web.Request) -> web.StreamResponse:
                 except Exception:
                     logging.debug("Unable to send stream error", exc_info=True)
 
-            if shutdown_event:
-                try:
-                    if not shared_state.IS_RESTARTING:
-                        await asyncio.wait_for(shutdown_event.wait(), timeout=NODES_MONITOR_STREAM_INTERVAL)
-                        break
-                except asyncio.TimeoutError:
-                    pass
-            else:
-                await asyncio.sleep(NODES_MONITOR_STREAM_INTERVAL)
+            if await _wait_for_monitor_shutdown(shutdown_event):
+                break
     except asyncio.CancelledError:
         pass
     except Exception as exc:
@@ -819,10 +861,17 @@ async def handle_nodes_monitor_service_action(request: web.Request) -> web.Strea
             return encrypted_json_response({"error": "Node ID, service and action required"}, status=400)
         if action not in ALLOWED_SERVICE_ACTIONS:
             return encrypted_json_response({"error": "Invalid action"}, status=400)
+        if service_type not in ("systemd", "docker"):
+            return encrypted_json_response({"error": "Invalid service type"}, status=400)
 
         node = await nodes_db.get_node_by_id(node_id)
         if not node:
             return encrypted_json_response({"error": "Node not found"}, status=404)
+        if not any(
+            isinstance(item, dict) and item.get("name") == service and item.get("type", "systemd") == service_type
+            for item in node.get("services") or []
+        ):
+            return encrypted_json_response({"error": "Service not found"}, status=404)
         token = node["token"]
 
         await nodes_db.update_node_task(
@@ -859,7 +908,7 @@ async def handle_services_list(request: web.Request) -> web.StreamResponse:
     except Exception as exc:
         if "closing transport" not in str(exc).lower():
             logging.exception("Failed to fetch services list")
-    
+
     return response
 
 
@@ -881,7 +930,7 @@ async def handle_available_services(request: web.Request) -> web.StreamResponse:
     except Exception as exc:
         if "closing transport" not in str(exc).lower():
             logging.exception("Failed to fetch available services")
-        
+
     return response
 
 
@@ -905,7 +954,7 @@ async def handle_service_info(request: web.Request) -> web.StreamResponse:
     except Exception as exc:
         if "closing transport" not in str(exc).lower():
             logging.exception("Failed to fetch service info")
-        
+
     return response
 
 
@@ -933,7 +982,10 @@ async def api_control_service(request: web.Request) -> web.StreamResponse:
         if not name:
             return encrypted_json_response({"error": "Service name required"}, status=400)
 
-        found = any(s.get("name") == name for s in current_config.MANAGED_SERVICES)
+        found = any(
+            s.get("name") == name and s.get("type", "systemd") == service_type
+            for s in current_config.MANAGED_SERVICES
+        )
         if not found:
             return encrypted_json_response({"error": "Service not managed"}, status=403)
 

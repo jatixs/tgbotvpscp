@@ -1,5 +1,5 @@
 """
-Metrics history (CPU/RAM/disk/network) for the agent and nodes, powering time-range charts.
+Metrics history (CPU/RAM/swap/disk/network) for the agent and nodes, powering time-range charts.
 
 Raw samples live ~1 hour, 1-minute buckets last 24 hours, and 5-minute buckets
 last 1 week. Network charts use the measured RX/TX peaks in each bucket.
@@ -89,7 +89,7 @@ def _rate_from_counters(source: str, now: float, rx_bytes: float, tx_bytes: floa
     return (rx_bytes - prev_rx) / dt, (tx_bytes - prev_tx) / dt
 
 
-def _record_interfaces(source: str, now: float, counters: Any) -> None:
+def interface_pairs(counters: Any) -> dict[str, tuple[int, int]]:
     current = {}
     if isinstance(counters, dict):
         for name, pair in counters.items():
@@ -100,6 +100,11 @@ def _record_interfaces(source: str, now: float, counters: Any) -> None:
             ):
                 current[name] = tuple(pair)
 
+    return current
+
+
+def _record_interfaces(source: str, now: float, counters: Any) -> None:
+    current = interface_pairs(counters)
     previous = _last_interfaces.pop(source, None)
     if current:
         _last_interfaces[source] = (now, current)
@@ -125,11 +130,13 @@ def record_sample(
     cpu: float,
     ram: float,
     disk: float,
+    swap: float | None = None,
     rx_bytes: float | None = None,
     tx_bytes: float | None = None,
     rx_rate: float | None = None,
     tx_rate: float | None = None,
     interfaces: Any = None,
+    reset_interfaces: bool = False,
     ping: Any = None,
     t: float | None = None,
 ) -> None:
@@ -142,6 +149,8 @@ def record_sample(
     if latency is not None and (not math.isfinite(latency) or latency < 0):
         latency = None
     _pending_ping.append(PingSample(source=source, t=int(now), ping=latency))
+    if reset_interfaces:
+        _last_interfaces.pop(source, None)
     _record_interfaces(source, now, interfaces)
     if rx_rate is None or tx_rate is None:
         if rx_bytes is None or tx_bytes is None:
@@ -152,6 +161,8 @@ def record_sample(
                 return
             rx_rate, tx_rate = rates
 
+    if type(swap) not in (int, float) or not 0 <= swap <= 100:
+        swap = None
     _pending.append(
         {
             "source": source,
@@ -159,6 +170,7 @@ def record_sample(
             "t": int(now),
             "cpu": float(cpu or 0),
             "ram": float(ram or 0),
+            "swap": swap,
             "disk": float(disk or 0),
             "rx": float(rx_rate or 0),
             "tx": float(tx_rate or 0),
@@ -184,30 +196,37 @@ async def flush_pending() -> int:
             if ping_batch:
                 await PingSample.bulk_create(ping_batch, using_db=conn)
     except Exception:
-        logging.debug("Metrics flush failed, %d samples dropped", len(batch) + len(network_batch) + len(ping_batch), exc_info=True)
+        logging.debug(
+            "Metrics flush failed, %d samples dropped", len(batch) + len(network_batch) + len(ping_batch), exc_info=True
+        )
         return 0
     return len(batch)
 
 
-def _mean_rows(rows: list[tuple[Any, ...]]) -> dict[str, float]:
+def _mean_rows(rows: list[tuple[Any, ...]]) -> dict[str, float | None]:
     count = len(rows)
     sums = [0.0] * 5
+    swap_sum = swap_count = 0
     for row in rows:
         for idx in range(5):
             sums[idx] += float(row[idx + 1] or 0)
+        if row[6] is not None:
+            swap_sum += row[6]
+            swap_count += 1
     return {
         "cpu": sums[0] / count,
         "ram": sums[1] / count,
         "disk": sums[2] / count,
         "rx": sums[3] / count,
         "tx": sums[4] / count,
+        "swap": swap_sum / swap_count if swap_count else None,
     }
 
 
 async def _rebuild_tier(target_res: int, source_res: int, now: int, window: int) -> None:
     start = (now - window) // target_res * target_res
     rows = await MetricSample.filter(res=source_res, t__gte=start).values_list(
-        "source", "t", "cpu", "ram", "disk", "rx", "tx"
+        "source", "t", "cpu", "ram", "disk", "rx", "tx", "swap"
     )
     if not rows:
         return
@@ -299,7 +318,7 @@ def _bucketize(rows: list[tuple[Any, ...]], step: int) -> list[tuple[Any, ...]]:
     result = []
     for bucket_t in sorted(buckets):
         mean = _mean_rows(buckets[bucket_t])
-        result.append((bucket_t, mean["cpu"], mean["ram"], mean["disk"], mean["rx"], mean["tx"]))
+        result.append((bucket_t, mean["cpu"], mean["ram"], mean["disk"], mean["rx"], mean["tx"], mean["swap"]))
     return result
 
 
@@ -311,7 +330,7 @@ async def query_series(source: str, range_key: str, since: int | None = None) ->
         start = max(start, int(since))
 
     rows = await MetricSample.filter(source=source, res=tier, t__gte=start).order_by("t").values_list(
-        "t", "cpu", "ram", "disk", "rx", "tx"
+        "t", "cpu", "ram", "disk", "rx", "tx", "swap"
     )
     if step and step != tier:
         rows = _bucketize(list(rows), step)
@@ -321,6 +340,7 @@ async def query_series(source: str, range_key: str, since: int | None = None) ->
             "t": int(row[0]),
             "c": round(float(row[1] or 0), 1),
             "r": round(float(row[2] or 0), 1),
+            "swap": round(row[6], 1) if row[6] is not None else None,
             "d": round(float(row[3] or 0), 1),
             "rx": round(float(row[4] or 0)),
             "tx": round(float(row[5] or 0)),
@@ -337,7 +357,9 @@ async def query_network_series(source: str, range_key: str, interface: str, sinc
     if span >= 3 * 86400:
         start = start // RES_FIVE_MIN * RES_FIVE_MIN
     samples = NetworkSample.filter(source=source, res=tier, t__gte=start)
-    interfaces = await samples.exclude(interface="").distinct().order_by("interface").values_list("interface", flat=True)
+    interfaces = (
+        await samples.exclude(interface="").distinct().order_by("interface").values_list("interface", flat=True)
+    )
     if since is not None:
         start = max(start, since)
 

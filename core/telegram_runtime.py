@@ -2,6 +2,8 @@
 
 import asyncio
 import logging
+import os
+from pathlib import Path
 import signal
 import time
 from collections.abc import Awaitable, Callable
@@ -16,6 +18,25 @@ from aiogram.utils.backoff import BackoffConfig
 POLLING_TIMEOUT = 20
 POLLING_BACKOFF = BackoffConfig(min_delay=2.0, max_delay=30.0, factor=1.6, jitter=0.5)
 _polling_log_context: ContextVar[Any] = ContextVar("telegram_polling_log_context", default=None)
+
+
+class PollingReadiness:
+    """Confirm a trial only after Telegram accepts the polling request."""
+
+    def __init__(self, path: str):
+        self.marker = Path(path)
+        self.confirmed = False
+
+    async def __call__(self, make_request, bot, method):
+        response = await make_request(bot, method)
+        if not self.confirmed and method.__api_method__ == "getUpdates":
+            self.marker.write_text(str(os.getpid()), encoding="ascii")
+            self.confirmed = True
+        return response
+
+    async def wait_for_activation(self):
+        while not self.confirmed or self.marker.exists():
+            await asyncio.sleep(0.5)
 
 
 class PollingLogFilter(logging.Filter):
@@ -205,4 +226,3 @@ def _install_shutdown_signal_handlers(loop: asyncio.AbstractEventLoop, main_task
             loop.add_signal_handler(sig, _on_signal, sig)
         except NotImplementedError:
             pass  # Not supported on Windows event loops; rely on KeyboardInterrupt instead.
-

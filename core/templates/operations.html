@@ -1,8 +1,8 @@
 {% macro chevron() -%}
 <svg aria-hidden="true" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="m9 5 7 7-7 7" /></svg>
 {%- endmacro %}
-{% set surface = 'bg-white/60 dark:bg-white/5 backdrop-blur-md border border-white/40 dark:border-white/10 rounded-2xl shadow-lg dark:shadow-none' %}
-{% set field = 'w-full px-3 py-2 bg-white/60 dark:bg-black/20 border border-white/40 dark:border-white/10 rounded-xl text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition' %}
+{% set surface = 'neo-card bg-white/60 dark:bg-white/5 backdrop-blur-md border border-white/40 dark:border-white/10 rounded-2xl shadow-lg dark:shadow-none' %}
+{% set field = 'neo-field w-full px-3 py-2 bg-white/60 dark:bg-black/20 border border-white/40 dark:border-white/10 rounded-xl text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition' %}
 {% set page_link = 'bg-white/60 dark:bg-white/5 border border-white/40 dark:border-white/10 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-white/10' %}
 <!DOCTYPE html>
 <html lang="{{ lang }}">
@@ -13,32 +13,28 @@
     <meta name="theme-color" content="#f3f4f6" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#111827" media="(prefers-color-scheme: dark)">
     <link rel="icon" type="image/png" href="/static/favicons/favicon-32x32.png">
-    <link rel="stylesheet" href="/static/css/main.css?v={{ asset_ver }}">
-    <script src="/static/js/theme_init.js?v={{ asset_ver }}"></script>
-        <script src="/static/js/screenshot_mode.js?v={{ asset_ver }}"></script>
-    <link rel="stylesheet" href="/static/css/style.css?v={{ asset_ver }}">
-    <link rel="stylesheet" href="/static/css/operations.css?v={{ asset_ver }}">
-    <script src="/static/vendor/crypto-js.min.js"></script>
-    <script src="/static/vendor/twemoji.min.js" crossorigin="anonymous"></script>
-    <script src="/static/vendor/dompurify.min.js"></script>
-    <script src="/static/vendor/chart.js"></script>
-    <script src="/static/vendor/chartjs-plugin-zoom.min.js"></script>
-    <script src="/static/vendor/sortable.min.js"></script>
+    <link rel="stylesheet" href="/static/css/main.css?v={{ asset_ver | default('1') }}">
+    <script src="/static/js/theme_init.js?v={{ asset_ver | default('1') }}"></script>
+    <script src="/static/js/screenshot_mode.js?v={{ asset_ver | default('1') }}"></script>
+    <link rel="stylesheet" href="/static/css/operations.css?v={{ asset_ver | default('1') }}">
+    <link rel="stylesheet" href="/static/css/icons.css?v={{ asset_ver | default('1') }}">
+    <link rel="stylesheet" href="/static/css/style.css?v={{ asset_ver | default('1') }}">
+    <script src="/static/vendor/crypto-js.min.js?v={{ asset_ver | default('1') }}"></script>
+    <script src="/static/vendor/dompurify.min.js?v={{ asset_ver | default('1') }}"></script>
+    <script src="/static/vendor/chart.js?v={{ asset_ver | default('1') }}"></script>
+    <script src="/static/vendor/chartjs-plugin-zoom.min.js?v={{ asset_ver | default('1') }}"></script>
+    <script src="/static/vendor/sortable.min.js?v={{ asset_ver | default('1') }}"></script>
 </head>
-<body class="operations-page bg-gray-100 text-gray-900 dark:bg-gray-900 dark:text-gray-100 font-sans selection:bg-blue-500/30 pb-10 overflow-x-hidden">
-    <div aria-hidden="true" class="fixed top-[-10%] left-[-10%] w-96 h-96 rounded-full mix-blend-multiply dark:mix-blend-screen filter blur-3xl animate-float pointer-events-none opacity-70 dark:opacity-100 bg-blue-300 dark:bg-blue-600/20"></div>
-    <div aria-hidden="true" class="fixed bottom-[-10%] right-[-10%] w-96 h-96 rounded-full mix-blend-multiply dark:mix-blend-screen filter blur-3xl animate-float delay-2000 pointer-events-none opacity-70 dark:opacity-100 bg-purple-300 dark:bg-purple-600/20"></div>
-    <nav class="bg-white/70 dark:bg-black/40 backdrop-blur-xl border-b border-white/20 dark:border-white/5 sticky top-0 z-40 shadow-sm dark:shadow-none">
-        <div class="max-w-7xl mx-auto px-3 py-2 sm:px-4 sm:py-3 flex items-center gap-2">
-            <a href="/nodes" rel="nofollow" title="{{ labels.back }}" aria-label="{{ labels.back }}" class="text-gray-500 hover:text-gray-700 dark:hover:text-white transition p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10">
-                <svg aria-hidden="true" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
-            </a>
-            <h1 class="font-bold text-lg sm:text-xl bg-clip-text text-transparent bg-gradient-to-r from-blue-600 to-purple-600 dark:from-blue-400 dark:to-purple-400">{{ labels.title }}</h1>
-        </div>
-    </nav>
-    <main data-panel-page="operations" data-panel-i18n="{}" data-panel-key="{{ panel_web_key }}"
-          data-panel-role="{{ panel_role }}" data-panel-role-level="{{ user_role_level }}" data-panel-owner="{{ panel_owner }}"
+<body class="panel-shell operations-page bg-gray-100 text-gray-900 dark:bg-gray-900 dark:text-gray-100 font-sans selection:bg-blue-500/30 pb-10 overflow-x-hidden">
+    <div class="ambient-bg" aria-hidden="true"></div>
+    {% set active_page = 'operations' %}
+    {% include '_panel_nav.html' %}
+    <main data-panel-page="operations" data-panel-i18n="{}" data-panel-key="{{ panel_web_key | default('') }}"
+          data-panel-role="{{ panel_role | default('users') }}" data-panel-role-level="{{ user_role_level | default(0) }}" data-panel-owner="{{ panel_owner | default('false') }}"
           class="max-w-7xl mx-auto px-4 mt-4 sm:mt-8 relative z-10">
+        <div class="flex items-center justify-between gap-4 mb-3 flex-wrap">
+            <h1 class="font-bold text-xl sm:text-2xl text-gray-900 dark:text-white">{{ labels.title }}</h1>
+        </div>
         <p class="text-sm text-gray-600 dark:text-gray-400 mb-6">{{ labels.intro }}</p>
         <p id="operationsLiveStatus" hidden role="status" class="text-xs text-gray-500 dark:text-gray-400 mb-4"
            data-connecting="{{ labels.live_connecting }}" data-live="{{ labels.live }}"
@@ -169,15 +165,19 @@
         </nav>
         {% endif %}
     </main>
-    <script src="/static/js/panel_bootstrap.js?v={{ asset_ver }}"></script>
-    <script src="/static/js/browser_utils.js?v={{ asset_ver }}"></script>
-    <script src="/static/js/common.js?v={{ asset_ver }}"></script>
-    <script src="/static/js/chart_range.js?v={{ asset_ver }}"></script>
-    <script src="/static/js/dashboard.js?v={{ asset_ver }}"></script>
-    <script src="/static/js/nodes_monitor.js?v={{ asset_ver }}"></script>
-    <script src="/static/js/node_vnc.js?v={{ asset_ver }}"></script>
-    <script src="/static/js/panel_navigation.js?v={{ asset_ver }}"></script>
-    <script src="/static/js/operations.js?v={{ asset_ver }}"></script>
-    <script src="/static/js/settings.js?v={{ asset_ver }}"></script>
+    <div id="operationsPageModals">
+        {% include '_vnc_modal.html' %}
+    </div>
+    <script src="/static/js/panel_bootstrap.js?v={{ asset_ver | default('1') }}"></script>
+    <script src="/static/js/browser_utils.js?v={{ asset_ver | default('1') }}"></script>
+    <script src="/static/js/common.js?v={{ asset_ver | default('1') }}"></script>
+    <script src="/static/js/chart_range.js?v={{ asset_ver | default('1') }}"></script>
+    <script src="/static/js/resource_charts.js?v={{ asset_ver | default('1') }}"></script>
+    <script src="/static/js/dashboard.js?v={{ asset_ver | default('1') }}"></script>
+    <script src="/static/js/nodes_monitor.js?v={{ asset_ver | default('1') }}"></script>
+    <script src="/static/js/node_vnc.js?v={{ asset_ver | default('1') }}"></script>
+    <script src="/static/js/panel_navigation.js?v={{ asset_ver | default('1') }}"></script>
+    <script src="/static/js/operations.js?v={{ asset_ver | default('1') }}"></script>
+    <script src="/static/js/settings.js?v={{ asset_ver | default('1') }}"></script>
 </body>
 </html>

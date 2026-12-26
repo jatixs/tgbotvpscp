@@ -43,11 +43,16 @@ except ImportError:
     from software_update import ClientUpdater
     from operation_journal import heartbeat_state, open_journal
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CODE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BASE_DIR = os.environ.get("TGBOT_NODE_STATE", CODE_DIR)
+IN_CONTAINER = os.environ.get("TGBOT_NODE_CONTAINER") == "1"
+if IN_CONTAINER:
+    psutil.PROCFS_PATH = "/proc_host"
 ENV_FILE = os.path.join(BASE_DIR, '.env')
 CONFIG_DIR = os.path.join(BASE_DIR, 'config')
 SPEEDTEST_MODE_FILE = os.path.join(CONFIG_DIR, '.speedtest_mode')
 os.makedirs(CONFIG_DIR, exist_ok=True)
+
 
 def load_config():
     config = {}
@@ -142,13 +147,13 @@ def ensure_env_variables():
     """
     if not os.path.exists(ENV_FILE):
         return
-    
+
     required_vars = {
         "MODE": "node",
         "NODE_UPDATE_INTERVAL": "5",
         "DEBUG": "false",
     }
-    
+
     optional_vars = [
         "AGENT_BASE_URL",
         "AGENT_TOKEN",
@@ -158,32 +163,32 @@ def ensure_env_variables():
         "NODE_NAME",
         "NODE_NAME_SYNC_MODE",
     ]
-    
+
     try:
         with open(ENV_FILE, 'r', encoding='utf-8') as f:
             content = f.read()
-        
+
         existing_vars = set()
         for line in content.split('\n'):
             line = line.strip()
             if line and not line.startswith('#') and '=' in line:
                 var_name = line.split('=')[0].strip()
                 existing_vars.add(var_name)
-        
+
         lines_to_add = []
-        
+
         for var_name, default_val in required_vars.items():
             if var_name not in existing_vars:
                 lines_to_add.append(f'{var_name}="{default_val}"')
-        
+
         for var_name in optional_vars:
             if var_name not in existing_vars:
                 lines_to_add.append(f'{var_name}=""')
-        
+
         if lines_to_add:
             with open(ENV_FILE, 'a', encoding='utf-8') as f:
                 f.write('\n' + '\n'.join(lines_to_add) + '\n')
-            
+
     except OSError as exc:
         logging.warning("Unable to ensure environment file %s: %s", ENV_FILE, exc)
 
@@ -312,7 +317,7 @@ def run_ookla_speedtest():
         if returncode == 0:
             output = stdout.decode('utf-8', errors='ignore')
             data = json.loads(output)
-            
+
             download_speed = data.get("download", {}).get("bandwidth", 0) / 125000
             upload_speed = data.get("upload", {}).get("bandwidth", 0) / 125000
             ping_latency = data.get("ping", {}).get("latency", 0)
@@ -320,7 +325,7 @@ def run_ookla_speedtest():
             server_location = data.get("server", {}).get("location", "N/A")
             server_country = data.get("server", {}).get("country", "")
             result_url = data.get("result", {}).get("url", "")
-            
+
             return {
                 "success": True,
                 "dl": download_speed,
@@ -340,21 +345,24 @@ def run_ookla_speedtest():
     except Exception as e:
         return {"success": False, "error": str(e)}
 
+
 CONF = load_config()
 DEBUG_MODE = CONF.get("DEBUG", "false").lower() == "true"
+
 
 class RedactingFormatter(logging.Formatter):
     def format(self, record):
         msg = super().format(record)
         if DEBUG_MODE:
             return msg
-        
+
         msg = re.sub(r'\b[a-fA-F0-9]{32,64}\b', '[TOKEN_REDACTED]', msg)
         msg = re.sub(r'\b(?!(?:127\.0\.0\.1|0\.0\.0\.0|localhost))(?:\d{1,3}\.){3}\d{1,3}\b', '[IP_REDACTED]', msg)
         msg = re.sub(r'\b(id|user_id|chat_id|user)=(\d+)\b', r'\1=[ID_REDACTED]', msg)
         msg = re.sub(r'@[\w_]{5,}', '@[USERNAME_REDACTED]', msg)
-        
+
         return msg
+
 
 logger = logging.getLogger()
 logger.setLevel(logging.DEBUG if DEBUG_MODE else logging.INFO)
@@ -471,6 +479,7 @@ def migrate_agent_to_https() -> bool:
         logging.warning("HTTPS endpoint migration will retry: %s", exc)
         return False
 
+
 # Parse critical alert targets if provided.
 # Supports numeric chat IDs (e.g. -100123...) and string targets (e.g. @channel_username).
 CRITICAL_CHAT_IDS = []
@@ -516,12 +525,13 @@ LAST_HTTP_ERROR_LOGGED_AT = 0.0
 SUPPRESSED_HTTP_ERROR_COUNT = 0
 HTTP_ERROR_LOG_COOLDOWN_SECONDS = max(UPDATE_INTERVAL * 4, 30)
 
-EXTERNAL_IP_CACHE = None 
+EXTERNAL_IP_CACHE = None
 GLOBAL_PING_INTERVAL = 30
 GLOBAL_PING_MODE = "http"
 GLOBAL_PING_TARGET = "google"
 LAST_PING_TIME = 0.0
 LAST_PING_MS = "n/a"
+
 
 class SSHMonitor:
     def __init__(self):
@@ -558,7 +568,7 @@ class SSHMonitor:
                 self.file_handle.close()
                 self._open_log_file()
                 return []
-            
+
             st = os.stat(self.current_file)
             if st.st_ino != self.inode or st.st_size < self.file_handle.tell():
                 logging.info("Log rotation detected. Reopening.")
@@ -574,7 +584,7 @@ class SSHMonitor:
                 line = self.file_handle.readline()
                 if not line:
                     break
-                
+
                 if line in self.processed_lines:
                     continue
                 self.processed_lines.append(line)
@@ -584,7 +594,7 @@ class SSHMonitor:
                         method = match.group(1)
                         user = match.group(2)
                         ip = match.group(3)
-                        
+
                         try:
                             tz_offset = time.strftime('%z')
                             tz_label = f"GMT{tz_offset[:3]}:{tz_offset[3:]}" if tz_offset else "GMT"
@@ -601,8 +611,9 @@ class SSHMonitor:
                         })
         except Exception as e:
             logging.error(f"Error parsing SSH log: {e}")
-        
+
         return events
+
 
 def get_external_ip():
     global EXTERNAL_IP_CACHE
@@ -651,18 +662,24 @@ def get_external_ip():
     logging.warning("Could not determine external IP locally. Delegating to Agent Server.")
     return None
 
+
 def format_uptime_simple(seconds):
     seconds = int(seconds)
     d, s = divmod(seconds, 86400)
     h, s = divmod(s, 3600)
     m, s = divmod(s, 60)
     parts = []
-    if d > 0: parts.append(f"{d}d")
-    if h > 0: parts.append(f"{h}h")
+    if d > 0:
+        parts.append(f"{d}d")
+    if h > 0:
+        parts.append(f"{h}h")
     parts.append(f"{m}m")
     return " ".join(parts)
 
+
 def get_services_status():
+    if IN_CONTAINER:
+        return []
     """Get status of common services on the node - only installed ones"""
     services = []
     common_services = [
@@ -670,7 +687,7 @@ def get_services_status():
         "mysql", "mariadb", "postgresql", "redis", "mongodb",
         "apache2", "httpd", "php-fpm", "caddy", "traefik"
     ]
-    
+
     for service in common_services:
         try:
             # First check if service exists (is-enabled or show LoadState)
@@ -685,11 +702,11 @@ def get_services_status():
                 )
             )
             load_state = load_stdout.decode().strip()
-            
+
             # Skip if service is not found/not installed
             if "not-found" in load_state or "masked" in load_state:
                 continue
-                
+
             # Get actual status
             _rc_status, status_stdout, _ = _run_async_coro(
                 _exec_command(
@@ -702,7 +719,7 @@ def get_services_status():
                 )
             )
             status = status_stdout.decode().strip()
-            
+
             # Only add if service exists and has valid status
             if status in ["active", "inactive", "failed"]:
                 services.append({
@@ -711,7 +728,7 @@ def get_services_status():
                 })
         except Exception:
             logging.debug("System service status unavailable", exc_info=True)
-    
+
     # Also check for docker containers
     try:
         rc_docker, docker_stdout, _ = _run_async_coro(
@@ -736,7 +753,7 @@ def get_services_status():
                         })
     except Exception:
         logging.debug("Docker status unavailable", exc_info=True)
-    
+
     return services
 
 
@@ -745,7 +762,9 @@ def service_action(service_name, action, service_type="systemd"):
     allowed_actions = ["start", "stop", "restart"]
     if action not in allowed_actions:
         return {"success": False, "error": f"Invalid action: {action}"}
-    if not re.match(r"^[\w\-\.]+$", service_name):
+    if service_type not in ("docker", "systemd"):
+        return {"success": False, "error": "Invalid service type"}
+    if not isinstance(service_name, str) or not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,254}", service_name):
         return {"success": False, "error": "Invalid service name format"}
     try:
         if service_type == "docker":
@@ -753,7 +772,7 @@ def service_action(service_name, action, service_type="systemd"):
             rc, _stdout, stderr = _run_async_coro(
                 _exec_command(
                     asyncio.create_subprocess_exec(
-                        "docker", action, service_name,
+                        "docker", action, "--", service_name,
                         stdout=asyncio.subprocess.PIPE,
                         stderr=asyncio.subprocess.PIPE,
                     ),
@@ -765,14 +784,14 @@ def service_action(service_name, action, service_type="systemd"):
             rc, _stdout, stderr = _run_async_coro(
                 _exec_command(
                     asyncio.create_subprocess_exec(
-                        "systemctl", action, service_name,
+                        "systemctl", action, "--", service_name,
                         stdout=asyncio.subprocess.PIPE,
                         stderr=asyncio.subprocess.PIPE,
                     ),
                     timeout_sec=30,
                 )
             )
-        
+
         if rc == 0:
             return {"success": True, "message": f"Service {service_name} {action}ed successfully"}
         else:
@@ -782,6 +801,7 @@ def service_action(service_name, action, service_type="systemd"):
     except Exception as e:
         return {"success": False, "error": str(e)}
 
+
 def parse_iperf_json(output: str, direction: str) -> float:
     """
     Parse iperf3 JSON output.
@@ -789,18 +809,18 @@ def parse_iperf_json(output: str, direction: str) -> float:
     """
     try:
         data = json.loads(output)
-        
+
         # Check for error in iperf3 output
         if "error" in data:
             logging.error(f"iperf3 error: {data['error']}")
             return 0.0
-            
+
         if "end" not in data:
             logging.error("No 'end' section in iperf3 output")
             return 0.0
-            
+
         end = data["end"]
-        
+
         if direction == 'download':
             # For download test (-R), we need sum_received
             if "sum_received" in end:
@@ -823,20 +843,23 @@ def parse_iperf_json(output: str, direction: str) -> float:
                 speed = end["streams"][0].get("sender", {}).get("bits_per_second", 0) / 1000000
                 logging.info(f"Upload speed from streams: {speed:.2f} Mbps")
                 return speed
-                
+
         logging.error(f"Could not find speed data in iperf3 output for {direction}")
         logging.debug(f"Available keys in 'end': {list(end.keys())}")
-        
+
     except json.JSONDecodeError as e:
         logging.error(f"Failed to parse iperf3 JSON: {e}")
     except KeyError as e:
         logging.error(f"Missing key in iperf3 output: {e}")
     except Exception as e:
         logging.error(f"Error parsing iperf3 output: {e}")
-    
+
     return 0.0
 
+
 def get_top_processes(metric):
+    if IN_CONTAINER:
+        return []
     try:
         attrs = ['pid', 'name', 'cpu_percent', 'memory_percent']
         procs = []
@@ -861,6 +884,7 @@ def get_top_processes(metric):
     except Exception as e:
         logging.error(f"Error getting top processes: {e}")
         return "n/a"
+
 
 def _do_icmp_ping(target_ip="8.8.8.8"):
     import platform
@@ -898,6 +922,7 @@ def _do_icmp_ping(target_ip="8.8.8.8"):
         logging.debug("ICMP probe unavailable", exc_info=True)
     return None
 
+
 def get_ipv6_address():
     """Report a global interface address; skip loopback, link-local and ULA."""
     try:
@@ -916,8 +941,55 @@ def get_ipv6_address():
     return ""
 
 
-def get_system_stats():
+def _ping_endpoint():
+    target_ip = "8.8.8.8"
+    target_http = "https://www.google.com"
+    target_port = 53
+
+    if GLOBAL_PING_TARGET == "cloudflare":
+        target_ip = "1.1.1.1"
+        target_http = "https://www.cloudflare.com"
+    elif GLOBAL_PING_TARGET == "internal":
+        target_http = f"{AGENT_BASE_URL.rstrip('/')}/health"
+        target_port = 80
+        try:
+            from urllib.parse import urlparse
+            parsed = urlparse(AGENT_BASE_URL)
+            target_ip = socket.gethostbyname(parsed.hostname) if parsed.hostname else "8.8.8.8"
+            target_port = parsed.port if parsed.port else (443 if parsed.scheme == "https" else 80)
+        except Exception as exc:
+            logging.debug(f"Failed to resolve AGENT_BASE_URL for ping: {exc}")
+    return target_ip, target_http, target_port
+
+
+def _heartbeat_network_rates(rx_bytes, tx_bytes, now):
     global _HEARTBEAT_NET_STATS
+    net_rx_speed = 0.0
+    net_tx_speed = 0.0
+    if _HEARTBEAT_NET_STATS:
+        prev_rx = _HEARTBEAT_NET_STATS.get('rx', 0)
+        prev_tx = _HEARTBEAT_NET_STATS.get('tx', 0)
+        prev_time = _HEARTBEAT_NET_STATS.get('time', 0)
+        dt = now - prev_time
+        if 1 <= dt <= 120:
+            net_rx_speed = max(0.0, (rx_bytes - prev_rx) * 8 / 1024 / dt)
+            net_tx_speed = max(0.0, (tx_bytes - prev_tx) * 8 / 1024 / dt)
+        else:
+            # Keep previous speed if interval is abnormal
+            net_rx_speed = _HEARTBEAT_NET_STATS.get('last_rx_speed', 0.0)
+            net_tx_speed = _HEARTBEAT_NET_STATS.get('last_tx_speed', 0.0)
+
+    _HEARTBEAT_NET_STATS = {
+        'rx': rx_bytes,
+        'tx': tx_bytes,
+        'time': now,
+        'last_rx_speed': net_rx_speed,
+        'last_tx_speed': net_tx_speed
+    }
+    return net_rx_speed, net_tx_speed
+
+
+def get_system_stats():
     try:
         interfaces = {
             name: (net.bytes_recv, net.bytes_sent)
@@ -926,57 +998,25 @@ def get_system_stats():
         rx_bytes = sum(rx for rx, _ in interfaces.values())
         tx_bytes = sum(tx for _, tx in interfaces.values())
         mem = psutil.virtual_memory()
+        try:
+            swap = psutil.swap_memory()
+            swap_pct = swap.percent if swap.total else None
+        except (OSError, NotImplementedError):
+            swap_pct = None
         disk = psutil.disk_usage('/')
-        freq = psutil.cpu_freq()
-        
+        freq = None if IN_CONTAINER else psutil.cpu_freq()
+
         ext_ip = get_external_ip()
-        
+
         # Calculate network speed from previous heartbeat measurement
         now = time.time()
-        net_rx_speed = 0.0
-        net_tx_speed = 0.0
-        if _HEARTBEAT_NET_STATS:
-            prev_rx = _HEARTBEAT_NET_STATS.get('rx', 0)
-            prev_tx = _HEARTBEAT_NET_STATS.get('tx', 0)
-            prev_time = _HEARTBEAT_NET_STATS.get('time', 0)
-            dt = now - prev_time
-            if 1 <= dt <= 120:
-                net_rx_speed = max(0.0, (rx_bytes - prev_rx) * 8 / 1024 / dt)
-                net_tx_speed = max(0.0, (tx_bytes - prev_tx) * 8 / 1024 / dt)
-            else:
-                # Keep previous speed if interval is abnormal
-                net_rx_speed = _HEARTBEAT_NET_STATS.get('last_rx_speed', 0.0)
-                net_tx_speed = _HEARTBEAT_NET_STATS.get('last_tx_speed', 0.0)
-        
-        _HEARTBEAT_NET_STATS = {
-            'rx': rx_bytes,
-            'tx': tx_bytes,
-            'time': now,
-            'last_rx_speed': net_rx_speed,
-            'last_tx_speed': net_tx_speed
-        }
-        
+        net_rx_speed, net_tx_speed = _heartbeat_network_rates(rx_bytes, tx_bytes, now)
+
         global LAST_PING_TIME, LAST_PING_MS
         if now - LAST_PING_TIME >= GLOBAL_PING_INTERVAL or LAST_PING_MS == "n/a":
             success = False
-            
-            target_ip = "8.8.8.8"
-            target_http = "https://www.google.com"
-            target_port = 53
-            
-            if GLOBAL_PING_TARGET == "cloudflare":
-                target_ip = "1.1.1.1"
-                target_http = "https://www.cloudflare.com"
-            elif GLOBAL_PING_TARGET == "internal":
-                target_http = f"{AGENT_BASE_URL.rstrip('/')}/health"
-                target_port = 80
-                try:
-                    from urllib.parse import urlparse
-                    parsed = urlparse(AGENT_BASE_URL)
-                    target_ip = socket.gethostbyname(parsed.hostname) if parsed.hostname else "8.8.8.8"
-                    target_port = parsed.port if parsed.port else (443 if parsed.scheme == "https" else 80)
-                except Exception as exc:
-                    logging.debug(f"Failed to resolve AGENT_BASE_URL for ping: {exc}")
+
+            target_ip, target_http, target_port = _ping_endpoint()
 
             ping_mode = GLOBAL_PING_MODE
             if ping_mode == "icmp":
@@ -995,7 +1035,7 @@ def get_system_stats():
                         success = True
                 except Exception:
                     ping_mode = "http"
-            
+
             if not success and ping_mode == "http":
                 try:
                     t_http = time.time()
@@ -1005,24 +1045,25 @@ def get_system_stats():
                         success = True
                 except Exception as exc:
                     logging.debug(f"HTTP ping to {target_http} failed: {exc}")
-            
+
             if not success:
                 icmp_ms = _do_icmp_ping(target_ip)
                 if icmp_ms is not None:
                     LAST_PING_MS = round(icmp_ms, 1)
                 else:
                     LAST_PING_MS = "n/a"
-                    
+
             LAST_PING_TIME = now
-            
+
         ping_ms = LAST_PING_MS
-        
+
         ram_used = mem.total - mem.available
         ram_pct = round(ram_used / mem.total * 100, 1) if mem.total > 0 else 0
-        
+
         result = {
             "cpu": psutil.cpu_percent(interval=None),
             "ram": ram_pct,
+            "swap": swap_pct,
             "disk": disk.percent,
             "ram_total": mem.total,
             "ram_used": ram_used,
@@ -1049,68 +1090,83 @@ def get_system_stats():
         return {}
 
 
+def _select_iperf_server(valid_servers):
+    # Test ping to up to 15 random servers and pick the best one
+    sample_size = min(15, len(valid_servers))
+    test_servers = secrets.SystemRandom().sample(valid_servers, sample_size)
+
+    best_server = None
+    best_ping = float('inf')
+    resolved_servers = []
+
+    for server in test_servers:
+        host = resolve_public_host(server.get("IP/HOST"))
+        if host is None:
+            logging.debug(
+                "Ignoring iperf server with non-public address: %r",
+                server.get("IP/HOST"),
+            )
+            continue
+        server["_resolved_host"] = host
+        resolved_servers.append(server)
+        ping_ms = measure_ping(host)
+        if ping_ms is not None and ping_ms < best_ping:
+            best_ping = ping_ms
+            best_server = server
+            best_server["_ping"] = ping_ms
+
+    if best_server:
+        logging.info(f"Selected server: {best_server.get('IP/HOST')} ({best_ping:.2f} ms)")
+        return best_server
+
+    # Fallback to random if ping failed
+    if resolved_servers:
+        return secrets.choice(resolved_servers)
+    return None
+
+
+def _load_ru_iperf_servers():
+    try:
+        import yaml
+        ru_url = "https://raw.githubusercontent.com/itdoginfo/russian-iperf3-servers/refs/heads/main/list.yml"
+        response = requests.get(ru_url, timeout=5)
+        if response.status_code == 200:
+            data = yaml.safe_load(response.text)
+            servers = []
+            for s in data if isinstance(data, list) else []:
+                if not isinstance(s, dict):
+                    continue
+                if "address" in s and "port" in s:
+                    try:
+                        port = int(str(s["port"]).split("-")[0].strip())
+                    except (TypeError, ValueError):
+                        logging.debug("Ignoring iperf server with invalid port: %r", s.get("port"))
+                        continue
+                    server = {
+                        "IP/HOST": s["address"],
+                        "PORT": port,
+                        "SITE": s.get("City", "Unknown"),
+                        "COUNTRY": "RU",
+                        "provider": s.get("Name", "")
+                    }
+                    if is_valid_iperf_server(server):
+                        servers.append(server)
+            if servers:
+                return _select_iperf_server(servers)
+    except Exception as e:
+        logging.error(f"Error fetching RU iperf servers: {e}")
+    return None
+
+
 def get_public_iperf_server(exclude_ru=True):
     """Get best iperf3 server by measuring ping to multiple servers"""
     try:
         # For Russia, use Russian server list
         if not exclude_ru:
-            try:
-                import yaml
-                ru_url = "https://raw.githubusercontent.com/itdoginfo/russian-iperf3-servers/refs/heads/main/list.yml"
-                response = requests.get(ru_url, timeout=5)
-                if response.status_code == 200:
-                    data = yaml.safe_load(response.text)
-                    servers = []
-                    for s in data if isinstance(data, list) else []:
-                        if not isinstance(s, dict):
-                            continue
-                        if "address" in s and "port" in s:
-                            try:
-                                port = int(str(s["port"]).split("-")[0].strip())
-                            except (TypeError, ValueError):
-                                logging.debug("Ignoring iperf server with invalid port: %r", s.get("port"))
-                                continue
-                            server = {
-                                "IP/HOST": s["address"],
-                                "PORT": port,
-                                "SITE": s.get("City", "Unknown"),
-                                "COUNTRY": "RU",
-                                "provider": s.get("Name", "")
-                            }
-                            if is_valid_iperf_server(server):
-                                servers.append(server)
-                    if servers:
-                        sample_size = min(15, len(servers))
-                        test_servers = secrets.SystemRandom().sample(servers, sample_size)
-                        
-                        best_server = None
-                        best_ping = float('inf')
-                        resolved_servers = []
-                        
-                        for server in test_servers:
-                            host = resolve_public_host(server.get("IP/HOST"))
-                            if host is None:
-                                logging.debug(
-                                    "Ignoring iperf server with non-public address: %r",
-                                    server.get("IP/HOST"),
-                                )
-                                continue
-                            server["_resolved_host"] = host
-                            resolved_servers.append(server)
-                            ping_ms = measure_ping(host)
-                            if ping_ms is not None and ping_ms < best_ping:
-                                best_ping = ping_ms
-                                best_server = server
-                                best_server["_ping"] = ping_ms
-                        
-                        if best_server:
-                            logging.info(f"Selected RU server: {best_server.get('IP/HOST')} ({best_ping:.2f} ms)")
-                            return best_server
-                        if resolved_servers:
-                            return secrets.choice(resolved_servers)
-            except Exception as e:
-                logging.error(f"Error fetching RU iperf servers: {e}")
-        
+            server = _load_ru_iperf_servers()
+            if server:
+                return server
+
         # Global server list
         url = "https://export.iperf3serverlist.net/listed_iperf3_servers.json"
         response = requests.get(url, timeout=5)
@@ -1124,37 +1180,7 @@ def get_public_iperf_server(exclude_ru=True):
             else:
                 valid_servers = [s for s in servers if is_valid_iperf_server(s)]
             if valid_servers:
-                # Test ping to up to 15 random servers and pick the best one
-                sample_size = min(15, len(valid_servers))
-                test_servers = secrets.SystemRandom().sample(valid_servers, sample_size)
-                
-                best_server = None
-                best_ping = float('inf')
-                resolved_servers = []
-                
-                for server in test_servers:
-                    host = resolve_public_host(server.get("IP/HOST"))
-                    if host is None:
-                        logging.debug(
-                            "Ignoring iperf server with non-public address: %r",
-                            server.get("IP/HOST"),
-                        )
-                        continue
-                    server["_resolved_host"] = host
-                    resolved_servers.append(server)
-                    ping_ms = measure_ping(host)
-                    if ping_ms is not None and ping_ms < best_ping:
-                        best_ping = ping_ms
-                        best_server = server
-                        best_server["_ping"] = ping_ms
-                
-                if best_server:
-                    logging.info(f"Selected server: {best_server.get('IP/HOST')} ({best_ping:.2f} ms)")
-                    return best_server
-                    
-                # Fallback to random if ping failed
-                if resolved_servers:
-                    return secrets.choice(resolved_servers)
+                return _select_iperf_server(valid_servers)
     except Exception as e:
         logging.error(f"Error fetching iperf servers: {e}")
     return None
@@ -1192,6 +1218,7 @@ def measure_ping(host: str) -> float:
         logging.debug(f"Ping to {target_ip} failed: {e}")
     return None
 
+
 def record_command_result(task, result):
     if task.get("operation_id"):
         failed = isinstance(result, dict) and result.get("key") in {"error_with_details", "update_fail"}
@@ -1209,10 +1236,498 @@ def execute_command(task):
     OPERATION_JOURNAL.execute(task, _execute_command)
 
 
-def _execute_command(task):
+def _traffic_command():
     global LAST_TRAFFIC_STATS
+    net = psutil.net_io_counters()
+    now = time.time()
+
+    speed_rx_val = "0.00"
+    speed_tx_val = "0.00"
+
+    if LAST_TRAFFIC_STATS:
+        prev_rx = LAST_TRAFFIC_STATS.get('rx', 0)
+        prev_tx = LAST_TRAFFIC_STATS.get('tx', 0)
+        prev_time = LAST_TRAFFIC_STATS.get('time', 0)
+
+        dt = now - prev_time
+        if dt > 0:
+            rx_speed = (net.bytes_recv - prev_rx) * 8 / (1024 * 1024) / dt
+            tx_speed = (net.bytes_sent - prev_tx) * 8 / (1024 * 1024) / dt
+            speed_rx_val = f"{rx_speed:.2f}"
+            speed_tx_val = f"{tx_speed:.2f}"
+
+    LAST_TRAFFIC_STATS = {
+        'rx': net.bytes_recv,
+        'tx': net.bytes_sent,
+        'time': now
+    }
+
+    result_payload = {
+        "type": "i18n",
+        "key": "traffic_report_node",
+        "params": {
+            "rx": {"format": "traffic", "value": net.bytes_recv},
+            "tx": {"format": "traffic", "value": net.bytes_sent},
+            "speed_rx": speed_rx_val,
+            "speed_tx": speed_tx_val
+        }
+    }
+    return result_payload
+
+
+def _top_command():
+    try:
+        _rc, stdout, _ = _run_async_coro(
+            _exec_command(
+                asyncio.create_subprocess_exec(
+                    "ps", "-eo", "pid,user,%cpu,%mem,time,comm", "--sort=-%cpu",
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+            )
+        )
+        all_lines = stdout.decode().split('\n')
+        # Skip the header line (first line), take up to 10 data lines
+        data_lines = [line for line in all_lines[1:] if line.strip()][:10]
+
+        table_lines = []
+        table_lines.append(f"{'PID':<7} {'USER':<8} {'CPU':>4} {'RAM':>4} {'TIME':>5} CMD")
+        table_lines.append("-" * 42)
+
+        for line in data_lines:
+            parts = line.split(None, 5)
+            if len(parts) >= 6:
+                p_pid, p_user, p_cpu, p_mem, p_time, p_command = parts
+
+                if len(p_user) > 7:
+                    p_user = p_user[:6] + "+"
+
+                short_cmd = p_command.split()[0].split('/')[-1]
+                if len(short_cmd) > 10:
+                    short_cmd = short_cmd[:9] + "\u2026"
+
+                try:
+                    cpu_val = float(p_cpu)
+                    cpu_str = f"{cpu_val:.1f}" if cpu_val < 100 else f"{int(cpu_val)}"
+                except ValueError:
+                    cpu_str = p_cpu[:4]
+
+                try:
+                    mem_val = float(p_mem)
+                    mem_str = f"{mem_val:.1f}" if mem_val < 100 else f"{int(mem_val)}"
+                except ValueError:
+                    mem_str = p_mem[:4]
+
+                time_str = p_time[:5]
+                # HTML-escape the command name
+                safe_cmd = short_cmd.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                table_lines.append(f"{p_pid:<7} {p_user:<8} {cpu_str:>4} {mem_str:>4} {time_str:>5} {safe_cmd}")
+
+        output_str = "<pre>" + "\n".join(table_lines) + "</pre>"
+
+        result_payload = {
+            "type": "i18n",
+            "key": "top_header",
+            "params": {
+                "output": output_str
+            }
+        }
+
+    except Exception as e:
+        result_payload = {
+            "type": "i18n",
+            "key": "error_with_details",
+            "params": {"error": str(e)}
+        }
+    return result_payload
+
+
+def _selftest_addresses(stats):
+    # Fetch IPv4
+    ext_ipv4 = stats.get("external_ip") or ""
+    if not ext_ipv4:
+        try:
+            _rc4, stdout, _ = _run_async_coro(
+                _exec_command(
+                    asyncio.create_subprocess_exec(
+                        "curl", "-4", "-s", "--max-time", "3", "ifconfig.me",
+                        stdout=asyncio.subprocess.PIPE,
+                        stderr=asyncio.subprocess.PIPE,
+                    )
+                )
+            )
+            ext_ipv4 = stdout.decode().strip()
+        except Exception:
+            ext_ipv4 = ""
+
+    # Fetch IPv6
+    ext_ipv6 = ""
+    try:
+        _rc6, stdout, _ = _run_async_coro(
+            _exec_command(
+                asyncio.create_subprocess_exec(
+                    "curl", "-6", "-s", "--max-time", "3", "ifconfig.me",
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+            )
+        )
+        candidate = stdout.decode().strip()
+        if ":" in candidate:
+            ext_ipv6 = candidate
+    except Exception:
+        ext_ipv6 = ""
+    return ext_ipv4, ext_ipv6
+
+
+def _selftest_command():
+    stats = get_system_stats()
+    ext_ipv4, ext_ipv6 = _selftest_addresses(stats)
+    ping_target_conf = GLOBAL_PING_TARGET
+    if ping_target_conf == "cloudflare":
+        ping_target_label = "1.1.1.1"
+    elif ping_target_conf == "internal":
+        try:
+            from urllib.parse import urlparse
+            parsed = urlparse(AGENT_BASE_URL)
+            ping_target_label = parsed.hostname if parsed.hostname else {"key": "selftest_target_agent"}
+        except Exception:
+            ping_target_label = {"key": "selftest_target_agent"}
+    else:
+        ping_target_label = "8.8.8.8"
+
+    ping_val = str(LAST_PING_MS)
+    inet_ok = ping_val != "n/a"
+
+    rx_raw = stats.get('net_rx', 0)
+    tx_raw = stats.get('net_tx', 0)
+
+    # Format CPU value
+    cpu_pct = stats.get('cpu', 0)
+    freq = stats.get('cpu_freq', 0)
+    if freq and freq > 0:
+        used_freq = (freq * cpu_pct) / 100
+        if used_freq >= 1000:
+            cpu_val = f"{used_freq/1000:.2f} GHz"
+        elif used_freq >= 1:
+            cpu_val = f"{used_freq:.1f} MHz"
+        else:
+            cpu_val = f"{cpu_pct:.1f}%"
+    else:
+        cpu_val = f"{cpu_pct:.1f}%"
+
+    # Format RAM value
+    ram_used = stats.get('ram_used', 0)
+    if ram_used > 0:
+        mem_val = f"{ram_used / (1024 * 1024):.1f} MB"
+    else:
+        mem_val = f"{stats.get('ram', 0):.1f}%"
+
+    # Format Disk value
+    disk_total = stats.get('disk_total', 0)
+    disk_free = stats.get('disk_free', 0)
+    if disk_total > 0:
+        disk_used = disk_total - disk_free
+        disk_val = f"{disk_used / (1024 ** 3):.1f} GB"
+    else:
+        disk_val = f"{stats.get('disk', 0):.1f}%"
+
+    result_payload = {
+        "type": "i18n",
+        "key": "node_selftest_results_body",
+        "params": {
+            "cpu_val": cpu_val,
+            "mem_val": mem_val,
+            "disk_val": disk_val,
+            "uptime": {"format": "uptime", "value": stats.get('uptime', 0)},
+            "inet_status": {"key": "selftest_inet_ok"} if inet_ok else {"key": "selftest_inet_fail"},
+            "ping_target": ping_target_label,
+            "ping": ping_val,
+            "ipv4": ext_ipv4 or "N/A",
+            "ipv6": ext_ipv6 or "N/A",
+            "rx": {"format": "traffic", "value": rx_raw},
+            "tx": {"format": "traffic", "value": tx_raw}
+        }
+    }
+    return result_payload
+
+
+def _measure_iperf_rates(host, port):
+    # Only use a resolved public IP here. Do not resolve a feed hostname again.
+    address = parse_public_ip(host)
+    if address is None or not is_valid_iperf_server({"IP/HOST": str(address), "PORT": port}):
+        return 0.0, 0.0
+    host, port = str(address), int(port)
+    dl_speed = 0.0
+    ul_speed = 0.0
+
+    # Download test
+    try:
+        rc_dl, stdout_dl, _ = _run_async_coro(
+            _exec_command(
+                asyncio.create_subprocess_exec(
+                    "iperf3", "-c", host, "-p", str(port), "-J", "-t", "5", "-4", "-R",
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.STDOUT,
+                ),
+                timeout_sec=30,
+            )
+        )
+        if rc_dl != 0:
+            raise RuntimeError(f"iperf3 failed ({rc_dl})")
+        res_dl = stdout_dl.decode()
+        dl_speed = parse_iperf_json(res_dl, 'download')
+    except asyncio.TimeoutError:
+        logging.warning(f"DL test timeout for {host}:{port}")
+    except Exception as e:
+        logging.error(f"DL Test failed for {host}:{port}: {e}")
+
+    # Upload test
+    try:
+        rc_ul, stdout_ul, _ = _run_async_coro(
+            _exec_command(
+                asyncio.create_subprocess_exec(
+                    "iperf3", "-c", host, "-p", str(port), "-J", "-t", "5", "-4",
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.STDOUT,
+                ),
+                timeout_sec=30,
+            )
+        )
+        if rc_ul != 0:
+            raise RuntimeError(f"iperf3 failed ({rc_ul})")
+        res_ul = stdout_ul.decode()
+        ul_speed = parse_iperf_json(res_ul, 'upload')
+    except asyncio.TimeoutError:
+        logging.warning(f"UL test timeout for {host}:{port}")
+    except Exception as e:
+        logging.error(f"UL Test failed for {host}:{port}: {e}")
+    return dl_speed, ul_speed
+
+
+def _iperf_command(country_code):
+    # Use iperf3
+    is_russia = country_code == 'RU' if country_code else get_server_country() == 'RU'
+
+    # Try RU servers first, fallback to global
+    server_lists_to_try = []
+    if is_russia:
+        server_lists_to_try.append(('ru', False))    # RU servers
+        server_lists_to_try.append(('global', True))  # Global fallback
+    else:
+        server_lists_to_try.append(('global', True))
+
+    speedtest_done = False
+    last_error = None
+
+    for list_name, exclude_ru_flag in server_lists_to_try:
+        if speedtest_done:
+            break
+
+        server = get_public_iperf_server(exclude_ru=exclude_ru_flag)
+        if not server:
+            logging.warning(f"No iperf3 servers found in {list_name} list")
+            continue
+
+        # Try the selected server
+        host = server.get("_resolved_host")
+        port = int(server["PORT"])
+        city = server.get("SITE", "Unknown")
+        country = server.get("COUNTRY", "")
+        ping_ms = server.get("_ping", 0)
+        dl_speed, ul_speed = _measure_iperf_rates(host, port)
+        if dl_speed > 0.0 or ul_speed > 0.0:
+            result_payload = {
+                "type": "i18n",
+                "key": "speedtest_results",
+                "params": {
+                    "dl": dl_speed,
+                    "ul": ul_speed,
+                    "ping": ping_ms,
+                    "server": f"{city}, {country}",
+                    "provider": host
+                }
+            }
+            speedtest_done = True
+        else:
+            last_error = f"{host}:{port} ({list_name})"
+            logging.warning(f"iperf3 failed on {last_error}, trying next...")
+    if not speedtest_done:
+        result_payload = {
+            "type": "i18n",
+            "key": "error_with_details",
+            "params": {"error": f"All iperf3 servers unavailable. Last tried: {last_error or 'none found'}"}
+        }
+    return result_payload
+
+
+def _speedtest_command():
+    # Determine speedtest mode
+    mode = get_speedtest_mode()
+    country_code = None
+
+    if mode == 'AUTO':
+        # Need to detect based on geo
+        country_code = get_server_country()
+        if country_code == 'RU':
+            mode = 'IPERF3'
+        else:
+            # Check if Ookla is available
+            mode = 'OOKLA' if _is_ookla_available() else 'IPERF3'
+
+    if mode == 'OOKLA':
+        # Use Ookla Speedtest CLI
+        ookla_result = run_ookla_speedtest()
+        if ookla_result.get("success"):
+            result_payload = {
+                "type": "i18n",
+                "key": "speedtest_ookla_results",
+                "params": {
+                    "dl": ookla_result["dl"],
+                    "ul": ookla_result["ul"],
+                    "ping": ookla_result["ping"],
+                    "server": ookla_result["server"].split(" (")[0]
+                    if " (" in ookla_result["server"]
+                    else ookla_result["server"],
+                    "location": ookla_result["server"].split(" (")[1].rstrip(")")
+                    if " (" in ookla_result["server"]
+                    else "",
+                    "url": ookla_result.get("url", ""),
+                },
+            }
+        else:
+            result_payload = {
+                "type": "i18n",
+                "key": "error_with_details",
+                "params": {"error": ookla_result.get("error", "Ookla speedtest failed")}
+            }
+    else:
+        result_payload = _iperf_command(country_code)
+    return result_payload
+
+
+def _update_command():
+    is_root = os.geteuid() == 0
+    apt_env = {**os.environ, "DEBIAN_FRONTEND": "noninteractive"}
+    deadline = time.monotonic() + 1800
+    returncode = 0
+    stdout_text = ""
+    stderr_text = ""
+    try:
+        for step in (("update",), ("upgrade", "-y"), ("autoremove", "-y")):
+            timeout_sec = max(0.1, deadline - time.monotonic())
+            # Both executables are fixed and step comes only from the literals above.
+            if is_root:
+                proc_coro = asyncio.create_subprocess_exec(
+                    "/usr/bin/apt",
+                    *step,
+                    env=apt_env,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+            else:
+                proc_coro = asyncio.create_subprocess_exec(
+                    "/usr/bin/sudo",
+                    "DEBIAN_FRONTEND=noninteractive",
+                    "/usr/bin/apt",
+                    *step,
+                    env=apt_env,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+            returncode, stdout_b, stderr_b = _run_async_coro(
+                _exec_command(proc_coro, timeout_sec=timeout_sec)
+            )
+            stdout_text = stdout_b.decode("utf-8", errors="replace")
+            stderr_text = stderr_b.decode("utf-8", errors="replace")
+            if returncode:
+                break
+        if returncode == 0:
+            result_payload = {
+                "type": "i18n",
+                "key": "update_success",
+                "params": {
+                    "output": html.escape(stdout_text[-2000:])
+                }
+            }
+        else:
+            error_text = stderr_text or stdout_text or "Unknown error"
+            result_payload = {
+                "type": "i18n",
+                "key": "update_fail",
+                "params": {
+                    "code": returncode,
+                    "error": html.escape(error_text[-2000:])
+                }
+            }
+    except asyncio.TimeoutError:
+        result_payload = {
+            "type": "i18n",
+            "key": "update_fail",
+            "params": {
+                "code": "timeout",
+                "error": html.escape("Command timed out after 1800 seconds")
+            }
+        }
+    return result_payload
+
+
+def _reboot_command(task):
+    result_payload = {
+        "type": "i18n",
+        "key": "reboot_confirmed",
+        "params": {}
+    }
+    record_command_result(task, result_payload)
+    send_heartbeat()
+    try:
+        async def _spawn_reboot():
+            return await asyncio.create_subprocess_exec(
+                "reboot",
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
+                start_new_session=True,
+            )
+
+        _run_async_coro(_spawn_reboot())
+    except Exception as e:
+        logger.error(f"Failed to reboot: {e}")
+    return
+
+
+def _service_command(task):
+    svc_name = task.get("service")
+    svc_action = task.get("action")
+    svc_type = task.get("type", "systemd")
+    if not svc_name or not svc_action:
+        result_payload = {
+            "type": "i18n",
+            "key": "error_with_details",
+            "params": {"error": "Missing service or action"}
+        }
+    else:
+        result = service_action(svc_name, svc_action, svc_type)
+        if result["success"]:
+            result_payload = {
+                "type": "i18n",
+                "key": "services_action_success",
+                "params": {"service": svc_name, "action": svc_action}
+            }
+        else:
+            result_payload = {
+                "type": "i18n",
+                "key": "error_with_details",
+                "params": {"error": result.get("error", "Unknown error")}
+            }
+    return result_payload
+
+
+def _execute_command(task):
     cmd = task.get("command")
     logging.info(f"Executing command: {cmd}")
+    if IN_CONTAINER and cmd in ("update", "reboot", "services_list", "service_action", "top"):
+        return {"type": "i18n", "key": "error_with_details",
+                "params": {"error": "Host operation unavailable in Docker"}}
 
     result_payload = None
     try:
@@ -1227,432 +1742,22 @@ def _execute_command(task):
             }
 
         elif cmd == "traffic":
-            net = psutil.net_io_counters()
-            now = time.time()
-
-            speed_rx_val = "0.00"
-            speed_tx_val = "0.00"
-
-            if LAST_TRAFFIC_STATS:
-                prev_rx = LAST_TRAFFIC_STATS.get('rx', 0)
-                prev_tx = LAST_TRAFFIC_STATS.get('tx', 0)
-                prev_time = LAST_TRAFFIC_STATS.get('time', 0)
-
-                dt = now - prev_time
-                if dt > 0:
-                    rx_speed = (net.bytes_recv - prev_rx) * 8 / (1024 * 1024) / dt
-                    tx_speed = (net.bytes_sent - prev_tx) * 8 / (1024 * 1024) / dt
-                    speed_rx_val = f"{rx_speed:.2f}"
-                    speed_tx_val = f"{tx_speed:.2f}"
-
-            LAST_TRAFFIC_STATS = {
-                'rx': net.bytes_recv,
-                'tx': net.bytes_sent,
-                'time': now
-            }
-
-            result_payload = {
-                "type": "i18n",
-                "key": "traffic_report_node",
-                "params": {
-                    "rx": {"format": "traffic", "value": net.bytes_recv},
-                    "tx": {"format": "traffic", "value": net.bytes_sent},
-                    "speed_rx": speed_rx_val,
-                    "speed_tx": speed_tx_val
-                }
-            }
+            result_payload = _traffic_command()
 
         elif cmd == "top":
-            try:
-                _rc, stdout, _ = _run_async_coro(
-                    _exec_command(
-                        asyncio.create_subprocess_exec(
-                            "ps", "-eo", "pid,user,%cpu,%mem,time,comm", "--sort=-%cpu",
-                            stdout=asyncio.subprocess.PIPE,
-                            stderr=asyncio.subprocess.PIPE,
-                        )
-                    )
-                )
-                all_lines = stdout.decode().split('\n')
-                # Skip the header line (first line), take up to 10 data lines
-                data_lines = [l for l in all_lines[1:] if l.strip()][:10]
-
-                table_lines = []
-                table_lines.append(f"{'PID':<7} {'USER':<8} {'CPU':>4} {'RAM':>4} {'TIME':>5} CMD")
-                table_lines.append("-" * 42)
-
-                for line in data_lines:
-                    parts = line.split(None, 5)
-                    if len(parts) >= 6:
-                        p_pid, p_user, p_cpu, p_mem, p_time, p_command = parts
-
-                        if len(p_user) > 7:
-                            p_user = p_user[:6] + "+"
-
-                        short_cmd = p_command.split()[0].split('/')[-1]
-                        if len(short_cmd) > 10:
-                            short_cmd = short_cmd[:9] + "\u2026"
-
-                        try:
-                            cpu_val = float(p_cpu)
-                            cpu_str = f"{cpu_val:.1f}" if cpu_val < 100 else f"{int(cpu_val)}"
-                        except ValueError:
-                            cpu_str = p_cpu[:4]
-
-                        try:
-                            mem_val = float(p_mem)
-                            mem_str = f"{mem_val:.1f}" if mem_val < 100 else f"{int(mem_val)}"
-                        except ValueError:
-                            mem_str = p_mem[:4]
-
-                        time_str = p_time[:5]
-                        # HTML-escape the command name
-                        safe_cmd = short_cmd.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-                        table_lines.append(f"{p_pid:<7} {p_user:<8} {cpu_str:>4} {mem_str:>4} {time_str:>5} {safe_cmd}")
-
-                output_str = "<pre>" + "\n".join(table_lines) + "</pre>"
-
-                result_payload = {
-                    "type": "i18n",
-                    "key": "top_header",
-                    "params": {
-                        "output": output_str
-                    }
-                }
-
-            except Exception as e:
-                result_payload = {
-                    "type": "i18n",
-                    "key": "error_with_details",
-                    "params": {"error": str(e)}
-                }
+            result_payload = _top_command()
 
         elif cmd == "selftest":
-            stats = get_system_stats()
-
-            # Fetch IPv4
-            ext_ipv4 = stats.get("external_ip") or ""
-            if not ext_ipv4:
-                try:
-                    _rc4, stdout, _ = _run_async_coro(
-                        _exec_command(
-                            asyncio.create_subprocess_exec(
-                                "curl", "-4", "-s", "--max-time", "3", "ifconfig.me",
-                                stdout=asyncio.subprocess.PIPE,
-                                stderr=asyncio.subprocess.PIPE,
-                            )
-                        )
-                    )
-                    ext_ipv4 = stdout.decode().strip()
-                except Exception:
-                    ext_ipv4 = ""
-
-            # Fetch IPv6
-            ext_ipv6 = ""
-            try:
-                _rc6, stdout, _ = _run_async_coro(
-                    _exec_command(
-                        asyncio.create_subprocess_exec(
-                            "curl", "-6", "-s", "--max-time", "3", "ifconfig.me",
-                            stdout=asyncio.subprocess.PIPE,
-                            stderr=asyncio.subprocess.PIPE,
-                        )
-                    )
-                )
-                candidate = stdout.decode().strip()
-                if ":" in candidate:
-                    ext_ipv6 = candidate
-            except Exception:
-                ext_ipv6 = ""
-
-            ping_target_conf = GLOBAL_PING_TARGET
-            if ping_target_conf == "cloudflare":
-                ping_target_label = "1.1.1.1"
-            elif ping_target_conf == "internal":
-                try:
-                    from urllib.parse import urlparse
-                    parsed = urlparse(AGENT_BASE_URL)
-                    ping_target_label = parsed.hostname if parsed.hostname else {"key": "selftest_target_agent"}
-                except Exception:
-                    ping_target_label = {"key": "selftest_target_agent"}
-            else:
-                ping_target_label = "8.8.8.8"
-
-            ping_val = str(LAST_PING_MS)
-            inet_ok = ping_val != "n/a"
-            
-            rx_raw = stats.get('net_rx', 0)
-            tx_raw = stats.get('net_tx', 0)
-
-            # Format CPU value
-            cpu_pct = stats.get('cpu', 0)
-            freq = stats.get('cpu_freq', 0)
-            if freq and freq > 0:
-                used_freq = (freq * cpu_pct) / 100
-                if used_freq >= 1000:
-                    cpu_val = f"{used_freq/1000:.2f} GHz"
-                elif used_freq >= 1:
-                    cpu_val = f"{used_freq:.1f} MHz"
-                else:
-                    cpu_val = f"{cpu_pct:.1f}%"
-            else:
-                cpu_val = f"{cpu_pct:.1f}%"
-
-            # Format RAM value
-            ram_used = stats.get('ram_used', 0)
-            if ram_used > 0:
-                mem_val = f"{ram_used / (1024 * 1024):.1f} MB"
-            else:
-                mem_val = f"{stats.get('ram', 0):.1f}%"
-
-            # Format Disk value
-            disk_total = stats.get('disk_total', 0)
-            disk_free = stats.get('disk_free', 0)
-            if disk_total > 0:
-                disk_used = disk_total - disk_free
-                disk_val = f"{disk_used / (1024 ** 3):.1f} GB"
-            else:
-                disk_val = f"{stats.get('disk', 0):.1f}%"
-
-            result_payload = {
-                "type": "i18n",
-                "key": "node_selftest_results_body",
-                "params": {
-                    "cpu_val": cpu_val,
-                    "mem_val": mem_val,
-                    "disk_val": disk_val,
-                    "uptime": {"format": "uptime", "value": stats.get('uptime', 0)},
-                    "inet_status": {"key": "selftest_inet_ok"} if inet_ok else {"key": "selftest_inet_fail"},
-                    "ping_target": ping_target_label,
-                    "ping": ping_val,
-                    "ipv4": ext_ipv4 or "N/A",
-                    "ipv6": ext_ipv6 or "N/A",
-                    "rx": {"format": "traffic", "value": rx_raw},
-                    "tx": {"format": "traffic", "value": tx_raw}
-                }
-            }
+            result_payload = _selftest_command()
 
         elif cmd == "speedtest":
-            # Determine speedtest mode
-            mode = get_speedtest_mode()
-            country_code = None
-            
-            if mode == 'AUTO':
-                # Need to detect based on geo
-                country_code = get_server_country()
-                if country_code == 'RU':
-                    mode = 'IPERF3'
-                else:
-                    # Check if Ookla is available
-                    mode = 'OOKLA' if _is_ookla_available() else 'IPERF3'
-            
-            if mode == 'OOKLA':
-                # Use Ookla Speedtest CLI
-                ookla_result = run_ookla_speedtest()
-                if ookla_result.get("success"):
-                    result_payload = {
-                        "type": "i18n",
-                        "key": "speedtest_ookla_results",
-                        "params": {
-                            "dl": ookla_result["dl"],
-                            "ul": ookla_result["ul"],
-                            "ping": ookla_result["ping"],
-                            "server": ookla_result["server"].split(" (")[0] if " (" in ookla_result["server"] else ookla_result["server"],
-                            "location": ookla_result["server"].split(" (")[1].rstrip(")") if " (" in ookla_result["server"] else "",
-                            "url": ookla_result.get("url", "")
-                        }
-                    }
-                else:
-                    result_payload = {
-                        "type": "i18n",
-                        "key": "error_with_details",
-                        "params": {"error": ookla_result.get("error", "Ookla speedtest failed")}
-                    }
-            else:
-                # Use iperf3
-                is_russia = country_code == 'RU' if country_code else get_server_country() == 'RU'
-                
-                # Try RU servers first, fallback to global
-                server_lists_to_try = []
-                if is_russia:
-                    server_lists_to_try.append(('ru', False))    # RU servers
-                    server_lists_to_try.append(('global', True)) # Global fallback
-                else:
-                    server_lists_to_try.append(('global', True))
-                
-                speedtest_done = False
-                last_error = None
-                
-                for list_name, exclude_ru_flag in server_lists_to_try:
-                    if speedtest_done:
-                        break
-                    
-                    server = get_public_iperf_server(exclude_ru=exclude_ru_flag)
-                    if not server:
-                        logging.warning(f"No iperf3 servers found in {list_name} list")
-                        continue
-                    
-                    # Try the selected server
-                    host = server.get("_resolved_host")
-                    port = int(server["PORT"])
-                    city = server.get("SITE", "Unknown")
-                    country = server.get("COUNTRY", "")
-                    ping_ms = server.get("_ping", 0)
-                    
-                    dl_speed = 0.0
-                    ul_speed = 0.0
-                    
-                    # Download test
-                    try:
-                        rc_dl, stdout_dl, _ = _run_async_coro(
-                            _exec_command(
-                                asyncio.create_subprocess_exec(
-                                    "iperf3", "-c", host, "-p", str(port), "-J", "-t", "5", "-4", "-R",
-                                    stdout=asyncio.subprocess.PIPE,
-                                    stderr=asyncio.subprocess.STDOUT,
-                                ),
-                                timeout_sec=30,
-                            )
-                        )
-                        if rc_dl != 0:
-                            raise RuntimeError(f"iperf3 failed ({rc_dl})")
-                        res_dl = stdout_dl.decode()
-                        dl_speed = parse_iperf_json(res_dl, 'download')
-                    except asyncio.TimeoutError:
-                        logging.warning(f"DL test timeout for {host}:{port}")
-                    except Exception as e:
-                        logging.error(f"DL Test failed for {host}:{port}: {e}")
-                    
-                    # Upload test
-                    try:
-                        rc_ul, stdout_ul, _ = _run_async_coro(
-                            _exec_command(
-                                asyncio.create_subprocess_exec(
-                                    "iperf3", "-c", host, "-p", str(port), "-J", "-t", "5", "-4",
-                                    stdout=asyncio.subprocess.PIPE,
-                                    stderr=asyncio.subprocess.STDOUT,
-                                ),
-                                timeout_sec=30,
-                            )
-                        )
-                        if rc_ul != 0:
-                            raise RuntimeError(f"iperf3 failed ({rc_ul})")
-                        res_ul = stdout_ul.decode()
-                        ul_speed = parse_iperf_json(res_ul, 'upload')
-                    except asyncio.TimeoutError:
-                        logging.warning(f"UL test timeout for {host}:{port}")
-                    except Exception as e:
-                        logging.error(f"UL Test failed for {host}:{port}: {e}")
-                    
-                    if dl_speed > 0.0 or ul_speed > 0.0:
-                        result_payload = {
-                            "type": "i18n",
-                            "key": "speedtest_results",
-                            "params": {
-                                "dl": dl_speed,
-                                "ul": ul_speed,
-                                "ping": ping_ms,
-                                "server": f"{city}, {country}",
-                                "provider": host
-                            }
-                        }
-                        speedtest_done = True
-                    else:
-                        last_error = f"{host}:{port} ({list_name})"
-                        logging.warning(f"iperf3 failed on {last_error}, trying next...")
-                
-                if not speedtest_done:
-                    result_payload = {
-                        "type": "i18n",
-                        "key": "error_with_details",
-                        "params": {"error": f"All iperf3 servers unavailable. Last tried: {last_error or 'none found'}"}
-                    }
+            result_payload = _speedtest_command()
 
         elif cmd == "update":
-            is_root = os.geteuid() == 0
-            apt_env = {**os.environ, "DEBIAN_FRONTEND": "noninteractive"}
-            deadline = time.monotonic() + 1800
-            returncode = 0
-            stdout_text = ""
-            stderr_text = ""
-            try:
-                for step in (("update",), ("upgrade", "-y"), ("autoremove", "-y")):
-                    timeout_sec = max(0.1, deadline - time.monotonic())
-                    # Both executables are fixed and step comes only from the literals above.
-                    if is_root:
-                        proc_coro = asyncio.create_subprocess_exec(
-                            "/usr/bin/apt",
-                            *step,
-                            env=apt_env,
-                            stdout=asyncio.subprocess.PIPE,
-                            stderr=asyncio.subprocess.PIPE,
-                        )
-                    else:
-                        proc_coro = asyncio.create_subprocess_exec(
-                            "/usr/bin/sudo",
-                            "DEBIAN_FRONTEND=noninteractive",
-                            "/usr/bin/apt",
-                            *step,
-                            env=apt_env,
-                            stdout=asyncio.subprocess.PIPE,
-                            stderr=asyncio.subprocess.PIPE,
-                        )
-                    returncode, stdout_b, stderr_b = _run_async_coro(
-                        _exec_command(proc_coro, timeout_sec=timeout_sec)
-                    )
-                    stdout_text = stdout_b.decode("utf-8", errors="replace")
-                    stderr_text = stderr_b.decode("utf-8", errors="replace")
-                    if returncode:
-                        break
-                if returncode == 0:
-                    result_payload = {
-                        "type": "i18n",
-                        "key": "update_success",
-                        "params": {
-                            "output": html.escape(stdout_text[-2000:])
-                        }
-                    }
-                else:
-                    error_text = stderr_text or stdout_text or "Unknown error"
-                    result_payload = {
-                        "type": "i18n",
-                        "key": "update_fail",
-                        "params": {
-                            "code": returncode,
-                            "error": html.escape(error_text[-2000:])
-                        }
-                    }
-            except asyncio.TimeoutError:
-                result_payload = {
-                    "type": "i18n",
-                    "key": "update_fail",
-                    "params": {
-                        "code": "timeout",
-                        "error": html.escape("Command timed out after 1800 seconds")
-                    }
-                }
+            result_payload = _update_command()
 
         elif cmd == "reboot":
-            result_payload = {
-                "type": "i18n",
-                "key": "reboot_confirmed",
-                "params": {}
-            }
-            record_command_result(task, result_payload)
-            send_heartbeat()
-            try:
-                async def _spawn_reboot():
-                    return await asyncio.create_subprocess_exec(
-                        "reboot",
-                        stdout=asyncio.subprocess.DEVNULL,
-                        stderr=asyncio.subprocess.DEVNULL,
-                        start_new_session=True,
-                    )
-
-                _run_async_coro(_spawn_reboot())
-            except Exception as e:
-                logger.error(f"Failed to reboot: {e}")
-            return
+            return _reboot_command(task)
 
         elif cmd == "services_list":
             services = get_services_status()
@@ -1662,34 +1767,12 @@ def _execute_command(task):
             }
 
         elif cmd == "service_action":
-            svc_name = task.get("service")
-            svc_action = task.get("action")
-            svc_type = task.get("type", "systemd")
-            if not svc_name or not svc_action:
-                result_payload = {
-                    "type": "i18n",
-                    "key": "error_with_details",
-                    "params": {"error": "Missing service or action"}
-                }
-            else:
-                result = service_action(svc_name, svc_action, svc_type)
-                if result["success"]:
-                    result_payload = {
-                        "type": "i18n",
-                        "key": "services_action_success",
-                        "params": {"service": svc_name, "action": svc_action}
-                    }
-                else:
-                    result_payload = {
-                        "type": "i18n",
-                        "key": "error_with_details",
-                        "params": {"error": result.get("error", "Unknown error")}
-                    }
+            result_payload = _service_command(task)
 
         else:
             result_payload = {
-                "type": "i18n", 
-                "key": "error_with_details", 
+                "type": "i18n",
+                "key": "error_with_details",
                 "params": {"error": f"Unknown command: {cmd}"}
             }
 
@@ -1709,6 +1792,7 @@ def _execute_command(task):
 
     if result_payload:
         record_command_result(task, result_payload)
+
 
 def check_agent_health():
     """
@@ -1741,10 +1825,10 @@ def send_critical_telegram_alert(message):
     if not BOT_TOKEN or not CRITICAL_CHAT_IDS:
         logging.warning("Direct Telegram alert skipped: BOT_TOKEN or CRITICAL_ALERT_CHAT_IDS not configured")
         return False
-    
+
     telegram_api_url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
     success_count = 0
-    
+
     for chat_id in CRITICAL_CHAT_IDS:
         try:
             payload = {
@@ -1769,7 +1853,7 @@ def send_critical_telegram_alert(message):
                     )
         except Exception as e:
             logging.error(f"Error sending critical Telegram alert to chat {chat_id}: {e}")
-    
+
     return success_count > 0
 
 
@@ -2123,7 +2207,8 @@ def build_agent_down_alert(node_name):
         return (
             f"🚨 <b>CRITICAL: Main agent (primary server) is UNREACHABLE!</b>\n\n"
             f"🌐 <b>Reported by node:</b> {node_name}\n"
-            f"💭 <b>Status:</b> Agent is unreachable since {datetime.fromtimestamp(AGENT_DOWN_SINCE).strftime('%H:%M:%S')}\n"
+            "💭 <b>Status:</b> Agent is unreachable since "
+            f"{datetime.fromtimestamp(AGENT_DOWN_SINCE).strftime('%H:%M:%S')}\n"
             f"⚠️ <b>Action:</b> Check main server availability and bot service status"
         )
     return (
@@ -2153,19 +2238,147 @@ def build_agent_recovery_alert(node_name, downtime):
     )
 
 
+def _read_heartbeat_response(response):
+    response_signature = response.headers.get("X-Signature", "")
+    expected_response_signature = hmac.new(
+        AGENT_TOKEN.encode(), response.content, hashlib.sha256
+    ).hexdigest()
+    if not hmac.compare_digest(expected_response_signature, response_signature):
+        ct = response.headers.get("Content-Type", "unknown")
+        sig_present = bool(response_signature)
+        body_preview = response.content[:200].decode("utf-8", errors="replace")
+        logging.debug(
+            "Signature mismatch details: Content-Type=%s, X-Signature present=%s, "
+            "Content-Length=%d, Body preview: %s",
+            ct, sig_present, len(response.content), body_preview,
+        )
+        if not sig_present:
+            raise ValueError(
+                "Invalid heartbeat response signature (X-Signature header missing "
+                "- response may be from a proxy/CDN, not the agent)"
+            )
+        raise ValueError("Invalid heartbeat response signature")
+
+    flush_suppressed_http_error_logs()
+    data = json.loads(response.content)
+    return data
+
+
+def _apply_agent_settings(data, operations_paused):
+    global LAST_AGENT_LANG
+    if OPERATION_JOURNAL is not None and not operations_paused:
+        OPERATION_JOURNAL.acknowledge(data.get("operations_ack", []))
+    sync_node_name_from_agent(data.get("node_name", ""))
+
+    response_lang = data.get("alert_lang")
+    if response_lang in {"ru", "en"} and response_lang != LAST_AGENT_LANG:
+        LAST_AGENT_LANG = response_lang
+        logging.info(f"Updated alert language from agent: {LAST_AGENT_LANG}")
+
+    if "ping_interval" in data:
+        global GLOBAL_PING_INTERVAL, GLOBAL_PING_MODE, GLOBAL_PING_TARGET
+        try:
+            GLOBAL_PING_INTERVAL = int(data["ping_interval"])
+        except (ValueError, TypeError):
+            pass
+    if "ping_mode" in data:
+        GLOBAL_PING_MODE = str(data["ping_mode"])
+    if "ping_target" in data:
+        GLOBAL_PING_TARGET = str(data["ping_target"])
+
+    response_reporter_hash = data.get("agent_alert_reporter_hash")
+    if isinstance(response_reporter_hash, str) and response_reporter_hash:
+        update_cached_alert_reporter_hash(response_reporter_hash)
+
+
+def _discard_delivered_events(current_results, current_ssh_events):
+    for r in current_results:
+        try:
+            PENDING_RESULTS.remove(r)
+        except ValueError:
+            pass
+    for e in current_ssh_events:
+        try:
+            SSH_EVENTS.remove(e)
+        except ValueError:
+            pass
+
+
+def _dispatch_heartbeat_tasks(data):
+    tasks = data.get("tasks", [])
+    BACKGROUND_COMMANDS[:] = [worker for worker in BACKGROUND_COMMANDS if worker.is_alive()]
+    for task in tasks:
+        cmd = task.get("command", "")
+        if cmd in LONG_RUNNING_COMMANDS:
+            worker = threading.Thread(
+                target=execute_command, args=(task,), daemon=True
+            )
+            worker.start()
+            BACKGROUND_COMMANDS.append(worker)
+        else:
+            execute_command(task)
+    if CLIENT_UPDATER and not tasks and not BACKGROUND_COMMANDS and not PENDING_RESULTS:
+        CLIENT_UPDATER.offer(data.get("client_update"))
+
+
+def _track_agent_recovery():
+    global AGENT_DOWN_SINCE, AGENT_DOWN_ALERT_SENT, AGENT_STABLE_SINCE
+    if AGENT_DOWN_SINCE is not None:
+        now = time.time()
+        if AGENT_STABLE_SINCE is None:
+            AGENT_STABLE_SINCE = now
+            logging.info("Agent became reachable again, waiting for stability confirmation")
+        elif now - AGENT_STABLE_SINCE >= AGENT_ALERT_DELAY_SECONDS:
+            # Agent has been consistently reachable long enough - declare recovery
+            downtime = now - AGENT_DOWN_SINCE
+            node_name = get_node_name_for_alert()
+
+            if AGENT_DOWN_ALERT_SENT:
+                recovery_message = build_agent_recovery_alert(node_name, downtime)
+                if send_deduplicated_agent_alert("recovery", node_name, recovery_message):
+                    logging.info(f"Agent recovered after {format_downtime(downtime)} downtime")
+            else:
+                clear_agent_alert_incident(node_name)
+
+            AGENT_DOWN_SINCE = None
+            AGENT_DOWN_ALERT_SENT = False
+            AGENT_STABLE_SINCE = None
+    else:
+        # No ongoing downtime - reset stability tracking
+        AGENT_STABLE_SINCE = None
+
+
+def _track_agent_outage():
+    global AGENT_DOWN_SINCE, AGENT_DOWN_ALERT_SENT, AGENT_STABLE_SINCE
+    current_time = time.time()
+    if AGENT_DOWN_SINCE is None:
+        AGENT_DOWN_SINCE = current_time
+        logging.warning("Agent detected as unreachable")
+    AGENT_STABLE_SINCE = None  # Any failure cancels the stability window
+
+    downtime = current_time - AGENT_DOWN_SINCE
+    if downtime >= AGENT_ALERT_DELAY_SECONDS and not AGENT_DOWN_ALERT_SENT:
+        node_name = get_node_name_for_alert()
+        alert_message = build_agent_down_alert(node_name)
+
+        if send_deduplicated_agent_alert("down", node_name, alert_message):
+            AGENT_DOWN_ALERT_SENT = True
+            logging.warning(f"Critical alert sent: Agent down for {format_downtime(downtime)}")
+
+
 def send_heartbeat():
-    global AGENT_DOWN_SINCE, AGENT_DOWN_ALERT_SENT, AGENT_STABLE_SINCE, LAST_AGENT_LANG, OPERATION_JOURNAL
+    global OPERATION_JOURNAL
     url = f"{AGENT_BASE_URL}/api/heartbeat"
     current_results = list(PENDING_RESULTS)
     current_ssh_events = list(SSH_EVENTS)
-    
+
     # Get services status periodically
     services = []
     try:
         services = get_services_status()
     except Exception as e:
         logging.debug(f"Failed to get services status: {e}")
-    
+
     # Check agent health status before sending heartbeat
     agent_is_healthy = check_agent_health()
     agent_status = "online" if agent_is_healthy else "unreachable"
@@ -2173,7 +2386,7 @@ def send_heartbeat():
     if OPERATION_JOURNAL is None:
         OPERATION_JOURNAL = open_journal(OPERATION_JOURNAL_PATH)
     operation_reports, operations_paused = heartbeat_state(OPERATION_JOURNAL)
-    
+
     payload_dict = {
         "stats": get_system_stats(),
         "results": current_results,
@@ -2187,11 +2400,11 @@ def send_heartbeat():
         "client_update": CLIENT_UPDATER.report() if CLIENT_UPDATER else {},
         "timestamp": int(time.time())
     }
-    
+
     payload_bytes = json.dumps(payload_dict, sort_keys=True).encode('utf-8')
-    
+
     signature = hmac.new(AGENT_TOKEN.encode(), payload_bytes, hashlib.sha256).hexdigest()
-    
+
     headers = {
         "Content-Type": "application/json",
         "X-Node-Token": AGENT_TOKEN,
@@ -2201,155 +2414,53 @@ def send_heartbeat():
     try:
         response = requests.post(url, data=payload_bytes, headers=headers, timeout=5)
         if response.status_code == 200:
-            response_signature = response.headers.get("X-Signature", "")
-            expected_response_signature = hmac.new(
-                AGENT_TOKEN.encode(), response.content, hashlib.sha256
-            ).hexdigest()
-            if not hmac.compare_digest(expected_response_signature, response_signature):
-                ct = response.headers.get("Content-Type", "unknown")
-                sig_present = bool(response_signature)
-                body_preview = response.content[:200].decode("utf-8", errors="replace")
-                logging.debug(
-                    "Signature mismatch details: Content-Type=%s, X-Signature present=%s, "
-                    "Content-Length=%d, Body preview: %s",
-                    ct, sig_present, len(response.content), body_preview,
-                )
-                if not sig_present:
-                    raise ValueError(
-                        "Invalid heartbeat response signature (X-Signature header missing "
-                        "- response may be from a proxy/CDN, not the agent)"
-                    )
-                raise ValueError("Invalid heartbeat response signature")
+            data = _read_heartbeat_response(response)
 
-            flush_suppressed_http_error_logs()
-            data = json.loads(response.content)
+            _apply_agent_settings(data, operations_paused)
+            if not getattr(send_heartbeat, "ready", False):
+                # Only a successfully authenticated response acknowledges this boot.
+                marker = os.path.join(CONFIG_DIR, ".node-ready")
+                with open(marker + ".tmp", "w", encoding="ascii") as out:
+                    out.write(str(os.getpid()))
+                os.replace(marker + ".tmp", marker)
+                if os.environ.get("TGBOT_READY"):
+                    with open(os.environ["TGBOT_READY"], "w", encoding="ascii") as out:
+                        out.write(str(os.getpid()))
+                send_heartbeat.ready = True
 
-            if OPERATION_JOURNAL is not None and not operations_paused:
-                OPERATION_JOURNAL.acknowledge(data.get("operations_ack", []))
-            sync_node_name_from_agent(data.get("node_name", ""))
+            _discard_delivered_events(current_results, current_ssh_events)
 
-            response_lang = data.get("alert_lang")
-            if response_lang in {"ru", "en"} and response_lang != LAST_AGENT_LANG:
-                LAST_AGENT_LANG = response_lang
-                logging.info(f"Updated alert language from agent: {LAST_AGENT_LANG}")
-
-            if "ping_interval" in data:
-                global GLOBAL_PING_INTERVAL, GLOBAL_PING_MODE, GLOBAL_PING_TARGET
-                try:
-                    GLOBAL_PING_INTERVAL = int(data["ping_interval"])
-                except (ValueError, TypeError):
-                    pass
-            if "ping_mode" in data:
-                GLOBAL_PING_MODE = str(data["ping_mode"])
-            if "ping_target" in data:
-                GLOBAL_PING_TARGET = str(data["ping_target"])
-
-            response_reporter_hash = data.get("agent_alert_reporter_hash")
-            if isinstance(response_reporter_hash, str) and response_reporter_hash:
-                update_cached_alert_reporter_hash(response_reporter_hash)
-
-            for r in current_results:
-                try:
-                    PENDING_RESULTS.remove(r)
-                except ValueError:
-                    pass
-            for e in current_ssh_events:
-                try:
-                    SSH_EVENTS.remove(e)
-                except ValueError:
-                    pass
-
-            tasks = data.get("tasks", [])
-            BACKGROUND_COMMANDS[:] = [worker for worker in BACKGROUND_COMMANDS if worker.is_alive()]
-            for task in tasks:
-                cmd = task.get("command", "")
-                if cmd in LONG_RUNNING_COMMANDS:
-                    worker = threading.Thread(
-                        target=execute_command, args=(task,), daemon=True
-                    )
-                    worker.start()
-                    BACKGROUND_COMMANDS.append(worker)
-                else:
-                    execute_command(task)
-            if CLIENT_UPDATER and not tasks and not BACKGROUND_COMMANDS and not PENDING_RESULTS:
-                CLIENT_UPDATER.offer(data.get("client_update"))
+            _dispatch_heartbeat_tasks(data)
 
             # Heartbeat delivery succeeded - wait for stable recovery before notifying
-            if AGENT_DOWN_SINCE is not None:
-                now = time.time()
-                if AGENT_STABLE_SINCE is None:
-                    AGENT_STABLE_SINCE = now
-                    logging.info("Agent became reachable again, waiting for stability confirmation")
-                elif now - AGENT_STABLE_SINCE >= AGENT_ALERT_DELAY_SECONDS:
-                    # Agent has been consistently reachable long enough - declare recovery
-                    downtime = now - AGENT_DOWN_SINCE
-                    node_name = get_node_name_for_alert()
-
-                    if AGENT_DOWN_ALERT_SENT:
-                        recovery_message = build_agent_recovery_alert(node_name, downtime)
-                        if send_deduplicated_agent_alert("recovery", node_name, recovery_message):
-                            logging.info(f"Agent recovered after {format_downtime(downtime)} downtime")
-                    else:
-                        clear_agent_alert_incident(node_name)
-
-                    AGENT_DOWN_SINCE = None
-                    AGENT_DOWN_ALERT_SENT = False
-                    AGENT_STABLE_SINCE = None
-            else:
-                # No ongoing downtime - reset stability tracking
-                AGENT_STABLE_SINCE = None
+            _track_agent_recovery()
         else:
             log_http_error(response.status_code, response.text)
 
             # Treat only server-side failures as downtime; 4xx means reachable but misconfigured/request issue
             if response.status_code >= 500:
-                current_time = time.time()
-                if AGENT_DOWN_SINCE is None:
-                    AGENT_DOWN_SINCE = current_time
-                    logging.warning("Agent detected as unreachable")
-                AGENT_STABLE_SINCE = None  # Any failure cancels the stability window
-
-                downtime = current_time - AGENT_DOWN_SINCE
-                if downtime >= AGENT_ALERT_DELAY_SECONDS and not AGENT_DOWN_ALERT_SENT:
-                    node_name = get_node_name_for_alert()
-                    alert_message = build_agent_down_alert(node_name)
-
-                    if send_deduplicated_agent_alert("down", node_name, alert_message):
-                        AGENT_DOWN_ALERT_SENT = True
-                        logging.warning(f"Critical alert sent: Agent down for {format_downtime(downtime)}")
+                _track_agent_outage()
     except Exception as e:
         flush_suppressed_http_error_logs()
         logging.error(f"Connection error: {e}")
 
-        current_time = time.time()
-        if AGENT_DOWN_SINCE is None:
-            AGENT_DOWN_SINCE = current_time
-            logging.warning("Agent detected as unreachable")
-        AGENT_STABLE_SINCE = None  # Any failure cancels the stability window
+        _track_agent_outage()
 
-        downtime = current_time - AGENT_DOWN_SINCE
-        if downtime >= AGENT_ALERT_DELAY_SECONDS and not AGENT_DOWN_ALERT_SENT:
-            node_name = get_node_name_for_alert()
-            alert_message = build_agent_down_alert(node_name)
-
-            if send_deduplicated_agent_alert("down", node_name, alert_message):
-                AGENT_DOWN_ALERT_SENT = True
-                logging.warning(f"Critical alert sent: Agent down for {format_downtime(downtime)}")
 
 def main():
     global CLIENT_UPDATER
-    CLIENT_UPDATER = ClientUpdater(BASE_DIR)
+    CLIENT_UPDATER = ClientUpdater(CODE_DIR)
     # Check and update environment variables
     ensure_env_variables()
 
     while not migrate_agent_to_https():
         logging.warning("Node agent is paused until its HTTPS endpoint is verified.")
         time.sleep(60)
-    
+
     logging.info(f"Node Agent started. Target: {AGENT_BASE_URL}. Mode: {'DEBUG' if DEBUG_MODE else 'RELEASE'}")
     psutil.cpu_percent(interval=None)
     get_external_ip()
-    
+
     ssh_monitor = SSHMonitor()
 
     while True:
@@ -2359,7 +2470,9 @@ def main():
             SSH_EVENTS.extend(new_events)
 
         send_heartbeat()
-        time.sleep(UPDATE_INTERVAL)
+        if CLIENT_UPDATER.restart_requested.wait(UPDATE_INTERVAL):
+            return
+
 
 if __name__ == "__main__":
     main()

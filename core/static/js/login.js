@@ -1,5 +1,116 @@
 /* /core/static/js/login.js */
 
+let enteringDashboard = false;
+
+function allowLoginMotion() {
+    return !document.documentElement.matches('.perf-mode, .a11y-mode') &&
+        !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function enterDashboard(profile) {
+    if (enteringDashboard) return;
+    enteringDashboard = true;
+    const navigate = () => window.location.replace('/');
+    if (!allowLoginMotion() || document.hidden) return navigate();
+    const card = document.getElementById('main-card');
+    const template = document.getElementById('welcome-template');
+    if (!card || !template || !profile?.name) return navigate();
+
+    const content = template.content.cloneNode(true);
+    const avatar = content.querySelector('.welcome-avatar');
+    const name = profile.name.trim();
+    content.querySelector('.welcome-hello').textContent = document.documentElement.lang === 'ru' ? 'Привет' : 'Hello';
+    content.querySelector('bdi').textContent = name;
+    avatar.querySelector('span').textContent = Array.from(name)[0]?.toUpperCase() || '?';
+    if (profile.avatar) {
+        const image = new Image();
+        image.alt = '';
+        image.referrerPolicy = 'no-referrer';
+        image.onload = () => image.classList.add('is-ready');
+        image.src = profile.avatar;
+        avatar.append(image);
+    }
+    // Keep the glass card and its surrounding controls in place.
+    if (!card.dataset.welcome) card.style.minHeight = card.offsetHeight + 'px';
+    card.replaceChildren(content);
+    card.classList.add('is-welcoming');
+    window.setTimeout(() => {
+        document.body.classList.add('auth-complete');
+        window.setTimeout(navigate, 260);
+    }, 1550);
+}
+
+function initPasswordLogin() {
+    const form = document.getElementById('credentials-form');
+    if (!form) return;
+    const id = form.elements.user_id;
+    const password = form.elements.password;
+    const submit = form.querySelector('button[type="submit"]');
+    const error = document.getElementById('credentials-error');
+    form.noValidate = true;
+
+    function clearError() {
+        error.classList.add('hidden');
+        error.textContent = '';
+        delete error.dataset.i18n;
+        for (const field of [id, password]) field.removeAttribute('aria-invalid');
+    }
+
+    function showError(key, fields = []) {
+        error.dataset.i18n = key;
+        error.textContent = window.I18N[key] || window.I18N.login_unavailable;
+        error.classList.remove('hidden');
+        for (const field of fields) field.setAttribute('aria-invalid', 'true');
+        fields[0]?.focus();
+        if (fields.length && allowLoginMotion()) {
+            form.animate?.([0, -6, 5, -3, 2, 0].map(x => ({ transform: `translateX(${x}px)` })),
+                { duration: 360, easing: 'ease-in-out' });
+        }
+    }
+
+    form.addEventListener('input', clearError);
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (submit.disabled || enteringDashboard) return;
+        clearError();
+        id.value = id.value.trim();
+        if (!/^[1-9][0-9]*$/.test(id.value) || !Number.isSafeInteger(Number(id.value))) {
+            return showError('login_invalid_id', [id]);
+        }
+        if (!password.value) return showError('login_missing_password', [password]);
+
+        submit.disabled = true;
+        id.readOnly = password.readOnly = true;
+        form.setAttribute('aria-busy', 'true');
+        try {
+            const response = await fetch(form.action, {
+                method: 'POST', headers: { Accept: 'application/json' },
+                body: new FormData(form), redirect: 'error'
+            });
+            if (response.status === 429) return showError('login_rate_limited');
+            const data = await response.json();
+            if (response.ok && data.status === 'ok') {
+                password.value = '';
+                enterDashboard(data.welcome);
+            } else if (response.status === 403 && data.error === 'invalid_credentials') {
+                id.value = password.value = '';
+                showError('login_invalid_credentials', [id, password]);
+            } else if (data.error === 'telegram_only') {
+                password.value = '';
+                showError('login_telegram_only');
+            } else {
+                showError('login_unavailable');
+            }
+        } catch {
+            showError('login_unavailable');
+        } finally {
+            form.removeAttribute('aria-busy');
+            id.readOnly = password.readOnly = false;
+            submit.disabled = enteringDashboard;
+        }
+    });
+}
+
 // --- Cookie Management ---
 function acceptCookies() {
     localStorage.setItem('cookie_consent', 'true');
@@ -33,10 +144,10 @@ async function onTelegramAuth(data) {
             body: JSON.stringify(payload)
         });
         
-        if (response.ok) {
-            window.location.replace('/');
+        const d = await response.json();
+        if (response.ok && d.status === 'ok') {
+            enterDashboard(d.welcome);
         } else {
-            const d = await response.json();
             const userObj = (data && data.user) ? data.user : (data || {});
             const uid = userObj.id || userObj.sub || "";
             const uname = userObj.preferred_username || userObj.username || uid;
@@ -406,7 +517,12 @@ async function submitNewPassword() {
                     </div>
                     <h3 class="text-lg font-bold text-white mb-2">${title}</h3>
                     <p class="text-sm text-gray-300">${desc}</p>
-                    <a href="/login" class="w-full block text-center mt-6 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 rounded-xl font-bold text-white shadow-lg transition">${btnText}</a>
+                    <a href="/login" class="w-full flex items-center justify-center gap-2 mt-6 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 rounded-xl font-bold text-white shadow-lg transition">
+                        <svg aria-hidden="true" class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5M3 12h12m-5-5 5 5-5 5"/>
+                        </svg>
+                        ${btnText}
+                    </a>
                 </div>
             `);
             window.history.replaceState({}, document.title, "/login");
@@ -496,9 +612,19 @@ function initLoginBrandFaviconFallback() {
 
 // --- Initialization ---
 document.addEventListener("DOMContentLoaded", () => {
+    const welcome = document.getElementById('main-card')?.dataset.welcome;
+    if (welcome) return enterDashboard(JSON.parse(welcome));
     initLoginBrandFaviconFallback();
-    // 0. Check for Telegram Mini App (Web App) initData
-    if (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData) {
+    const urlParams = new URLSearchParams(window.location.search);
+    const loggedOut = urlParams.get('logged_out') === '1';
+    if (loggedOut) {
+        try {
+            sessionStorage.removeItem('session_expired_popup');
+            localStorage.removeItem('session_expired_popup');
+        } catch { /* Storage may be disabled. */ }
+    }
+    // Explicit sign-out must not trigger immediate Mini App authorization.
+    if (!loggedOut && window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData) {
         const initData = window.Telegram.WebApp.initData;
         const mainCard = document.getElementById('main-card');
         if (mainCard) {
@@ -515,8 +641,8 @@ document.addEventListener("DOMContentLoaded", () => {
             body: JSON.stringify({ initData: initData })
         }).then(res => res.json().then(data => ({ status: res.status, ok: res.ok, body: data })))
           .then(res => {
-            if (res.ok) {
-                window.location.replace('/');
+            if (res.ok && res.body.status === 'ok') {
+                enterDashboard(res.body.welcome);
             } else {
                 const failMsg = (typeof window.I18N !== 'undefined' && window.I18N.login_webapp_auth_failed) ? window.I18N.login_webapp_auth_failed : "Web App auth failed";
                 throw new Error(res.body.error || failMsg);
@@ -531,6 +657,7 @@ document.addEventListener("DOMContentLoaded", () => {
         return; // Prevent other initialization if we are authenticating via Web App
     }
 
+    initPasswordLogin();
     applyTelegramOnlyMode(Boolean(window.TELEGRAM_ONLY_MODE));
     refreshTelegramOnlyMode();
 
@@ -564,7 +691,6 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     // 4. Handle URL Params
-    const urlParams = new URLSearchParams(window.location.search);
     const formsContainer = document.getElementById('forms-container');
     const backArrow = document.getElementById('back-arrow');
 
@@ -618,7 +744,9 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!localStorage.getItem('cookie_consent')) {
         setTimeout(() => {
             const banner = document.getElementById('cookieConsent');
-            if (banner) banner.classList.remove('translate-y-full');
+            if (banner && !enteringDashboard && !localStorage.getItem('cookie_consent')) {
+                banner.classList.remove('translate-y-full');
+            }
         }, 1000);
     }
 
@@ -641,7 +769,7 @@ document.addEventListener("DOMContentLoaded", () => {
     } else if (botUsername && !isIp && !isLocalhost && isHttps && container && magicForm) {
         const script = document.createElement('script');
         script.async = true;
-        script.src = "https://telegram.org/js/telegram-widget.js?22";
+        script.src = container.dataset.widgetSrc;
         script.setAttribute('data-telegram-login', botUsername);
         script.setAttribute('data-size', 'large');
         script.setAttribute('data-radius', '12');

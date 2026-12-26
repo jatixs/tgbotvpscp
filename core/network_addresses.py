@@ -13,7 +13,13 @@ def normalize_address(value, version):
         address = ipaddress.ip_address(str(value or "").split("%", 1)[0])
     except ValueError:
         return ""
-    if address.version != version or address.is_loopback or address.is_link_local or address.is_unspecified or address.is_multicast:
+    if (
+        address.version != version
+        or address.is_loopback
+        or address.is_link_local
+        or address.is_unspecified
+        or address.is_multicast
+    ):
         return ""
     return str(address)
 

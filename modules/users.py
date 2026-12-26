@@ -225,7 +225,8 @@ async def process_add_user_id(message: types.Message, state: FSMContext):
                 await message.delete()
             except TelegramBadRequest as edit_err:
                 logging.warning(
-                    f"Failed to edit message {original_question_msg_id} for group selection: {edit_err}. Sending a new one."
+                    f"Failed to edit message {original_question_msg_id} for group selection: {edit_err}. Sending a "
+                    "new one."
                 )
                 await message.reply(prompt_text, reply_markup=keyboard)
         else:
@@ -510,7 +511,8 @@ async def cq_set_group_existing(callback: types.CallbackQuery, state: FSMContext
         await save_users_async()
         user_name = USER_NAMES.get(str(user_id_to_change), f"ID: {user_id_to_change}")
         logging.info(
-            f"Admin {admin_id} changed group for {user_name} ({user_id_to_change}) from '{old_group_key}' to '{new_group_key}'"
+            f"Admin {admin_id} changed group for {user_name} ({user_id_to_change}) from '{old_group_key}' to '"
+            f"{new_group_key}'"
         )
         keyboard = get_change_group_keyboard(admin_id)
         new_group_display = (

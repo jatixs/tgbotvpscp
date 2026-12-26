@@ -7,7 +7,7 @@ x-bot-base: &bot-base
   depends_on:
     docker-proxy-ro:
       condition: service_started
-  environment:
+  environment: &bot-environment
     DOCKER_HOST: tcp://docker-proxy-ro:2375
     DEPLOY_MODE: docker
     WEB_SERVER_HOST: 0.0.0.0
@@ -95,11 +95,13 @@ services:
     ports:
       - "127.0.0.1:${WEB_SERVER_PORT}:${WEB_SERVER_PORT}"
     environment:
+      <<: *bot-environment
       INSTALL_MODE: secure
       TG_BOT_CONTAINER_NAME: tg-bot-secure
     volumes:
       - ./config:/opt/tg-bot/config
-      - ./logs/bot:/opt/tg-bot/logs/bot
+      - ./logs:/opt/tg-bot/logs
+      - ./migrations:/opt/tg-bot/migrations
       - /proc/uptime:/proc_host/uptime:ro
       - /proc/stat:/proc_host/stat:ro
       - /proc/meminfo:/proc_host/meminfo:ro
@@ -121,12 +123,17 @@ services:
     ports:
       - "127.0.0.1:${WEB_SERVER_PORT}:${WEB_SERVER_PORT}"
     environment:
+      <<: *bot-environment
       DOCKER_HOST: tcp://docker-proxy-root:2375
       INSTALL_MODE: root
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: /opt/tg-bot
       TG_BOT_CONTAINER_NAME: tg-bot-root
     volumes:
       - ./config:/opt/tg-bot/config
-      - ./logs/bot:/opt/tg-bot/logs/bot
+      - ./logs:/opt/tg-bot/logs
+      - ./migrations:/opt/tg-bot/migrations
       - /proc/uptime:/proc_host/uptime:ro
       - /proc/stat:/proc_host/stat:ro
       - /proc/meminfo:/proc_host/meminfo:ro
@@ -141,7 +148,7 @@ services:
     <<: *bot-base
     container_name: tg-watchdog
     command: python watchdog.py
-    user: "root"
+    user: "${WATCHDOG_UID:-0}:${WATCHDOG_UID:-0}"
     depends_on:
       docker-proxy-root:
         condition: service_started
@@ -151,7 +158,7 @@ services:
       WEB_SERVER_HOST: 0.0.0.0
     volumes:
       - ./config:/opt/tg-bot/config
-      - ./logs/watchdog:/opt/tg-bot/logs/watchdog
+      - ./logs:/opt/tg-bot/logs
     networks:
       - app
       - docker-api-root

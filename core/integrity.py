@@ -2,7 +2,7 @@
 Project Integrity & Custom Extension Engine for VPS Telegram Bot.
 
 Features:
-- SHA-256 verification of core files against git upstream (origin/main or custom branch).
+- SHA-256 verification of core files against the installed revision or an explicit upstream branch.
 - Cross-platform line-ending normalization (prevents CRLF vs LF false positives).
 - Detection and isolation of user custom extensions (custom/modules, custom/web, etc.).
 - Safe backup generation before updates to prevent overwriting user modifications.
@@ -16,7 +16,6 @@ import json
 import logging
 import os
 import re
-import shlex
 import shutil
 import subprocess  # nosec B404
 import sys
@@ -28,6 +27,7 @@ logger = logging.getLogger("core.integrity")
 
 # Paths & patterns to protect / inspect
 CORE_SYSTEM_PATTERNS = [
+    "scripts/runtime_guard.py",
     "core",
     "modules",
     "bot.py",
@@ -84,18 +84,6 @@ def _sanitize_branch_name(branch: str) -> str:
     return value
 
 
-def _sanitize_git_path(path: str) -> str:
-    """
-    Restrict relative repository paths to a safe subset.
-    """
-    value = (path or "").replace("\\", "/").strip()
-    if not value or not re.fullmatch(r"[a-zA-Z0-9._/-]+", value):
-        raise ValueError(f"Invalid git path: {path}")
-    if value.startswith("-") or ".." in value or ":" in value:
-        raise ValueError(f"Invalid git path traversal: {path}")
-    return value
-
-
 def _normalize_content(raw_bytes: bytes, is_binary: bool = False) -> bytes:
     """Normalize CRLF to LF for text files to prevent false diffs across OS."""
     if is_binary:
@@ -120,59 +108,26 @@ def compute_sha256(file_path: Path | str, normalize_text: bool = True) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
-def get_git_remote_blob(
-    rel_path: str, branch: str = "main", repo_root: Path | str = "."
-) -> Optional[bytes]:
-    """Retrieve raw file content from git upstream origin/{branch}:{rel_path}."""
-    safe_branch = _sanitize_branch_name(branch)
-    if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9._/-]*", safe_branch):
-        safe_branch = "main"
-
-    try:
-        clean_path = _sanitize_git_path(rel_path)
-    except ValueError as e:
-        logger.debug(f"Rejecting invalid path in get_git_remote_blob: {e}")
-        return None
-
-    target_ref = shlex.quote(f"origin/{safe_branch}:{clean_path}")
-    try:
-        res = subprocess.run(  # nosec B603 # nosemgrep
-            ["git", "show", target_ref],
-            cwd=str(repo_root),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            check=False,
-        )
-        if res.returncode == 0:
-            return res.stdout
-    except Exception as e:
-        logger.debug(f"Git show failed for {rel_path}: {e}")
-    return None
+INSTALLED_REF = "refs/tgbot/installed"
 
 
-def get_git_tracked_files(
-    repo_root: Path | str = ".", branch: str = "main"
-) -> List[str]:
-    """List tracked files from origin/{branch}."""
-    safe_branch = _sanitize_branch_name(branch)
-    if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9._/-]*", safe_branch):
-        safe_branch = "main"
+def _git(root: Path, *args: str) -> bytes:
+    return subprocess.run(
+        ["git", *args], cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True
+    ).stdout
 
-    target_ref = shlex.quote(f"origin/{safe_branch}")
-    try:
-        res = subprocess.run(  # nosec B603 # nosemgrep
-            ["git", "ls-tree", "-r", "--name-only", target_ref, "--"],
-            cwd=str(repo_root),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            check=False,
-        )
-        if res.returncode == 0:
-            return [line.strip() for line in res.stdout.splitlines() if line.strip()]
-    except Exception as e:
-        logger.debug(f"Git ls-tree failed: {e}")
-    return []
+
+def _resolve_commit(root: Path, ref: str) -> str:
+    return _git(root, "rev-parse", "--verify", f"{ref}^{{commit}}").decode("ascii").strip()
+
+
+def _has_ref(root: Path, ref: str) -> bool:
+    return ref.encode() in _git(root, "for-each-ref", "--format=%(refname)", ref).splitlines()
+
+
+def _installed_commit(root: Path) -> str:
+    # Older installs have no marker. Fetch advances origin/* but leaves HEAD intact.
+    return _resolve_commit(root, INSTALLED_REF if _has_ref(root, INSTALLED_REF) else "HEAD")
 
 
 def is_system_file(rel_path: str) -> bool:
@@ -217,6 +172,8 @@ class IntegrityReport:
     modified_files: List[ModifiedFileEntry] = field(default_factory=list)
     custom_files: List[CustomFileEntry] = field(default_factory=list)
     error_message: Optional[str] = None
+    baseline: str = ""
+    incoming_files: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -274,6 +231,7 @@ def discover_custom_modules(repo_root: Path | str = ".") -> Dict[str, Dict[str, 
         from core.orchestrator import ModuleTier
     except ImportError:
         from enum import Enum
+
         class ModuleTier(Enum):  # type: ignore
             ALWAYS_ON = 0
             ON_DEMAND = 1
@@ -318,57 +276,45 @@ def discover_custom_modules(repo_root: Path | str = ".") -> Dict[str, Dict[str, 
     return discovered
 
 
+def _incoming_system_files(root, upstream, remote, baseline):
+    incoming = []
+    # A local audit also works offline, without a remote-tracking branch.
+    if not upstream and _has_ref(root, remote):
+        target = _resolve_commit(root, remote)
+        if baseline != target:
+            changes = _git(root, "diff", "--name-only", "-z", baseline, target, "--")
+            incoming = [path for path in changes.decode().split("\0") if is_system_file(path)]
+    return incoming
+
+
 def check_project_integrity(
     branch: str = "main",
     repo_root: Path | str = ".",
     fetch: bool = False,
+    *,
+    upstream: bool = False,
 ) -> IntegrityReport:
-    """
-    Perform a complete SHA-256 integrity check of local project files against origin/{branch}.
-    """
-    safe_branch = _sanitize_branch_name(branch)
-    if not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9._/-]*", safe_branch):
-        safe_branch = "main"
-    branch = safe_branch
+    """Compare local files with the installed release, or explicitly audit upstream."""
+    branch = _sanitize_branch_name(branch)
     root = Path(repo_root).resolve()
     now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-    # Fetch latest upstream branch if requested
-    if fetch:
-        try:
-            target_branch = shlex.quote(branch)
-            subprocess.run(  # nosec B603 # nosemgrep
-                ["git", "fetch", "origin", target_branch, "--"],
-                cwd=str(root),
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                check=False,
-            )
-        except Exception as e:
-            logger.warning(f"Failed to fetch origin {branch}: {e}")
+    def failure(message: str) -> IntegrityReport:
+        return IntegrityReport(branch=branch, timestamp=now_str, status="ERROR",
+                               total_checked=0, matches_count=0, error_message=message)
 
-    # Check git availability
-    if not (root / ".git").is_dir():
-        return IntegrityReport(
-            branch=branch,
-            timestamp=now_str,
-            status="ERROR",
-            total_checked=0,
-            matches_count=0,
-            error_message="Git repository (.git) not found in project directory.",
-        )
+    if not (root / ".git").exists():
+        return failure("Git repository (.git) not found in project directory.")
 
-    tracked_files = get_git_tracked_files(root, branch)
-    if not tracked_files:
-        # Fallback: try checking if origin/{branch} exists
-        return IntegrityReport(
-            branch=branch,
-            timestamp=now_str,
-            status="ERROR",
-            total_checked=0,
-            matches_count=0,
-            error_message=f"No tracked files found for origin/{branch}. Run 'git fetch origin' first.",
-        )
+    remote = f"refs/remotes/origin/{branch}"
+    try:
+        if fetch:
+            _git(root, "fetch", "origin", branch)
+        baseline = _resolve_commit(root, remote) if upstream else _installed_commit(root)
+        tracked_files = _git(root, "ls-tree", "-rz", "--name-only", baseline).decode().split("\0")
+        incoming = _incoming_system_files(root, upstream, remote, baseline)
+    except (OSError, subprocess.CalledProcessError, UnicodeError) as exc:
+        return failure(f"Cannot resolve integrity revisions: {exc}")
 
     custom_files = find_custom_extensions(root)
     modified_list: List[ModifiedFileEntry] = []
@@ -400,9 +346,10 @@ def check_project_integrity(
             )
             continue
 
-        remote_bytes = get_git_remote_blob(rel_path, branch, root)
-        if remote_bytes is None:
-            continue
+        try:
+            remote_bytes = _git(root, "cat-file", "blob", f"{baseline}:{rel_path}")
+        except (OSError, subprocess.CalledProcessError) as exc:
+            return failure(f"Cannot read {rel_path} at {baseline}: {exc}")
 
         remote_sha = hashlib.sha256(_normalize_content(remote_bytes)).hexdigest()
         local_sha = compute_sha256(local_path, normalize_text=True)
@@ -433,6 +380,8 @@ def check_project_integrity(
         status=status,
         total_checked=total_checked,
         matches_count=matches_count,
+        baseline=baseline,
+        incoming_files=incoming,
         modified_files=modified_list,
         custom_files=custom_files,
     )
@@ -534,7 +483,8 @@ def register_handlers(dp: Dispatcher):
             ]
         )
         await message.answer(
-            "<b>🧩 Кастомный модуль: {clean_name[:-3]}</b>\\n\\nМодуль успешно подключен и изолирован от обновлений main!",
+            "<b>🧩 Кастомный модуль: {clean_name[:-3]}</b>\\n\\n"
+            "Модуль успешно подключен и изолирован от обновлений main!",
             reply_markup=keyboard,
             parse_mode="HTML"
         )
@@ -616,6 +566,70 @@ async def custom_page_view(request: web.Request) -> web.Response:
     return str(route_file), str(template_file)
 
 
+def _check_integrity_command(args, repo_root):
+    report = check_project_integrity(
+        branch=args.branch, repo_root=repo_root, fetch=args.fetch, upstream=args.upstream
+    )
+    if args.json:
+        print(json.dumps(report.to_dict(), indent=2, ensure_ascii=False))
+        return 0 if report.status in ("OK", "CUSTOM_ACTIVE") else 1
+
+    print(f"\n🔍 Проверка целостности проекта (SHA-256 vs {report.baseline or args.branch})")
+    print(f"   Проверено системных файлов: {report.total_checked}")
+    print(f"   Совпадений SHA-256: {report.matches_count}")
+
+    if report.incoming_files:
+        print(f"   Изменений в origin/{report.branch}: {len(report.incoming_files)}")
+
+    if report.status == "OK":
+        print("   ✅ Целостность подтверждена: системный код совпадает с проверяемой ревизией.")
+    elif report.status == "CUSTOM_ACTIVE":
+        print("   ✅ Системные файлы чисты. Активны кастомные дополнения (изолированы от Git):")
+        for cf in report.custom_files:
+            print(f"      🧩 [{cf.category}] {cf.rel_path}")
+    elif report.status == "MODIFIED":
+        label = (
+            "Расхождения с удалённой веткой"
+            if getattr(args, "upstream", False)
+            else "Локальные изменения системных файлов"
+        )
+        print(f"   ⚠️ {label} ({len(report.modified_files)}):")
+        for mf in report.modified_files:
+            if args.verbose:
+                print(
+                    f"      • {mf.rel_path} (Локальный: {mf.local_sha256[:10]}..., "
+                    f"Эталон: {mf.remote_sha256[:10]}...)"
+                )
+            else:
+                print(f"      • {mf.rel_path} [{mf.status}]")
+        if not getattr(args, "upstream", False):
+            print("   💡 Используйте 'integrity backup' для сохранения копии перед обновлением.")
+    elif report.status == "ERROR":
+        print(f"   ❌ Ошибка: {report.error_message}")
+        return 1
+
+    if report.custom_files and report.status == "MODIFIED":
+        print(f"\n   🧩 Также обнаружены кастомные дополнения ({len(report.custom_files)}):")
+        for cf in report.custom_files:
+            print(f"      • [{cf.category}] {cf.rel_path}")
+
+    return 0 if report.status in ("OK", "CUSTOM_ACTIVE") else 1
+
+
+def _new_module_command(args, repo_root):
+    name = args.name
+    if not name:
+        print("❌ Укажите имя модуля: integrity new-module <имя>")
+        return 1
+    try:
+        path = create_custom_module_template(name, repo_root=repo_root)
+        print(f"✨ Создан шаблон кастомного модуля: {path}")
+        return 0
+    except Exception as e:
+        print(f"❌ Ошибка создания модуля: {e}")
+        return 1
+
+
 def main(argv=None):
     import argparse
 
@@ -632,48 +646,19 @@ def main(argv=None):
     )
     parser.add_argument("name", nargs="?", default="", help="Имя модуля или страницы")
     parser.add_argument("--branch", default="main", help="Ветка git")
+    parser.add_argument("--upstream", action="store_true", help="Сравнить с origin/<ветка> вместо установленной версии")
     parser.add_argument("--fetch", action="store_true", help="Сделать git fetch origin перед проверкой")
     parser.add_argument("--json", action="store_true", help="Вывод в формате JSON")
     parser.add_argument("--verbose", "-v", action="store_true", help="Подробный вывод")
-    parser.add_argument("--repo-root", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))), help="Корень репозитория")
+    parser.add_argument(
+        "--repo-root", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))), help="Корень репозитория"
+    )
 
     args = parser.parse_args(argv)
     repo_root = Path(args.repo_root).resolve()
 
     if args.action == "check":
-        report = check_project_integrity(branch=args.branch, repo_root=repo_root, fetch=args.fetch)
-        if args.json:
-            print(json.dumps(report.to_dict(), indent=2, ensure_ascii=False))
-            return 0 if report.status in ("OK", "CUSTOM_ACTIVE") else 1
-
-        print(f"\n🔍 Проверка целостности проекта (SHA-256 vs origin/{args.branch})")
-        print(f"   Проверено системных файлов: {report.total_checked}")
-        print(f"   Совпадений SHA-256: {report.matches_count}")
-
-        if report.status == "OK":
-            print("   ✅ Целостность подтверждена: системный код полностью совпадает с веткой.")
-        elif report.status == "CUSTOM_ACTIVE":
-            print("   ✅ Системные файлы чисты. Активны кастомные дополнения (изолированы от Git):")
-            for cf in report.custom_files:
-                print(f"      🧩 [{cf.category}] {cf.rel_path}")
-        elif report.status == "MODIFIED":
-            print(f"   ⚠️ Обнаружены локальные изменения системных файлов ({len(report.modified_files)}):")
-            for mf in report.modified_files:
-                if args.verbose:
-                    print(f"      • {mf.rel_path} (Локальный: {mf.local_sha256[:10]}..., Upstream: {mf.remote_sha256[:10]}...)")
-                else:
-                    print(f"      • {mf.rel_path} [{mf.status}]")
-            print("   💡 Используйте 'integrity backup' для сохранения копии перед обновлением.")
-        elif report.status == "ERROR":
-            print(f"   ❌ Ошибка: {report.error_message}")
-            return 1
-
-        if report.custom_files and report.status == "MODIFIED":
-            print(f"\n   🧩 Также обнаружены кастомные дополнения ({len(report.custom_files)}):")
-            for cf in report.custom_files:
-                print(f"      • [{cf.category}] {cf.rel_path}")
-
-        return 0 if report.status in ("OK", "CUSTOM_ACTIVE") else 1
+        return _check_integrity_command(args, repo_root)
 
     elif args.action == "backup":
         success, backup_dir, backed_up = backup_modified_files(repo_root=repo_root, branch=args.branch)
@@ -690,17 +675,7 @@ def main(argv=None):
         return 0
 
     elif args.action == "new-module":
-        name = args.name
-        if not name:
-            print("❌ Укажите имя модуля: integrity new-module <имя>")
-            return 1
-        try:
-            path = create_custom_module_template(name, repo_root=repo_root)
-            print(f"✨ Создан шаблон кастомного модуля: {path}")
-            return 0
-        except Exception as e:
-            print(f"❌ Ошибка создания модуля: {e}")
-            return 1
+        return _new_module_command(args, repo_root)
 
     elif args.action == "new-page":
         name = args.name

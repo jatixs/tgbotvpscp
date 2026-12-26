@@ -3,7 +3,7 @@
  * Handles background push events, offline asset caching, and notification clicks.
  */
 
-const CACHE_NAME = 'tgbotvpscp-v1';
+const CACHE_NAME = 'tgbotvpscp-v1.29.0';
 const PRECACHE_ASSETS = [
     '/site.webmanifest',
     '/static/css/main.css',
@@ -30,7 +30,7 @@ self.addEventListener('activate', (event) => {
     event.waitUntil(
         caches.keys().then((keys) => {
             return Promise.all(
-                keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key))
+                keys.filter((key) => key.startsWith('tgbotvpscp-') && key !== CACHE_NAME).map((key) => caches.delete(key))
             );
         }).then(() => {
             return self.clients.claim();

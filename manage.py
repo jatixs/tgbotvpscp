@@ -120,7 +120,6 @@ async def cmd_stats(args):
         await close_services()
 
 
-
 async def cmd_cleanlogs(args):
     log_dirs = ["logs/bot", "logs/watchdog", "logs/node"]
     print("🧹 Очистка логов...")
@@ -376,12 +375,83 @@ async def cmd_status(args):
         raise RuntimeError(stderr_text.strip() or "systemctl status failed")
 
 
-def cmd_integrity(args):
+def _check_integrity(args, branch):
     import json
+    from core.integrity import check_project_integrity
+
+    fetch = getattr(args, "fetch", False)
+    json_mode = getattr(args, "json", False)
+    verbose = getattr(args, "verbose", False)
+
+    report = check_project_integrity(
+        branch=branch, repo_root=base_dir, fetch=fetch, upstream=getattr(args, "upstream", False)
+    )
+    if json_mode:
+        print(json.dumps(report.to_dict(), indent=2, ensure_ascii=False))
+        return 0 if report.status in ("OK", "CUSTOM_ACTIVE") else 1
+
+    print(f"\n🔍 Проверка целостности проекта (SHA-256 vs {report.baseline or branch})")
+    print(f"   Проверено системных файлов: {report.total_checked}")
+    print(f"   Совпадений SHA-256: {report.matches_count}")
+
+    if report.incoming_files:
+        print(f"   Изменений в origin/{report.branch}: {len(report.incoming_files)}")
+
+    if report.status == "OK":
+        print("   ✅ Целостность подтверждена: системный код совпадает с проверяемой ревизией.")
+    elif report.status == "CUSTOM_ACTIVE":
+        print("   ✅ Системные файлы чисты. Активны кастомные дополнения (изолированы от Git):")
+        for cf in report.custom_files:
+            print(f"      🧩 [{cf.category}] {cf.rel_path}")
+    elif report.status == "MODIFIED":
+        label = (
+            "Расхождения с удалённой веткой"
+            if getattr(args, "upstream", False)
+            else "Локальные изменения системных файлов"
+        )
+        print(f"   ⚠️ {label} ({len(report.modified_files)}):")
+        for mf in report.modified_files:
+            if verbose:
+                print(
+                    f"      • {mf.rel_path} (Локальный: {mf.local_sha256[:10]}..., Эталон: "
+                    f"{mf.remote_sha256[:10]}...)"
+                )
+            else:
+                print(f"      • {mf.rel_path} [{mf.status}]")
+        if not getattr(args, "upstream", False):
+            print("   💡 Используйте 'tgcp-bot integrity backup' для сохранения копии перед обновлением.")
+    elif report.status == "ERROR":
+        print(f"   ❌ Ошибка: {report.error_message}")
+        return 1
+
+    if report.custom_files and report.status == "MODIFIED":
+        print(f"\n   🧩 Также обнаружены кастомные дополнения ({len(report.custom_files)}):")
+        for cf in report.custom_files:
+            print(f"      • [{cf.category}] {cf.rel_path}")
+
+    return 0 if report.status in ("OK", "CUSTOM_ACTIVE") else 1
+
+
+def _create_module(args):
+    from core.integrity import create_custom_module_template
+
+    name = getattr(args, "name", "") or getattr(args, "flag_name", "")
+    if not name:
+        print("❌ Укажите имя модуля: tgcp-bot integrity new-module <имя>")
+        return 1
+    try:
+        path = create_custom_module_template(name, repo_root=base_dir)
+        print(f"✨ Создан шаблон кастомного модуля: {path}")
+        print("   Он автоматически подключится при запуске бота и изолирован от Git!")
+        return 0
+    except Exception as e:
+        print(f"❌ Ошибка создания модуля: {e}")
+        return 1
+
+
+def cmd_integrity(args):
     from core.integrity import (
-        check_project_integrity,
         backup_modified_files,
-        create_custom_module_template,
         create_custom_web_page_template,
         find_custom_extensions,
     )
@@ -389,43 +459,7 @@ def cmd_integrity(args):
     action = getattr(args, "action", "check")
 
     if action == "check":
-        fetch = getattr(args, "fetch", False)
-        json_mode = getattr(args, "json", False)
-        verbose = getattr(args, "verbose", False)
-
-        report = check_project_integrity(branch=branch, repo_root=base_dir, fetch=fetch)
-        if json_mode:
-            print(json.dumps(report.to_dict(), indent=2, ensure_ascii=False))
-            return 0 if report.status in ("OK", "CUSTOM_ACTIVE") else 1
-
-        print(f"\n🔍 Проверка целостности проекта (SHA-256 vs origin/{branch})")
-        print(f"   Проверено системных файлов: {report.total_checked}")
-        print(f"   Совпадений SHA-256: {report.matches_count}")
-
-        if report.status == "OK":
-            print("   ✅ Целостность подтверждена: системный код полностью совпадает с веткой main.")
-        elif report.status == "CUSTOM_ACTIVE":
-            print("   ✅ Системные файлы чисты. Активны кастомные дополнения (изолированы от Git):")
-            for cf in report.custom_files:
-                print(f"      🧩 [{cf.category}] {cf.rel_path}")
-        elif report.status == "MODIFIED":
-            print(f"   ⚠️ Обнаружены локальные изменения системных файлов ({len(report.modified_files)}):")
-            for mf in report.modified_files:
-                if verbose:
-                    print(f"      • {mf.rel_path} (Локальный: {mf.local_sha256[:10]}..., Upstream: {mf.remote_sha256[:10]}...)")
-                else:
-                    print(f"      • {mf.rel_path} [{mf.status}]")
-            print("   💡 Используйте 'tgcp-bot integrity backup' для сохранения копии перед обновлением.")
-        elif report.status == "ERROR":
-            print(f"   ❌ Ошибка: {report.error_message}")
-            return 1
-
-        if report.custom_files and report.status == "MODIFIED":
-            print(f"\n   🧩 Также обнаружены кастомные дополнения ({len(report.custom_files)}):")
-            for cf in report.custom_files:
-                print(f"      • [{cf.category}] {cf.rel_path}")
-
-        return 0 if report.status in ("OK", "CUSTOM_ACTIVE") else 1
+        return _check_integrity(args, branch)
 
     elif action == "backup":
         success, backup_dir, backed_up = backup_modified_files(repo_root=base_dir, branch=branch)
@@ -439,18 +473,7 @@ def cmd_integrity(args):
         return 0
 
     elif action == "new-module":
-        name = getattr(args, "name", "") or getattr(args, "flag_name", "")
-        if not name:
-            print("❌ Укажите имя модуля: tgcp-bot integrity new-module <имя>")
-            return 1
-        try:
-            path = create_custom_module_template(name, repo_root=base_dir)
-            print(f"✨ Создан шаблон кастомного модуля: {path}")
-            print("   Он автоматически подключится при запуске бота и изолирован от Git!")
-            return 0
-        except Exception as e:
-            print(f"❌ Ошибка создания модуля: {e}")
-            return 1
+        return _create_module(args)
 
     elif action == "new-page":
         name = getattr(args, "name", "") or getattr(args, "flag_name", "")
@@ -484,7 +507,7 @@ async def cmd_update_nodes(args, config):
     from core import node_updates
     from core.i18n import _
 
-    lang = config.DEFAULT_LANGUAGE
+    lang = args.lang or config.DEFAULT_LANGUAGE
     commit = await node_updates.read_agent_commit()
     if not commit:
         raise RuntimeError("Could not determine the installed agent revision")
@@ -551,6 +574,32 @@ def print_banner():
     print(banner)
 
 
+def _dispatch_cli(args, config):
+    if args.command == "adduser":
+        asyncio.run(cmd_adduser(args))
+    elif args.command == "webpass":
+        asyncio.run(cmd_webpass(args))
+    elif args.command == "integrity":
+        return cmd_integrity(args)
+    elif args.command == "stats":
+        asyncio.run(cmd_stats(args))
+    elif args.command == "cleanlogs":
+        asyncio.run(cmd_cleanlogs(args))
+    elif args.command == "restart":
+        asyncio.run(cmd_restart(args))
+    elif args.command == "status":
+        asyncio.run(cmd_status(args))
+    elif args.command == "update-nodes":
+        asyncio.run(cmd_update_nodes(args, config))
+    elif args.command == "tls" and args.tls_command == "status":
+        asyncio.run(cmd_tls_status(args))
+    elif args.command == "tls" and args.tls_command == "check":
+        asyncio.run(cmd_tls_check(args))
+    elif args.command == "tls" and args.tls_command == "finalize":
+        asyncio.run(cmd_tls_finalize(args))
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="tgcp-bot",
@@ -587,6 +636,7 @@ def main(argv=None):
     # Show bot status command
     subparsers.add_parser("status", help="Показать статус бота")
     p_update_nodes = subparsers.add_parser("update-nodes", help="Подтвердить обновление клиентов нод до ревизии агента")
+    p_update_nodes.add_argument("--lang", choices=("ru", "en"), help="Язык сообщений установщика")
     p_update_nodes.add_argument("--branch", default="main", help="Ветка Git, с которой обновлён агент")
 
     tls_parser = subparsers.add_parser("tls", help="Управление миграцией HTTPS нод")
@@ -605,6 +655,9 @@ def main(argv=None):
         help="Действие: check (по умолчанию), backup, new-module, new-page, list-custom",
     )
     p_integ.add_argument("name", nargs="?", default="", help="Имя кастомного модуля или страницы")
+    p_integ.add_argument(
+        "--upstream", action="store_true", help="Сравнить с origin/<ветка> вместо установленной версии"
+    )
     p_integ.add_argument("--branch", type=str, default="main", help="Целевая ветка Git (по умолчанию main)")
     p_integ.add_argument("--fetch", action="store_true", help="Сделать git fetch origin перед проверкой")
     p_integ.add_argument("--json", action="store_true", help="Вывод в формате JSON")
@@ -617,6 +670,15 @@ def main(argv=None):
         print_banner()
         return
 
+    deploy_lang = getattr(args, "lang", None)
+    # Older installers also call update-nodes without --lang.
+    console_levels = {}
+    if args.command == "update-nodes":
+        for handler in logging.getLogger().handlers:
+            if isinstance(handler, logging.StreamHandler) and handler.stream is sys.stderr:
+                console_levels[handler] = handler.level
+                handler.setLevel(max(handler.level, logging.WARNING))
+
     try:
         # core.config initializes its encrypted settings DB synchronously on import.
         # Import it before asyncio.run() for every DB-backed CLI command: importing
@@ -626,35 +688,16 @@ def main(argv=None):
             from core import config as cli_config
             config = cli_config
 
-        if args.command == "adduser":
-            asyncio.run(cmd_adduser(args))
-        elif args.command == "webpass":
-            asyncio.run(cmd_webpass(args))
-        elif args.command == "integrity":
-            return cmd_integrity(args)
-        elif args.command == "stats":
-            asyncio.run(cmd_stats(args))
-        elif args.command == "cleanlogs":
-            asyncio.run(cmd_cleanlogs(args))
-        elif args.command == "restart":
-            asyncio.run(cmd_restart(args))
-        elif args.command == "status":
-            asyncio.run(cmd_status(args))
-        elif args.command == "update-nodes":
-            asyncio.run(cmd_update_nodes(args, config))
-        elif args.command == "tls" and args.tls_command == "status":
-            asyncio.run(cmd_tls_status(args))
-        elif args.command == "tls" and args.tls_command == "check":
-            asyncio.run(cmd_tls_check(args))
-        elif args.command == "tls" and args.tls_command == "finalize":
-            asyncio.run(cmd_tls_finalize(args))
+        return _dispatch_cli(args, config)
     except KeyboardInterrupt:
-        print("\n⛔ Отменено.")
+        print("\n⛔ Cancelled." if deploy_lang == "en" else "\n⛔ Отменено.")
         return 130
     except Exception as e:
-        print(f"❌ Произошла ошибка: {e}", file=sys.stderr)
+        print(f"❌ Error: {e}" if deploy_lang == "en" else f"❌ Произошла ошибка: {e}", file=sys.stderr)
         return 1
-    return 0
+    finally:
+        for handler, level in console_levels.items():
+            handler.setLevel(level)
 
 
 if __name__ == "__main__":

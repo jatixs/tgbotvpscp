@@ -77,7 +77,7 @@ def get_speedtest_mode() -> str:
     global _SPEEDTEST_MODE_CACHE
     if _SPEEDTEST_MODE_CACHE is not None:
         return _SPEEDTEST_MODE_CACHE
-    
+
     if os.path.exists(SPEEDTEST_MODE_FILE):
         try:
             with open(SPEEDTEST_MODE_FILE, 'r') as f:
@@ -87,18 +87,18 @@ def get_speedtest_mode() -> str:
                     return _SPEEDTEST_MODE_CACHE
         except (OSError, UnicodeError) as exc:
             logging.debug("Unable to read speedtest mode file: %s", exc)
-    
+
     try:
         if _is_ookla_cli_installed():
             _SPEEDTEST_MODE_CACHE = 'OOKLA'
             return _SPEEDTEST_MODE_CACHE
     except (OSError, asyncio.TimeoutError) as exc:
         logging.debug("Ookla speedtest is unavailable: %s", exc)
-    
+
     if shutil.which('iperf3'):
         _SPEEDTEST_MODE_CACHE = 'IPERF3'
         return _SPEEDTEST_MODE_CACHE
-    
+
     _SPEEDTEST_MODE_CACHE = 'AUTO'
     return _SPEEDTEST_MODE_CACHE
 
@@ -227,18 +227,20 @@ async def get_ping_async(host: str) -> float | None:
             return float(match.group(1))
     except Exception as e:
         logging.debug(f"Ping failed for {host}: {e}")
-    
+
     # HTTP fallback if ICMP failed
     try:
         t1 = time.time()
         async with aiohttp.ClientSession() as session:
             url_host = f"[{host}]" if ":" in host else host
-            async with session.get(f"https://{url_host}", timeout=aiohttp.ClientTimeout(total=3), allow_redirects=False) as resp:
+            async with session.get(
+                f"https://{url_host}", timeout=aiohttp.ClientTimeout(total=3), allow_redirects=False
+            ) as resp:
                 if resp.status in (200, 301, 302, 403, 204):
                     return (time.time() - t1) * 1000
     except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
         logging.debug("HTTP ping fallback failed for %s: %s", host, exc)
-    
+
     return None
 
 
@@ -253,7 +255,7 @@ async def get_vps_location() -> tuple[str | None, str | None, str | None]:
                         ip = data.get("ip")
             except Exception as e:
                 logging.debug(f"IP fetch failed (ipify): {e}")
-                
+
             if not ip:
                 try:
                     async with session.get("https://ipinfo.io/ip", timeout=5) as resp:
@@ -261,7 +263,7 @@ async def get_vps_location() -> tuple[str | None, str | None, str | None]:
                             ip = (await resp.text()).strip()
                 except Exception as e:
                     logging.debug(f"IP fetch failed (ipinfo): {e}")
-                    
+
             if ip:
                 try:
                     async with session.get(
@@ -288,49 +290,57 @@ def is_ip_address(host: str) -> bool:
     except ValueError:
         return False
 
+
 def _write_cache_file(path: str, content: str):
     """Synchronous file write for execution via to_thread"""
     with open(path, "w", encoding="utf-8") as f:
         f.write(content)
+
+
+async def _load_ru_servers(session, servers_list):
+    logging.info("VPS in RU, trying to fetch RU server list...")
+    content = None
+    try:
+        async with session.get(RU_SERVER_LIST_URL, timeout=10) as resp:
+            if resp.status == 200:
+                content = await resp.text()
+                await asyncio.to_thread(_write_cache_file, LOCAL_RU_CACHE_FILE, content)
+    except Exception as e:
+        logging.debug(f"Failed to fetch RU list: {e}")
+        if os.path.exists(LOCAL_RU_CACHE_FILE):
+            with open(LOCAL_RU_CACHE_FILE, "r", encoding="utf-8") as f:
+                content = f.read()
+    if content:
+        try:
+            data = yaml.safe_load(content)
+            for s in data:
+                if "address" in s and "port" in s:
+                    port = int(str(s["port"]).split("-")[0].strip())
+                    servers_list.append(
+                        {
+                            "host": s["address"],
+                            "port": port,
+                            "city": s.get("City"),
+                            "country": "RU",
+                            "provider": s.get("Name"),
+                            "continent": "EU",
+                        }
+                    )
+            logging.info(f"Loaded {len(servers_list)} RU servers.")
+            return True
+        except Exception as e:
+            logging.error(f"Error parsing RU list: {e}")
+    return False
+
 
 async def fetch_servers_async(vps_country_code: str | None) -> list[dict[str, Any]]:
     servers_list = []
     use_ru = vps_country_code == "RU"
     async with aiohttp.ClientSession() as session:
         if use_ru:
-            logging.info("VPS in RU, trying to fetch RU server list...")
-            content = None
-            try:
-                async with session.get(RU_SERVER_LIST_URL, timeout=10) as resp:
-                    if resp.status == 200:
-                        content = await resp.text()
-                        await asyncio.to_thread(_write_cache_file, LOCAL_RU_CACHE_FILE, content)
-            except Exception as e:
-                logging.debug(f"Failed to fetch RU list: {e}")
-                if os.path.exists(LOCAL_RU_CACHE_FILE):
-                    with open(LOCAL_RU_CACHE_FILE, "r", encoding="utf-8") as f:
-                        content = f.read()
-            if content:
-                try:
-                    data = yaml.safe_load(content)
-                    for s in data:
-                        if "address" in s and "port" in s:
-                            port = int(str(s["port"]).split("-")[0].strip())
-                            servers_list.append(
-                                {
-                                    "host": s["address"],
-                                    "port": port,
-                                    "city": s.get("City"),
-                                    "country": "RU",
-                                    "provider": s.get("Name"),
-                                    "continent": "EU",
-                                }
-                            )
-                    logging.info(f"Loaded {len(servers_list)} RU servers.")
-                    return servers_list
-                except Exception as e:
-                    logging.error(f"Error parsing RU list: {e}")
-                    
+            if await _load_ru_servers(session, servers_list):
+                return servers_list
+
         try:
             async with session.get(SERVER_LIST_URL, timeout=10) as resp:
                 if resp.status == 200:
@@ -338,7 +348,7 @@ async def fetch_servers_async(vps_country_code: str | None) -> list[dict[str, An
                     await asyncio.to_thread(_write_cache_file, LOCAL_CACHE_FILE, content)
         except Exception as e:
             logging.debug(f"Failed to fetch global list: {e}")
-            
+
         if os.path.exists(LOCAL_CACHE_FILE):
             try:
                 with open(LOCAL_CACHE_FILE, "r", encoding="utf-8") as f:
@@ -371,17 +381,17 @@ async def find_best_servers_async(
     servers: list, vps_country_code: str | None, vps_continent: str | None
 ) -> list[tuple[float, dict[str, Any]]]:
     to_check = servers[:MAX_SERVERS_TO_PING]
-    
+
     sem = asyncio.Semaphore(15)
-    
+
     async def bounded_ping(server_data):
         async with sem:
             ping_val = await get_ping_async(server_data["host"])
             return ping_val, server_data
-            
+
     tasks = [bounded_ping(s) for s in to_check]
     completed_pings = await asyncio.gather(*tasks)
-    
+
     results = []
     for ping, server_data in completed_pings:
         if ping is not None:
@@ -389,10 +399,10 @@ async def find_best_servers_async(
             country_match_key = 0 if server_data.get("country") == vps_country_code else 1
             is_ip_key = is_ip_address(server_data["host"])
             results.append((continent_match_key, country_match_key, is_ip_key, ping, server_data))
-            
+
     results.sort(key=lambda x: (x[0], x[1], x[2], x[3]))
     final_results = [(item[3], item[4]) for item in results]
-    
+
     if final_results:
         logging.info(f"Best server found: {final_results[0][1]['host']} ({final_results[0][0]:.2f} ms)")
     return final_results
@@ -435,7 +445,7 @@ async def run_iperf_test_async(
         _("speedtest_status_testing", lang, host=escape_html(host), ping=f"{ping:.2f}"),
         lang,
     )
-    
+
     async def _run_phase(direction: str) -> tuple[float | None, str | None]:
         summary_key = "sum_received" if direction == "download" else "sum_sent"
         fail_prefix = "DOWNLOAD_FAIL" if direction == "download" else "UPLOAD_FAIL"
@@ -476,7 +486,9 @@ async def run_iperf_test_async(
         _("speedtest_status_downloading", lang, host=escape_html(host), ping=f"{ping:.2f}"),
         lang,
     )
-    dl_updater = asyncio.create_task(speedtest_progress_updater(bot, chat_id, message_id, time.time(), lang, "speedtest_progress_downloading"))
+    dl_updater = asyncio.create_task(
+        speedtest_progress_updater(bot, chat_id, message_id, time.time(), lang, "speedtest_progress_downloading")
+    )
     try:
         dl_speed, dl_err = await _run_phase("download")
         if dl_err is not None or dl_speed is None:
@@ -492,7 +504,9 @@ async def run_iperf_test_async(
         _("speedtest_status_uploading", lang, host=escape_html(host), ping=f"{ping:.2f}"),
         lang,
     )
-    ul_updater = asyncio.create_task(speedtest_progress_updater(bot, chat_id, message_id, time.time(), lang, "speedtest_progress_uploading"))
+    ul_updater = asyncio.create_task(
+        speedtest_progress_updater(bot, chat_id, message_id, time.time(), lang, "speedtest_progress_uploading")
+    )
     try:
         ul_speed, ul_err = await _run_phase("upload")
         if ul_err is not None or ul_speed is None:
@@ -500,7 +514,7 @@ async def run_iperf_test_async(
         results["upload"] = ul_speed
     finally:
         ul_updater.cancel()
-        
+
     loc = f"{server.get('country')} {server.get('city')}"
     return _(
         "speedtest_results",
@@ -531,7 +545,7 @@ async def run_ookla_speedtest(bot: Bot, chat_id: int, message_id: int, lang: str
             phase_interval=7,
         )
     )
-    
+
     try:
         proc = await asyncio.create_subprocess_exec(
             "speedtest",
@@ -542,7 +556,7 @@ async def run_ookla_speedtest(bot: Bot, chat_id: int, message_id: int, lang: str
             stderr=asyncio.subprocess.PIPE,
         )
         stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=120)
-        
+
         if proc.returncode == 0:
             output = stdout.decode('utf-8', errors='ignore')
             try:
@@ -553,7 +567,7 @@ async def run_ookla_speedtest(bot: Bot, chat_id: int, message_id: int, lang: str
                 server_name = data.get("server", {}).get("name", "N/A")
                 server_location = data.get("server", {}).get("location", "N/A")
                 result_url = data.get("result", {}).get("url", "")
-                
+
                 return _(
                     "speedtest_ookla_results",
                     lang,
@@ -592,10 +606,10 @@ async def speedtest_handler(message: types.Message):
         )
         return
     await delete_previous_message(user_id, "speedtest", message.chat.id, message.bot)
-    
+
     # Detect speedtest mode
     mode = get_speedtest_mode()
-    
+
     # If mode is AUTO, we need to determine based on geo-location
     if mode == 'AUTO':
         msg = await message.answer(_("speedtest_status_geo", lang), parse_mode="HTML")
@@ -626,12 +640,12 @@ async def speedtest_handler(message: types.Message):
                 parse_mode="HTML",
             )
         return
-    
+
     if mode == 'OOKLA':
         # Use Ookla Speedtest CLI
         msg = await message.answer(_("speedtest_ookla_starting", lang), parse_mode="HTML")
         LAST_MESSAGE_IDS.setdefault(user_id, {})["speedtest"] = msg.message_id
-        
+
         try:
             result = await run_ookla_speedtest(message.bot, message.chat.id, msg.message_id, lang)
             try:
@@ -659,11 +673,31 @@ async def speedtest_handler(message: types.Message):
         await speedtest_iperf3_handler(message)
 
 
+async def _test_best_servers(message, msg, best_servers, lang):
+    final_text = ""
+    for ping, server in best_servers[:MAX_TEST_ATTEMPTS]:
+        logging.info(f"Attempting test on server: {server['host']} ({ping:.2f} ms)")
+        res = await run_iperf_test_async(
+            message.bot, message.chat.id, msg.message_id, server, ping, lang
+        )
+        if (
+            not res.startswith("DL_FAIL:")
+            and (not res.startswith("UL_FAIL:"))
+            and (not res.startswith("DOWNLOAD_FAIL:"))
+            and (not res.startswith("UPLOAD_FAIL:"))
+        ):
+            final_text = res
+            break
+        logging.warning(f"Test failed on {server['host']}. Retrying...")
+        await asyncio.sleep(1)
+    return final_text
+
+
 async def speedtest_iperf3_handler(message: types.Message):
     """Original iperf3-based speedtest handler"""
     user_id = message.from_user.id
     lang = get_user_lang(user_id)
-    
+
     msg = await message.answer(_("speedtest_status_geo", lang), parse_mode="HTML")
     LAST_MESSAGE_IDS.setdefault(user_id, {})["speedtest"] = msg.message_id
     try:
@@ -703,7 +737,9 @@ async def speedtest_iperf3_handler(message: types.Message):
             force=True,
         )
         ping_updater = asyncio.create_task(
-            speedtest_progress_updater(message.bot, message.chat.id, msg.message_id, time.time(), lang, "speedtest_progress_ping")
+            speedtest_progress_updater(
+                message.bot, message.chat.id, msg.message_id, time.time(), lang, "speedtest_progress_ping"
+            )
         )
         try:
             best_servers = await find_best_servers_async(all_servers, cc, continent)
@@ -719,22 +755,7 @@ async def speedtest_iperf3_handler(message: types.Message):
             except TelegramBadRequest:
                 pass
             return
-        final_text = ""
-        for ping, server in best_servers[:MAX_TEST_ATTEMPTS]:
-            logging.info(f"Attempting test on server: {server['host']} ({ping:.2f} ms)")
-            res = await run_iperf_test_async(
-                message.bot, message.chat.id, msg.message_id, server, ping, lang
-            )
-            if (
-                not res.startswith("DL_FAIL:")
-                and (not res.startswith("UL_FAIL:"))
-                and (not res.startswith("DOWNLOAD_FAIL:"))
-                and (not res.startswith("UPLOAD_FAIL:"))
-            ):
-                final_text = res
-                break
-            logging.warning(f"Test failed on {server['host']}. Retrying...")
-            await asyncio.sleep(1)
+        final_text = await _test_best_servers(message, msg, best_servers, lang)
         if not final_text:
             final_text = _(
                 "iperf_all_attempts_failed", lang, attempts=MAX_TEST_ATTEMPTS

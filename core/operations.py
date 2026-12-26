@@ -38,6 +38,45 @@ async def enqueue(token_hash: str, task: dict, *, traffic_operation_id: int | No
         )
 
 
+async def _apply_operation_reports(conn, node_id, reports, acknowledged, notifications):
+    for report in reports[:100]:
+        if not isinstance(report, dict) or not isinstance(report.get("id"), str):
+            continue
+        try:
+            delivery_id = uuid.UUID(report["id"])
+        except ValueError:
+            continue
+        status = report.get("status")
+        if not isinstance(status, str) or status not in {"running", "finished", "unknown", "failed"}:
+            continue
+        operation = await NodeOperation.get_or_none(delivery_id=delivery_id, node_id=node_id).using_db(conn)
+        if not operation:
+            # A reused traffic row no longer carries the preceding sample's UUID.
+            # Acknowledge stale terminal receipts so a lost ack cannot fill the node's outbox.
+            if (
+                status in TERMINAL_STATUSES
+                and not await NodeOperation.filter(delivery_id=delivery_id).using_db(conn).exists()
+            ):
+                acknowledged.append(delivery_id.hex)
+            continue
+        if status in TERMINAL_STATUSES:
+            acknowledged.append(operation.delivery_id.hex)
+        if operation.status in TERMINAL_STATUSES:
+            continue
+        operation.status = status
+        operation.updated_at = time.time()
+        result = report.get("result")
+        if result is not None:
+            operation.result = json.dumps(result)
+        await operation.save(using_db=conn)
+        if status in {"finished", "failed"} and result is not None:
+            notice = {"user_id": operation.requested_by, "command": operation.command, "result": result}
+            session = json.loads(operation.payload).get("traffic_session")
+            if operation.command == "traffic" and session:
+                notice["traffic_session"] = session
+            notifications.append(notice)
+
+
 async def exchange(node_id: int, reports: list, *, reliable: bool, busy: bool):
     """Persist acknowledgements before returning commands. Legacy nodes remain supported."""
     notifications = []
@@ -55,39 +94,7 @@ async def exchange(node_id: int, reports: list, *, reliable: bool, busy: bool):
             node.tasks = []
             await node.save(update_fields=["tasks"], using_db=conn)
         if reliable:
-            for report in reports[:100]:
-                if not isinstance(report, dict) or not isinstance(report.get("id"), str):
-                    continue
-                try:
-                    delivery_id = uuid.UUID(report["id"])
-                except ValueError:
-                    continue
-                status = report.get("status")
-                if not isinstance(status, str) or status not in {"running", "finished", "unknown", "failed"}:
-                    continue
-                operation = await NodeOperation.get_or_none(delivery_id=delivery_id, node_id=node_id).using_db(conn)
-                if not operation:
-                    # A reused traffic row no longer carries the preceding sample's UUID.
-                    # Acknowledge stale terminal receipts so a lost ack cannot fill the node's outbox.
-                    if status in TERMINAL_STATUSES and not await NodeOperation.filter(delivery_id=delivery_id).using_db(conn).exists():
-                        acknowledged.append(delivery_id.hex)
-                    continue
-                if status in TERMINAL_STATUSES:
-                    acknowledged.append(operation.delivery_id.hex)
-                if operation.status in TERMINAL_STATUSES:
-                    continue
-                operation.status = status
-                operation.updated_at = time.time()
-                result = report.get("result")
-                if result is not None:
-                    operation.result = json.dumps(result)
-                await operation.save(using_db=conn)
-                if status in {"finished", "failed"} and result is not None:
-                    notice = {"user_id": operation.requested_by, "command": operation.command, "result": result}
-                    session = json.loads(operation.payload).get("traffic_session")
-                    if operation.command == "traffic" and session:
-                        notice["traffic_session"] = session
-                    notifications.append(notice)
+            await _apply_operation_reports(conn, node_id, reports, acknowledged, notifications)
         if busy:
             return [], notifications, acknowledged
         # A downgraded client must never repeat commands already sent via the reliable protocol.

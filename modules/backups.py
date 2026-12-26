@@ -4,7 +4,6 @@ import json
 import logging
 import os
 import time
-import zipfile
 from datetime import datetime
 
 import psutil
@@ -19,6 +18,7 @@ from aiogram.types import (
 from core import config
 from core import i18n as i18n_module
 from core import utils as core_utils
+from core.backup_storage import create_archive, restore_archive
 from core.auth import is_allowed, send_access_denied_message
 from core.i18n import I18nFilter, get_text, get_user_lang
 from core.keyboards import get_backup_timer_settings_keyboard, get_backups_menu_keyboard
@@ -87,27 +87,6 @@ def _rotate_backups(backup_type: str):
             logging.error(f"Failed to remove old {backup_type} backup {oldest}: {exc}")
 
 
-def _create_zip_from_dir(backup_dir: str, prefix: str, source_dir: str, skip_dirs: set[str] | None = None):
-    timestamp = int(time.time())
-    filename = f"{prefix}_backup_{timestamp}.zip"
-    filepath = os.path.join(backup_dir, filename)
-    skip_dirs = skip_dirs or set()
-    os.makedirs(backup_dir, exist_ok=True)
-
-    with zipfile.ZipFile(filepath, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for root, dirs, files in os.walk(source_dir):
-            dirs[:] = [d for d in dirs if d not in skip_dirs]
-            for name in files:
-                full_path = os.path.join(root, name)
-                rel_path = os.path.relpath(full_path, source_dir)
-                try:
-                    zf.write(full_path, arcname=rel_path)
-                except Exception as exc:
-                    logging.warning(f"Failed to add {full_path} to backup {filepath}: {exc}")
-
-    return filepath
-
-
 def _create_backup_file(backup_type: str):
     if backup_type == "traffic":
         from modules import traffic as traffic_module
@@ -122,7 +101,7 @@ def _create_backup_file(backup_type: str):
         return files[0] if files else None
 
     if backup_type == "config":
-        created = _create_zip_from_dir(config.CONFIG_BACKUP_DIR, "config", config.CONFIG_DIR)
+        created = create_archive(config.CONFIG_BACKUP_DIR, "config", config.CONFIG_DIR)
     elif backup_type == "logs":
         skip_dirs = {
             os.path.basename(config.TRAFFIC_BACKUP_DIR),
@@ -130,26 +109,9 @@ def _create_backup_file(backup_type: str):
             os.path.basename(config.LOGS_BACKUP_DIR),
             os.path.basename(config.NODES_BACKUP_DIR),
         }
-        created = _create_zip_from_dir(config.LOGS_BACKUP_DIR, "logs", config.LOG_DIR, skip_dirs=skip_dirs)
+        created = create_archive(config.LOGS_BACKUP_DIR, "logs", config.LOG_DIR, skip_dirs=skip_dirs)
     elif backup_type == "nodes":
-        os.makedirs(config.NODES_BACKUP_DIR, exist_ok=True)
-        timestamp = int(time.time())
-        filename = f"nodes_backup_{timestamp}.zip"
-        filepath = os.path.join(config.NODES_BACKUP_DIR, filename)
-        nodes_db_path = os.path.join(config.CONFIG_DIR, "nodes.db")
-        legacy_nodes_json = os.path.join(config.CONFIG_DIR, "nodes.json")
-        with zipfile.ZipFile(filepath, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-            if os.path.exists(nodes_db_path):
-                try:
-                    zf.write(nodes_db_path, arcname="nodes.db")
-                except Exception as exc:
-                    logging.warning(f"Failed to write nodes.db to backup: {exc}")
-            if os.path.exists(legacy_nodes_json):
-                try:
-                    zf.write(legacy_nodes_json, arcname="nodes.json")
-                except Exception as exc:
-                    logging.warning(f"Failed to write nodes.json to backup: {exc}")
-        created = filepath
+        created = create_archive(config.NODES_BACKUP_DIR, "nodes", config.CONFIG_DIR)
     else:
         return None
 
@@ -269,10 +231,16 @@ def _get_backup_delete_menu_keyboard(lang: str) -> InlineKeyboardMarkup:
                 InlineKeyboardButton(text=get_text("btn_backup_nodes", lang), callback_data="open_nodes_backups"),
             ],
             [
-                InlineKeyboardButton(text=get_text("btn_backup_delete_all", lang), callback_data="confirm_delete_all_backups", style="danger"),
+                InlineKeyboardButton(
+                    text=get_text("btn_backup_delete_all", lang),
+                    callback_data="confirm_delete_all_backups",
+                    style="danger",
+                ),
             ],
             [
-                InlineKeyboardButton(text=get_text("btn_back", lang), callback_data="back_to_backups_main", style="primary"),
+                InlineKeyboardButton(
+                    text=get_text("btn_back", lang), callback_data="back_to_backups_main", style="primary"
+                ),
             ],
         ]
     )
@@ -286,7 +254,9 @@ def _get_delete_all_confirm_keyboard(lang: str) -> InlineKeyboardMarkup:
                 InlineKeyboardButton(text=get_text("btn_cancel", lang), callback_data="open_backup_delete_menu"),
             ],
             [
-                InlineKeyboardButton(text=get_text("btn_back", lang), callback_data="open_backup_delete_menu", style="primary"),
+                InlineKeyboardButton(
+                    text=get_text("btn_back", lang), callback_data="open_backup_delete_menu", style="primary"
+                ),
             ],
         ]
     )
@@ -320,8 +290,7 @@ def _restore_backup_file(backup_type: str, filepath: str) -> bool:
         return True
 
     if backup_type == "config":
-        with zipfile.ZipFile(filepath, "r") as zf:
-            zf.extractall(config.CONFIG_DIR)
+        restore_archive(filepath, backup_type, config.CONFIG_DIR)
         config.load_system_config()
         config.load_keyboard_config()
         core_utils.load_alerts_config()
@@ -329,23 +298,8 @@ def _restore_backup_file(backup_type: str, filepath: str) -> bool:
         i18n_module.load_user_settings()
         return True
 
-    if backup_type == "logs":
-        with zipfile.ZipFile(filepath, "r") as zf:
-            zf.extractall(config.LOG_DIR)
-        return True
-
-    if backup_type == "nodes":
-        with zipfile.ZipFile(filepath, "r") as zf:
-            names = set(zf.namelist())
-            for name in ("nodes.db", "nodes.json"):
-                if name not in names:
-                    continue
-                data = zf.read(name)
-                target = os.path.join(config.CONFIG_DIR, name)
-                tmp_target = target + ".restore.tmp"
-                with open(tmp_target, "wb") as f:
-                    f.write(data)
-                os.replace(tmp_target, target)
+    if backup_type in ("logs", "nodes"):
+        restore_archive(filepath, backup_type, config.LOG_DIR if backup_type == "logs" else config.CONFIG_DIR)
         return True
 
     return False
@@ -413,8 +367,10 @@ async def periodic_backups_task():
                 except Exception as exc:
                     logging.error(f"Auto-backup failed for {backup_type}: {exc}")
 
+
 def get_button() -> KeyboardButton:
     return KeyboardButton(text=get_text(BUTTON_KEY, config.DEFAULT_LANGUAGE))
+
 
 def register_handlers(dp: Dispatcher):
     dp.message(I18nFilter(BUTTON_KEY))(backups_main_menu_handler)
@@ -446,14 +402,14 @@ async def backups_main_menu_handler(message: types.Message):
     user_id = message.from_user.id
     chat_id = message.chat.id
     lang = get_user_lang(user_id)
-    
+
     if not _is_settings_allowed(user_id):
         await send_access_denied_message(message.bot, user_id, chat_id, "manage_users")
         return
 
     text = _get_backups_menu_text(lang)
     kb = get_backups_menu_keyboard(lang, get_text("backup_interval_value", lang, value=_get_auto_interval_label(lang)))
-    
+
     sent_msg = await message.answer(text, reply_markup=kb, parse_mode="HTML")
     LAST_MESSAGE_IDS.setdefault(user_id, {})["backups_menu"] = sent_msg.message_id
 
@@ -553,7 +509,9 @@ async def backup_interval_reset_handler(callback: types.CallbackQuery):
     payload: dict = {"BACKUP_LAST_INTERVAL": default_interval}
     payload["BACKUP_INTERVAL"] = default_interval if was_enabled else 0
     await config.save_system_config_async(payload)
-    await callback.answer(get_text("backup_interval_reset_done", lang, value=_format_interval_human(default_interval, lang)))
+    await callback.answer(
+        get_text("backup_interval_reset_done", lang, value=_format_interval_human(default_interval, lang))
+    )
     await _refresh_timer_settings(callback)
 
 
@@ -645,9 +603,17 @@ async def _show_backup_ui(callback: types.CallbackQuery, backup_type: str):
             )
         ],
     )
-    buttons.append([InlineKeyboardButton(text=f"{get_text('btn_back', lang)}", callback_data="back_to_backups_main", style="primary")])
+    buttons.append(
+        [
+            InlineKeyboardButton(
+                text=f"{get_text('btn_back', lang)}", callback_data="back_to_backups_main", style="primary"
+            )
+        ]
+    )
 
-    await callback.message.edit_text(text, reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons), parse_mode="HTML")
+    await callback.message.edit_text(
+        text, reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons), parse_mode="HTML"
+    )
 
 
 async def traffic_backup_ui_handler(callback: types.CallbackQuery):
@@ -672,7 +638,15 @@ async def _create_backup_and_refresh(callback: types.CallbackQuery, backup_type:
         await callback.answer(get_text("access_denied_generic", get_user_lang(user_id)), show_alert=True)
         return
 
-    created_path = await asyncio.to_thread(_create_backup_file, backup_type)
+    try:
+        created_path = await asyncio.to_thread(_create_backup_file, backup_type)
+        if not created_path:
+            raise ValueError("No backup created")
+    except Exception:
+        logging.exception("Failed to create %s backup", backup_type)
+        message = "Не удалось создать резервную копию" if get_user_lang(user_id) == "ru" else "Backup failed"
+        await callback.answer(message, show_alert=True)
+        return
     await callback.answer(get_text("backup_created", get_user_lang(user_id)))
     await _send_backup_file_to_chat(callback, backup_type, created_path)
     await _show_backup_ui(callback, backup_type)
@@ -749,13 +723,15 @@ async def restore_backup_handler(callback: types.CallbackQuery):
 
     lang = get_user_lang(user_id)
     try:
-        await asyncio.to_thread(_restore_backup_file, backup_type, filepath)
+        if not await asyncio.to_thread(_restore_backup_file, backup_type, filepath):
+            raise ValueError("Unsupported backup type")
         await callback.answer(get_text("backup_restored", lang), show_alert=True)
     except Exception as exc:
         logging.error(f"Failed to restore backup {filepath}: {exc}")
         await callback.answer(get_text("backup_restore_failed", lang), show_alert=True)
 
     await _show_backup_ui(callback, backup_type)
+
 
 async def close_menu_handler(callback: types.CallbackQuery):
     await callback.answer()

@@ -27,7 +27,7 @@ TRAFFIC_OFFSET = {"rx": 0, "tx": 0}
 # Time of last restoration (module load)
 STARTUP_TIME = time.time()
 # Flag: was it a server reboot (True) or just a bot restart (False)
-IS_SERVER_REBOOT = True 
+IS_SERVER_REBOOT = True
 _state_loaded = False
 
 TRAFFIC_MONITORS_FILE = os.path.join(config.CONFIG_DIR, "traffic_active_monitors.json")
@@ -63,10 +63,10 @@ def get_button() -> KeyboardButton:
 def register_handlers(dp: Dispatcher):
     # Handler for "Network Traffic" button in main menu
     dp.message(I18nFilter(BUTTON_KEY))(traffic_handler)
-    
+
     # Callback handlers for monitoring control
     dp.callback_query(F.data == "stop_traffic")(stop_traffic_handler)
-    
+
     # Technical handlers (stats reset)
     dp.callback_query(F.data == "reset_traffic_stats")(reset_stats_handler)
 
@@ -123,28 +123,28 @@ def load_traffic_state():
         backup_rx = data.get("rx", 0)
         backup_tx = data.get("tx", 0)
         backup_boot_time = data.get("boot_time", 0)
-        
+
         current_boot_time = psutil.boot_time()
-        
+
         # If system boot time matches (means only bot restarted)
         if abs(current_boot_time - backup_boot_time) < 5:
             counters = psutil.net_io_counters()
             TRAFFIC_OFFSET["rx"] = backup_rx - counters.bytes_recv
             TRAFFIC_OFFSET["tx"] = backup_tx - counters.bytes_sent
-            
-            IS_SERVER_REBOOT = False # Just a bot restart
+
+            IS_SERVER_REBOOT = False  # Just a bot restart
             logging.info("Traffic state restored (Bot restart). Offset updated. Reset button hidden.")
         else:
             # Server was rebooted (system counters reset)
             TRAFFIC_OFFSET["rx"] = backup_rx
             TRAFFIC_OFFSET["tx"] = backup_tx
-            
-            IS_SERVER_REBOOT = True # Server reboot
+
+            IS_SERVER_REBOOT = True  # Server reboot
             logging.info("Traffic state restored (Server reboot). Offset set to last backup values.")
 
     except Exception as e:
         logging.error(f"Failed to load traffic state: {e}")
-        IS_SERVER_REBOOT = True # Treat as clean start on error
+        IS_SERVER_REBOOT = True  # Treat as clean start on error
 
 
 def save_backup_file(rx, tx):
@@ -155,7 +155,7 @@ def save_backup_file(rx, tx):
     timestamp = int(time.time())
     filename = f"traffic_backup_{timestamp}.json"
     filepath = os.path.join(config.TRAFFIC_BACKUP_DIR, filename)
-    
+
     data = {
         "timestamp": timestamp,
         "date": datetime.fromtimestamp(timestamp).strftime("%Y-%m-%d %H:%M:%S"),
@@ -163,11 +163,11 @@ def save_backup_file(rx, tx):
         "tx": tx,
         "boot_time": psutil.boot_time()
     }
-    
+
     try:
         with open(filepath, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=4)
-        
+
         # Rotation: keep last 5
         backups = sorted(glob.glob(os.path.join(config.TRAFFIC_BACKUP_DIR, "traffic_backup_*.json")))
         while len(backups) > 5:
@@ -204,7 +204,7 @@ async def traffic_handler(message: types.Message):
     if not is_allowed(user_id, command):
         await send_access_denied_message(message.bot, user_id, chat_id, command)
         return
-    
+
     # Clear old monitor messages
     if user_id in shared_state.TRAFFIC_MESSAGE_IDS:
         msg_id = shared_state.TRAFFIC_MESSAGE_IDS.pop(user_id, None)
@@ -219,13 +219,15 @@ async def traffic_handler(message: types.Message):
     try:
         counters = await asyncio.to_thread(psutil.net_io_counters)
         shared_state.TRAFFIC_PREV[user_id] = (counters.bytes_recv, counters.bytes_sent)
-        
+
         row_actions = [InlineKeyboardButton(text=get_text("btn_stop_traffic", lang), callback_data="stop_traffic")]
-        
+
         # Check condition for reset button
         if can_reset_traffic() and user_id == config.ADMIN_USER_ID:
-            row_actions.append(InlineKeyboardButton(text=get_text("btn_reset_traffic", lang), callback_data="reset_traffic_stats"))
-            
+            row_actions.append(
+                InlineKeyboardButton(text=get_text("btn_reset_traffic", lang), callback_data="reset_traffic_stats")
+            )
+
         keyboard = InlineKeyboardMarkup(inline_keyboard=[row_actions])
         msg_text = get_text("traffic_start", lang, interval=config.TRAFFIC_INTERVAL)
         sent_message = await message.answer(
@@ -251,7 +253,7 @@ async def stop_traffic_handler(callback: types.CallbackQuery):
     if message_id_to_delete:
         try:
             await bot.delete_message(chat_id=chat_id, message_id=message_id_to_delete)
-            
+
             reply_markup = get_main_reply_keyboard(user_id)
             sent_menu_message = await callback.message.answer(
                 get_text("traffic_menu_return", lang), reply_markup=reply_markup
@@ -271,7 +273,7 @@ async def traffic_monitor(bot: Bot):
         if not current_users:
             await asyncio.sleep(config.TRAFFIC_INTERVAL)
             continue
-            
+
         try:
             counters_now = psutil.net_io_counters()
             rx_total, tx_total = get_current_traffic_total()
@@ -285,40 +287,49 @@ async def traffic_monitor(bot: Bot):
             message_id = shared_state.TRAFFIC_MESSAGE_IDS.get(user_id)
             if not message_id:
                 continue
-            
+
             now = time.time()
             last_update = MESSAGE_EDIT_THROTTLE.get(message_id, 0)
             effective_interval = max(config.TRAFFIC_INTERVAL, MIN_UPDATE_INTERVAL)
             if now - last_update < effective_interval:
                 continue
-            
+
             lang = get_user_lang(user_id)
             try:
                 rx_now = counters_now.bytes_recv
                 tx_now = counters_now.bytes_sent
                 prev_rx, prev_tx = shared_state.TRAFFIC_PREV.get(user_id, (rx_now, tx_now))
-                
+
                 rx_delta = rx_now - prev_rx if rx_now >= prev_rx else rx_now
                 tx_delta = tx_now - prev_tx if tx_now >= prev_tx else tx_now
                 interval = max(effective_interval, 1)
                 rx_speed = rx_delta * 8 / (1024 * 1024) / interval
                 tx_speed = tx_delta * 8 / (1024 * 1024) / interval
-                
+
                 shared_state.TRAFFIC_PREV[user_id] = (rx_now, tx_now)
-                
-                row_actions = [InlineKeyboardButton(text=get_text("btn_stop_traffic", lang), callback_data="stop_traffic")]
-                
+
+                row_actions = [
+                    InlineKeyboardButton(text=get_text("btn_stop_traffic", lang), callback_data="stop_traffic")
+                ]
+
                 # Check condition for reset button in live-mode
                 if can_reset_traffic() and user_id == config.ADMIN_USER_ID:
-                    row_actions.append(InlineKeyboardButton(text=get_text("btn_reset_traffic", lang), callback_data="reset_traffic_stats"))
-                
+                    row_actions.append(
+                        InlineKeyboardButton(
+                            text=get_text("btn_reset_traffic", lang), callback_data="reset_traffic_stats"
+                        )
+                    )
+
                 keyboard = InlineKeyboardMarkup(inline_keyboard=[row_actions])
 
                 msg_text = f"{get_text('traffic_update_total', lang)}\n=========================\n"
                 msg_text += f"{get_text('traffic_rx', lang, value=format_traffic(rx_total, lang))}\n"
                 msg_text += f"{get_text('traffic_tx', lang, value=format_traffic(tx_total, lang))}\n\n"
                 msg_text += f"{get_text('traffic_update_speed', lang)}\n=========================\n"
-                msg_text += f"{get_text('traffic_speed_rx', lang, speed=rx_speed)}\n{get_text('traffic_speed_tx', lang, speed=tx_speed)}"
+                msg_text += (
+                    f"{get_text('traffic_speed_rx', lang, speed=rx_speed)}\n"
+                    f"{get_text('traffic_speed_tx', lang, speed=tx_speed)}"
+                )
 
                 await bot.edit_message_text(
                     chat_id=user_id,
@@ -347,15 +358,15 @@ async def reset_stats_handler(callback: types.CallbackQuery):
     if callback.from_user.id != config.ADMIN_USER_ID or not can_reset_traffic():
         await callback.answer("Reset not allowed or time expired", show_alert=True)
         return
-        
+
     TRAFFIC_OFFSET["rx"] = 0
     TRAFFIC_OFFSET["tx"] = 0
-    
+
     try:
         files = glob.glob(os.path.join(config.TRAFFIC_BACKUP_DIR, "traffic_backup_*.json"))
         for f in files:
             os.remove(f)
     except OSError as exc:
         logging.warning("Unable to remove old traffic backups after reset: %s", exc)
-    
+
     await callback.answer(get_text("traffic_reset_done", get_user_lang(callback.from_user.id)))

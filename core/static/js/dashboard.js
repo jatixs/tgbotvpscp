@@ -61,13 +61,13 @@ let agentTrafficSnapshot = null;
 let agentAddressData = null;
 let agentIpRequest = null;
 let agentInterfaceSpeeds = {};
+let agentDiskIo = null;
 let nodeResRangeCtl = null;
 let nodeNetRangeCtl = null;
-let quickCpuChart = null;
-let quickRamChart = null;
+let resourceCharts = null;
 let quickDiskChart = null;
 const QUICK_STATS_HISTORY_MAX = 30;
-const quickStatsHistory = { cpu: [], ram: [], disk: [] };
+const quickStatsHistory = { disk: [] };
 let allNodesData = [];
 window.currentNodeId = null;
 let currentRenderList = [];
@@ -101,11 +101,17 @@ window.addEventListener('sse:ready', () => {
 
 window.initDashboard = function () {
     cleanupDashboardSources();
+    if (document.body?.classList?.contains('dashboard-entry')) {
+        const main = document.querySelector('main[data-panel-page="dashboard"]');
+        const entry = main?.getAnimations?.().find(animation => animation.animationName === 'dashboard-arrive');
+        const finish = () => document.body.classList.remove('dashboard-entry');
+        if (entry) entry.finished.then(finish, finish);
+        else finish();
+    }
     nodesFirstUpdateReceived = false;  // Reset flag on dashboard init
 
     window.initGlobalLazyLoad?.();
 
-    if (typeof applyDashboardLayout === 'function') applyDashboardLayout();
     if (typeof initDashboardEditOverlays === 'function') initDashboardEditOverlays();
     if (typeof initNodeSortDropdown === 'function') initNodeSortDropdown();
     if (typeof initAgentIpBadge === 'function') initAgentIpBadge();
@@ -114,6 +120,8 @@ window.initDashboard = function () {
     window.rebindDashboardSSE();
 
     initAgentChartRange();
+    resourceCharts?.destroy();
+    resourceCharts = window.initResourceCharts();
 
     if (document.getElementById('nodesList')) {
         const searchInput = document.getElementById('nodeSearch');
@@ -139,8 +147,20 @@ window.initDashboard = function () {
         window.switchLogType('bot');
     }
 
-    initDashboardUptimeTooltip();
+    window.hideDashboardAvailabilityPopover = initDashboardTooltip('dashboardModalUptimeTrigger', 'dashboardAvailabilityPopover');
+    window.hideNodeVolumeHint = initDashboardTooltip('nodesList', 'nodeVolumeHint', '.node-volume-trigger');
+    window.hideDashboardSpeedHint = initDashboardTooltip('dashboardTrafficTrigger', 'dashboardSpeedHint');
+    if (typeof window.renderDashboardBillingCard === 'function') window.renderDashboardBillingCard();
     if (typeof updateQuickStatCharts === 'function') updateQuickStatCharts();
+
+    try {
+        if (sessionStorage.getItem('openEditOnDashboard') === '1') {
+            sessionStorage.removeItem('openEditOnDashboard');
+            if (!isDashboardEditMode && typeof toggleDashboardEditMode === 'function') {
+                setTimeout(() => toggleDashboardEditMode(), 80);
+            }
+        }
+    } catch (_) {}
 };
 
 function cleanupDashboardSources() {
@@ -168,6 +188,18 @@ function cleanupDashboardSources() {
 
 window.destroyDashboard = function () {
     cleanupDashboardSources();
+    isDashboardEditMode = false;
+    if (dashboardSortable) {
+        try { dashboardSortable.destroy(); } catch {}
+        dashboardSortable = null;
+    }
+    const hiddenPanel = document.getElementById('hiddenBlocksPanel');
+    if (hiddenPanel) {
+        hiddenPanel.classList.add('hidden', 'opacity-0', 'translate-y-10');
+        hiddenPanel.classList.remove('opacity-100', 'translate-y-0');
+    }
+    document.getElementById('btnEditDashboard')?.classList.remove('is-active');
+    document.getElementById('mobileEditBtn')?.classList.remove('is-active');
     if (typeof window.closeHintModal === 'function') window.closeHintModal();
     if (typeof closeNodeModal === 'function') closeNodeModal();
     if (typeof window.closeVncModal === 'function') window.closeVncModal();
@@ -179,11 +211,11 @@ window.destroyDashboard = function () {
         agentChart.destroy?.();
         agentChart = null;
     }
-    [quickCpuChart, quickRamChart, quickDiskChart, chartRes, chartNet].forEach(chart => {
+    [quickDiskChart, chartRes, chartNet].forEach(chart => {
         try { chart?.destroy?.(); } catch {}
     });
-    quickCpuChart = null;
-    quickRamChart = null;
+    resourceCharts?.destroy();
+    resourceCharts = null;
     quickDiskChart = null;
     chartRes = null;
     chartNet = null;
@@ -226,7 +258,7 @@ function startNodeChartRanges() {
         mount: '[data-chart-range="nodeResChart"]',
         canvasId: 'nodeResChart',
         getSource,
-        getValues: point => [point.c, point.r],
+        getValues: point => [point.c, point.r, point.swap],
         render: renderNodeResChart
     }).start();
     nodeNetRangeCtl = window.createChartRangeController({
@@ -235,9 +267,6 @@ function startNodeChartRanges() {
         canvasId: 'nodeNetChart',
         getSource,
         network: true,
-        onInterfaceChange: () => {
-            renderNodeModalTraffic();
-        },
         getValues: point => [point.rx, point.tx, point.ping],
         render: renderNodeNetChart
     }).start();
@@ -282,7 +311,7 @@ function escapeHtml(text) {
         .replace(/'/g, "&#039;");
 }
 
-function formatProcessList(procList, title, colorClass = "text-gray-500") {
+function formatProcessList(procList, title, colorClass = "text-gray-500", extraHtml = "") {
     if (!procList || procList.length === 0) return '';
 
     const rows = procList.map(procStr => {
@@ -313,8 +342,9 @@ function formatProcessList(procList, title, colorClass = "text-gray-500") {
 
     return `
         <div class="min-w-[180px]">
-            <div class="text-[10px] uppercase tracking-wider font-bold mb-2 pb-1 border-b border-gray-500/20 ${colorClass}">
-                ${title}
+            <div class="flex items-center justify-between gap-2 text-[10px] uppercase tracking-wider font-bold mb-2 pb-1 border-b border-gray-500/20">
+                <span class="${colorClass}">${title}</span>
+                ${extraHtml}
             </div>
             <div class="flex flex-col">
                 ${rows}
@@ -386,8 +416,6 @@ function getNodeUiParams(node) {
 function updateNodesListUI(data) {
     try {
         allNodesData = (data.nodes || []).map(node => {
-            node.rxSpeed = node.net_rx_speed || 0;
-            node.txSpeed = node.net_tx_speed || 0;
             const decryptedPing = typeof window.decryptData === 'function' ? window.decryptData(node.ping) : node.ping;
             node.ping = decryptedPing !== '' && decryptedPing != null && !Number.isNaN(Number(decryptedPing)) ? Number(decryptedPing) : null;
             return node;
@@ -503,20 +531,7 @@ function updateVisibleNodes(elements, dataList) {
             diskEl.className = `text-xs font-mono font-bold ${ui.diskColor}`;
         }
         
-        const rxElVal = el.querySelector('[data-ref="rx-val"]');
-        const rxElUnit = el.querySelector('[data-ref="rx-unit"]');
-        if (rxElVal && rxElUnit) {
-            const rxP = formatSpeed(nodeData.rxSpeed).split(' ');
-            rxElVal.innerText = rxP[0] || '0.00';
-            rxElUnit.innerText = rxP[1] || 'Kbps';
-        }
-        const txElVal = el.querySelector('[data-ref="tx-val"]');
-        const txElUnit = el.querySelector('[data-ref="tx-unit"]');
-        if (txElVal && txElUnit) {
-            const txP = formatSpeed(nodeData.txSpeed).split(' ');
-            txElVal.innerText = txP[0] || '0.00';
-            txElUnit.innerText = txP[1] || 'Kbps';
-        }
+        renderNodeNetwork(el.querySelector('.node-network'), nodeData.id, nodeData);
 
         const stDot = el.querySelector('[data-ref="status-dot"]');
         if (stDot) {
@@ -546,7 +561,6 @@ function updateVisibleNodes(elements, dataList) {
                 stPing.style.display = 'none';
             }
         }
-        el.setAttribute('onclick', `openNodeDetails('${valB}', '${ui.statusColor}')`);
     }
     return true;
 }
@@ -641,19 +655,8 @@ document.addEventListener('DOMContentLoaded', () => {
     initNodeSortDropdown();
 });
 
-function updateNodesScrollMode(container, count) {
-    if (count > 3) {
-        const w = window.innerWidth;
-        const maxH = w < 640 ? '500px' : w < 1024 ? '420px' : '320px';
-        container.style.maxHeight = maxH;
-        container.classList.add('overflow-y-auto', 'custom-scrollbar');
-    } else {
-        container.style.maxHeight = '';
-        container.classList.remove('overflow-y-auto', 'custom-scrollbar');
-    }
-}
-
 function renderNodesList() {
+    window.hideNodeVolumeHint?.();
     const container = document.getElementById('nodesList');
     if (!container) return;
 
@@ -664,13 +667,11 @@ function renderNodesList() {
             emptyText = (typeof window.I18N !== 'undefined' && window.I18N.web_search_nothing_found) ? window.I18N.web_search_nothing_found : "Nothing found";
         }
         container.innerHTML = window.DOMPurify.sanitize(`<div class="text-center py-8 text-gray-400 dark:text-gray-500 text-sm">${emptyText}</div>`);
-        updateNodesScrollMode(container, 0);
         return;
     }
 
     container.innerHTML = window.DOMPurify.sanitize('');
     renderedCount = 0;
-    updateNodesScrollMode(container, currentRenderList.length);
     renderNextNodeBatch();
     
     if (typeof window.Sortable !== 'undefined') {
@@ -722,13 +723,6 @@ function renderNextNodeBatch() {
 
     const html = batch.map(node => {
         const ui = getNodeUiParams(node);
-        const rxP = formatSpeed(node.rxSpeed).split(' ');
-        const rxVal = rxP[0] || '0.00';
-        const rxUnit = rxP[1] || 'Kbps';
-        const txP = formatSpeed(node.txSpeed).split(' ');
-        const txVal = txP[0] || '0.00';
-        const txUnit = txP[1] || 'Kbps';
-
         const pingVal = node.ping != null && node.ping !== '' && !isNaN(node.ping) ? parseFloat(node.ping) : null;
         let pingHtml = '';
         if (pingVal !== null) {
@@ -756,6 +750,12 @@ function renderNextNodeBatch() {
                     <div class="min-w-0 flex-1">
                         <div class="flex items-center gap-2">
                             <div data-ref="name" class="font-bold text-sm text-gray-900 dark:text-white truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 transition">${window.replaceEmojisWithFlagsHTML(escapeHtml(node.name))}</div>
+                            <button type="button" class="node-volume-trigger node-network" data-action="stop-propagation"
+                                    aria-label="${escapeHtml(window.I18N?.web_node_traffic || 'Traffic')}" aria-describedby="nodeVolumeHint" aria-expanded="false">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                                </svg>
+                            </button>
                         </div>
                         <div class="flex items-center gap-2 mt-1 min-w-0">
                             ${window.renderNodeIpBadge(node)}
@@ -784,17 +784,17 @@ function renderNextNodeBatch() {
                     <div class="node-stat-col-wide text-center flex-1 sm:flex-none">
                         <div class="flex items-center justify-center gap-0.5 mb-0.5">
                             <svg class="w-3 h-3 text-green-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 14l-7 7m0 0l-7-7m7 7V3"/></svg>
-                            <span data-ref="rx-unit" class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">${rxUnit}</span>
+                            <span data-ref="rx-unit" class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">—</span>
                         </div>
-                        <div data-ref="rx-val" class="text-xs font-mono font-bold text-green-500 dark:text-green-400" style="font-variant-numeric:tabular-nums">${rxVal}</div>
+                        <div data-ref="rx-val" class="text-xs font-mono font-bold text-green-500 dark:text-green-400" style="font-variant-numeric:tabular-nums">—</div>
                     </div>
 
                     <div class="node-stat-col-wide text-center flex-1 sm:flex-none">
                         <div class="flex items-center justify-center gap-0.5 mb-0.5">
                             <svg class="w-3 h-3 text-blue-500 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 10l7-7m0 0l7 7m-7-7v18"/></svg>
-                            <span data-ref="tx-unit" class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">${txUnit}</span>
+                            <span data-ref="tx-unit" class="text-[9px] font-bold text-gray-400 uppercase tracking-wider">—</span>
                         </div>
-                        <div data-ref="tx-val" class="text-xs font-mono font-bold text-blue-500 dark:text-blue-400" style="font-variant-numeric:tabular-nums">${txVal}</div>
+                        <div data-ref="tx-val" class="text-xs font-mono font-bold text-blue-500 dark:text-blue-400" style="font-variant-numeric:tabular-nums">—</div>
                     </div>
                 </div>
             </div>
@@ -803,6 +803,8 @@ function renderNextNodeBatch() {
 
     container.insertAdjacentHTML('beforeend', html);
     window.initializeIpBadges(container);
+    const rows = container.querySelectorAll('.node-network');
+    batch.forEach((node, i) => renderNodeNetwork(rows[rows.length - batch.length + i], node.id, node));
     renderedCount += batch.length;
 }
 
@@ -811,26 +813,32 @@ function applyAgentWarning(type, val, threshold, def) {
     const statEl = document.getElementById(`stat_${type}`);
     const progEl = document.getElementById(`prog_${type}`);
     const iconContainer = document.getElementById(`icon-${type}`);
-    if (!warnIcon || !statEl || !progEl) return;
+    if (!warnIcon || !statEl) return;
     
     const isPeak = val >= Math.max(threshold, 95) || val >= threshold + 5;
     const isWarn = val >= threshold;
+    const card = document.querySelector(`.resource-card[data-kpi-accent="${type}"]`);
+    if (card) {
+        const load = isPeak ? 'peak' : isWarn ? 'warning' : '';
+        if (!load) card.removeAttribute('data-load');
+        else if (card.dataset.load !== load) card.dataset.load = load;
+    }
 
     if (isPeak) {
         warnIcon.classList.remove('hidden');
-        statEl.className = `text-2xl font-black text-red-600 dark:text-red-400`;
-        progEl.className = `h-1.5 rounded-full transition-all duration-1000 ease-out bg-red-500`;
-        if (iconContainer) iconContainer.className = `p-2 rounded-xl relative bg-red-100 dark:bg-red-500/20 text-red-600 dark:text-red-400`;
+        statEl.className = `kpi-value text-red-600 dark:text-red-400`;
+        if (progEl) progEl.className = `h-1.5 rounded-full transition-all duration-1000 ease-out bg-red-500`;
+        if (iconContainer) iconContainer.className = `kpi-icon-box relative bg-red-100 dark:bg-red-500/20 text-red-600 dark:text-red-400`;
     } else if (isWarn) {
         warnIcon.classList.remove('hidden');
-        statEl.className = `text-2xl font-black text-orange-500 dark:text-orange-400`;
-        progEl.className = `h-1.5 rounded-full transition-all duration-1000 ease-out bg-orange-500`;
-        if (iconContainer) iconContainer.className = `p-2 rounded-xl relative bg-orange-100 dark:bg-orange-500/20 text-orange-600 dark:text-orange-400`;
+        statEl.className = `kpi-value text-orange-500 dark:text-orange-400`;
+        if (progEl) progEl.className = `h-1.5 rounded-full transition-all duration-1000 ease-out bg-orange-500`;
+        if (iconContainer) iconContainer.className = `kpi-icon-box relative bg-orange-100 dark:bg-orange-500/20 text-orange-600 dark:text-orange-400`;
     } else {
         warnIcon.classList.add('hidden');
-        statEl.className = `text-2xl font-black ${def.text}`;
-        progEl.className = `h-1.5 rounded-full transition-all duration-1000 ease-out ${def.bg}`;
-        if (iconContainer) iconContainer.className = `p-2 rounded-xl relative ${def.iconBg} ${def.text}`;
+        statEl.className = `kpi-value ${def.text}`;
+        if (progEl) progEl.className = `h-1.5 rounded-full transition-all duration-1000 ease-out ${def.bg}`;
+        if (iconContainer) iconContainer.className = `kpi-icon-box kpi-icon-${type} relative`;
     }
 }
 
@@ -841,8 +849,7 @@ function renderAgentTraffic() {
 
     const data = agentTrafficSnapshot;
     if (!data?.stats) return;
-    let rxSpeed = 0,
-        txSpeed = 0;
+    let rxSpeed, txSpeed;
     if (data.history && data.history.length >= 2) {
         const last = data.history[data.history.length - 1];
         const prev = data.history[data.history.length - 2];
@@ -904,18 +911,78 @@ function renderAgentTraffic() {
 
 }
 
+function formatBootSince(bootTime) {
+    if (!bootTime) return '';
+    const lang = document.documentElement?.lang || undefined;
+    const date = new Date(bootTime * 1000).toLocaleString(lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    return (window.I18N?.web_uptime_since || 'Since {date}').replace('{date}', date);
+}
+
+// Disk throughput comes from cumulative counters, exactly like the network speeds.
+function updateDiskIo(stats) {
+    const el = document.getElementById('stat_disk_io');
+    if (!el || !Number.isFinite(stats.disk_read) || !Number.isFinite(stats.disk_write)) return;
+    const previous = agentDiskIo;
+    const dt = stats.disk_sample_time - (previous?.time || 0);
+    agentDiskIo = { read: stats.disk_read, write: stats.disk_write, time: stats.disk_sample_time };
+    const valid = previous && dt > 0 && dt <= 120 && stats.disk_read >= previous.read && stats.disk_write >= previous.write;
+    const unit = window.I18N?.web_unit_per_sec || '/s';
+    const rate = (now, old) => valid ? formatBytes((now - old) / dt) + unit : '—';
+    el.textContent = '↓ ' + rate(stats.disk_read, previous?.read) + '  ↑ ' + rate(stats.disk_write, previous?.write);
+}
+
+function formatSwapReading(percent) {
+    return Number.isFinite(percent) && percent >= 0 && percent <= 100
+        ? 'SWAP ' + Number(percent.toFixed(1)) + '%'
+        : '';
+}
+
+function updateSwapReading(id, percent) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const text = formatSwapReading(percent);
+    el.hidden = !text;
+    el.textContent = text;
+}
+
+function updateUptimePulse(stats) {
+    const svg = document.querySelector('.uptime-ecg-svg');
+    if (!svg) return;
+
+    // Both peaks rise from y=46. Keep idle (10 units) distinct from missing (flat).
+    function beat(x, value) {
+        if (!Number.isFinite(value)) return '';
+        const height = 10 + Math.round(30 * Math.min(100, Math.max(0, value)) / 100);
+        return `H${x} c6 0 8 -5 14 -5 s8 5 14 5 h8 l5 6 L${x + 49} ${46 - height} l8 ${height + 12} 6 -12 h9 c7 0 10 -8 18 -8 s11 8 19 8`;
+    }
+    const trace = `M0 46 ${beat(52, stats.cpu)} ${beat(232, stats.ram)} H400`;
+    svg.querySelectorAll('path').forEach(path => path.setAttribute('d', trace));
+    if (!svg.animate || !svg.getAnimations) return;
+    const layers = svg.querySelectorAll('.uptime-ecg-glow, .uptime-ecg-pulse');
+    layers.forEach(path => path.getAnimations().forEach(animation => animation.cancel()));
+    if (document.hidden || document.documentElement.matches('.perf-mode, .a11y-mode')
+        || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    // One sweep per agent_stats event. A stalled stream cannot produce another beat.
+    for (const path of layers) {
+        path.animate([
+            { strokeDashoffset: '24', opacity: 0 },
+            { offset: 0.08, opacity: 'var(--ecg-peak-opacity)' },
+            { offset: 0.86, opacity: 'var(--ecg-peak-opacity)' },
+            { strokeDashoffset: '-100', opacity: 0 }
+        ], 2400);
+    }
+}
+
 function updateAgentStatsUI(data) {
     try {
         const freeIcon = `<svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3 inline mb-0.5 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>`;
 
         if (data.stats) {
-            pushQuickStatHistory('cpu', data.stats.cpu);
-            pushQuickStatHistory('ram', data.stats.ram);
             pushQuickStatHistory('disk', data.stats.disk);
 
             const cpuEl = document.getElementById('stat_cpu');
-            const progCpu = document.getElementById('prog_cpu');
-            if (cpuEl) {
+            if (cpuEl && data.stats.cpu != null) {
                 let html = `${Math.round(data.stats.cpu)}%`;
                 if (data.stats.cpu_freq) {
                     html += ` <span class="text-xs font-normal opacity-60">/ ${formatHz(data.stats.cpu_freq)}</span>`;
@@ -926,21 +993,18 @@ function updateAgentStatsUI(data) {
                     const title = (typeof window.I18N !== 'undefined' && window.I18N.web_top_cpu) ? window.I18N.web_top_cpu : "Top CPU Consumers";
                     hintCpu.innerHTML = window.DOMPurify.sanitize(formatProcessList(data.stats.process_cpu, title, "text-blue-500"));
                 }
-            }
-            if (progCpu) {
-                progCpu.style.width = data.stats.cpu + "%";
                 if (typeof window.SYS_CONFIG !== 'undefined') {
                     applyAgentWarning('cpu', data.stats.cpu, window.SYS_CONFIG.cpu_threshold || 90, {
-                        text: 'text-indigo-600 dark:text-indigo-400',
-                        bg: 'bg-indigo-500',
-                        iconBg: 'bg-indigo-100 dark:bg-indigo-500/20'
+                        text: 'text-sky-500 dark:text-sky-400',
+                        bg: 'bg-sky-500',
+                        iconBg: 'bg-sky-100 dark:bg-sky-500/20'
                     });
                 }
             }
 
+            updateSwapReading('stat_swap', data.stats.swap);
             const ramEl = document.getElementById('stat_ram');
-            const progRam = document.getElementById('prog_ram');
-            if (ramEl) {
+            if (ramEl && data.stats.ram != null) {
                 let html = `${Math.round(data.stats.ram)}%`;
                 if (data.stats.ram_used !== undefined) {
                     html += ` <span class="text-xs font-normal opacity-60">/ ${formatBytes(data.stats.ram_total - data.stats.ram_used)} ${freeIcon}</span>`;
@@ -949,11 +1013,10 @@ function updateAgentStatsUI(data) {
                 const hintRam = document.getElementById('hint-ram');
                 if (hintRam) {
                     const title = (typeof window.I18N !== 'undefined' && window.I18N.web_top_ram) ? window.I18N.web_top_ram : "Top Memory Consumers";
-                    hintRam.innerHTML = window.DOMPurify.sanitize(formatProcessList(data.stats.process_ram, title, "text-purple-500"));
+                    const swapText = formatSwapReading(data.stats.swap);
+                    const swapBadge = swapText ? `<span class="swap-reading">${escapeHtml(swapText)}</span>` : '';
+                    hintRam.innerHTML = window.DOMPurify.sanitize(formatProcessList(data.stats.process_ram, title, "text-purple-500", swapBadge));
                 }
-            }
-            if (progRam) {
-                progRam.style.width = data.stats.ram + "%";
                 if (typeof window.SYS_CONFIG !== 'undefined') {
                     applyAgentWarning('ram', data.stats.ram, window.SYS_CONFIG.ram_threshold || 90, {
                         text: 'text-purple-600 dark:text-purple-400',
@@ -965,7 +1028,7 @@ function updateAgentStatsUI(data) {
 
             const diskEl = document.getElementById('stat_disk');
             const progDisk = document.getElementById('prog_disk');
-            if (diskEl) {
+            if (diskEl && data.stats.disk != null) {
                 let html = `${Math.round(data.stats.disk)}%`;
                 if (data.stats.disk_free) {
                     html += ` <span class="text-xs font-normal opacity-60">/ ${formatBytes(data.stats.disk_free)} ${freeIcon}</span>`;
@@ -977,6 +1040,7 @@ function updateAgentStatsUI(data) {
                     hintDisk.innerHTML = window.DOMPurify.sanitize(formatProcessList(data.stats.process_disk, title, "text-emerald-500"));
                 }
             }
+            updateDiskIo(data.stats);
             if (progDisk) {
                 progDisk.style.width = data.stats.disk + "%";
                 if (typeof window.SYS_CONFIG !== 'undefined') {
@@ -1006,7 +1070,12 @@ function updateAgentStatsUI(data) {
             renderAgentTraffic();
 
             const uptimeEl = document.getElementById('stat_uptime');
-            if (uptimeEl) uptimeEl.innerText = formatUptime(data.stats.boot_time);
+            if (uptimeEl && data.stats.boot_time != null) {
+                uptimeEl.innerText = formatUptime(data.stats.boot_time);
+                updateUptimePulse(data.stats);
+            }
+            const sinceEl = document.getElementById('stat_uptime_since');
+            if (sinceEl && data.stats.boot_time) sinceEl.textContent = formatBootSince(data.stats.boot_time);
 
             const avail = data.stats.agent_availability || {};
             renderAgentUptimePills(avail);
@@ -1022,6 +1091,7 @@ function updateAgentStatsUI(data) {
                     </div>`;
 
                 hintUptime.innerHTML = window.DOMPurify.sanitize(`
+                    <p class="text-xs text-gray-500 dark:text-gray-400">${escapeHtml(window.I18N?.web_uptime_pulse || 'Each sweep marks a server update. Left peak: CPU load. Right peak: RAM usage.')}</p>
                     <div class="flex flex-col divide-y divide-gray-100 dark:divide-white/5 mt-2">
                         ${mkRow(window.I18N?.web_agent_uptime_os || 'Current OS Uptime', data.stats.boot_time ? formatUptime(data.stats.boot_time) : '—')}
                         ${mkRow(window.I18N?.web_nodes_monitor_last_outage || 'Last outage', fmtDt(avail.last_downtime_at))}
@@ -1052,10 +1122,10 @@ function updateAgentStatsUI(data) {
 
             const pingEl = document.getElementById('agentPing');
             if (pingEl) {
-                if (data.stats.ping) {
-                    const pingValue = window.decryptData(data.stats.ping);
-                    let pingText = pingValue || 'n/a';
-                    if (pingValue && !isNaN(pingValue)) {
+                if (data.stats.ping != null && data.stats.ping !== '') {
+                    const pingValue = data.stats.ping === 0 ? 0 : window.decryptData(data.stats.ping);
+                    let pingText = '—';
+                    if (pingValue != null && pingValue !== '' && !isNaN(pingValue)) {
                         const unit = (typeof window.I18N !== 'undefined' && window.I18N.web_agent_ping_unit) ? window.I18N.web_agent_ping_unit : 'ms';
                         pingText = pingValue + ' ' + unit;
                     }
@@ -1064,8 +1134,8 @@ function updateAgentStatsUI(data) {
                     } else {
                         pingEl.innerText = pingText;
                     }
-                } else {
-                    pingEl.innerText = 'n/a';
+                } else if ('ping' in data.stats) {
+                    pingEl.innerText = '—';
                 }
             }
         }
@@ -1109,6 +1179,10 @@ function renderAgentUptimePills(avail) {
     const pillsContainer = document.getElementById('uptimePillsContainer');
     if (!pillsContainer) return;
     const pills = avail.pills;
+    // Remove the loading row even if the first response has zero or one slot.
+    if (pillsContainer.firstElementChild?.classList.contains('uptime-history-skeleton')) {
+        pillsContainer.replaceChildren();
+    }
     if (!Array.isArray(pills) || pills.length === 0) return;
 
     window._uptimePillsData = pills;
@@ -1244,7 +1318,9 @@ function showPillTooltip(pill, idx) {
         ${detailsHtml}
     `);
 
-    tooltip.style.left = `${Math.round(rect.left + rect.width / 2)}px`;
+    const edge = tooltip.offsetWidth / 2 + 12;
+    const center = Math.max(edge, Math.min(rect.left + rect.width / 2, window.innerWidth - edge));
+    tooltip.style.left = `${Math.round(center)}px`;
     tooltip.style.top = `${Math.round(rect.top - 8)}px`;
     tooltip.classList.add('active');
 }
@@ -1257,9 +1333,17 @@ function hidePillTooltip() {
 }
 
 function updateChartsColors() {
+    resourceCharts?.refresh();
     const isDark = document.documentElement.classList.contains('dark');
-    const gridColor = isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.05)';
-    const tickColor = isDark ? '#9ca3af' : '#6b7280';
+    const gridColor = isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.06)';
+    const tickColor = isDark ? '#94a3b8' : '#64748b';
+    if (quickDiskChart) {
+        const diskGrid = isDark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(15, 23, 42, 0.08)';
+        const diskTick = isDark ? '#a6b6d2' : '#52637a';
+        quickDiskChart.options.scales.y.grid.color = diskGrid;
+        quickDiskChart.options.scales.y.ticks.color = diskTick;
+        quickDiskChart.update('none');
+    }
     [agentChart, chartRes, chartNet].forEach(chart => {
         if (chart) {
             chart.options.scales.x.grid.color = 'transparent';
@@ -1290,7 +1374,7 @@ function getQuickStatColor(key, defaultRgb) {
     const hist = quickStatsHistory[key];
     const val = hist && hist.length ? hist[hist.length - 1] : 0;
     if (typeof window.SYS_CONFIG !== 'undefined') {
-        const threshold = (key === 'cpu' ? window.SYS_CONFIG.cpu_threshold : key === 'ram' ? window.SYS_CONFIG.ram_threshold : window.SYS_CONFIG.disk_threshold) || 90;
+        const threshold = window.SYS_CONFIG.disk_threshold || 90;
         const isPeak = val >= Math.max(threshold, 95) || val >= threshold + 5;
         const isWarn = val >= threshold;
         if (isPeak) return 'rgb(239, 68, 68)';
@@ -1322,10 +1406,8 @@ function renderQuickStatChart(canvasId, existingChart, colorRgb, historyKey) {
         if (!dataChanged && !colorChanged) {
             return existingChart;
         }
-        const ctx = canvas.getContext('2d');
         if (colorChanged) {
             existingChart.data.datasets[0].borderColor = colorRgb;
-            existingChart.data.datasets[0].backgroundColor = getGradient(ctx, colorRgb);
         }
         existingChart.data.labels = nextData.map(() => '');
         existingChart.data.datasets[0].data = nextData;
@@ -1333,18 +1415,36 @@ function renderQuickStatChart(canvasId, existingChart, colorRgb, historyKey) {
         return existingChart;
     }
 
+    const isDark = document.documentElement.classList.contains('dark');
+    const tickColor = isDark ? '#a6b6d2' : '#52637a';
+    const gridColor = isDark ? 'rgba(255, 255, 255, 0.07)' : 'rgba(15, 23, 42, 0.08)';
+    let gradient, gradientArea, gradientColor;
+    const dataset = {
+        data: data.slice(),
+        borderColor: colorRgb,
+        borderWidth: 2,
+        backgroundColor({ chart }) {
+            const area = chart.chartArea;
+            if (!area) return 'transparent';
+            const color = dataset.borderColor;
+            if (gradientArea !== area || gradientColor !== color) {
+                gradientColor = color;
+                gradientArea = area;
+                gradient = chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
+                gradient.addColorStop(0, color.replace(')', ', 0.55)').replace('rgb', 'rgba'));
+                gradient.addColorStop(0.65, color.replace(')', ', 0.24)').replace('rgb', 'rgba'));
+                gradient.addColorStop(1, color.replace(')', ', 0.03)').replace('rgb', 'rgba'));
+            }
+            return gradient;
+        },
+        fill: true
+    };
     const ctx = canvas.getContext('2d');
     return new window.Chart(ctx, {
         type: 'line',
         data: {
             labels: data.map(() => ''),
-            datasets: [{
-                data: data.slice(),
-                borderColor: colorRgb,
-                borderWidth: 2,
-                backgroundColor: getGradient(ctx, colorRgb),
-                fill: true
-            }]
+            datasets: [dataset]
         },
         options: {
             responsive: true,
@@ -1352,7 +1452,14 @@ function renderQuickStatChart(canvasId, existingChart, colorRgb, historyKey) {
             animation: document.documentElement.classList.contains('perf-mode') ? false : undefined,
             scales: {
                 x: { display: false },
-                y: { display: false, min: 0, max: 100 }
+                y: {
+                    display: true,
+                    min: 0,
+                    max: 100,
+                    grid: { color: gridColor, drawTicks: false },
+                    border: { display: false, dash: [3, 3] },
+                    ticks: { color: tickColor, stepSize: 50, font: { size: 10 }, padding: 6, callback: n => n + '%' }
+                }
             },
             plugins: { legend: { display: false }, tooltip: { enabled: false } },
             elements: { line: { tension: 0.4 }, point: { radius: 0 } }
@@ -1361,32 +1468,46 @@ function renderQuickStatChart(canvasId, existingChart, colorRgb, historyKey) {
 }
 
 function updateQuickStatCharts() {
-    quickCpuChart = renderQuickStatChart('quickCpuChart', quickCpuChart, getQuickStatColor('cpu', 'rgb(99, 102, 241)'), 'cpu');
-    quickRamChart = renderQuickStatChart('quickRamChart', quickRamChart, getQuickStatColor('ram', 'rgb(168, 85, 247)'), 'ram');
-    quickDiskChart = renderQuickStatChart('quickDiskChart', quickDiskChart, getQuickStatColor('disk', 'rgb(34, 197, 94)'), 'disk');
+    quickDiskChart = renderQuickStatChart('quickDiskChart', quickDiskChart, getQuickStatColor('disk', 'rgb(52, 211, 153)'), 'disk');
 }
 
 function renderAgentChart(series, animate = true) {
-    const canvas = document.getElementById('agentChart');
-    if (!canvas) return;
-    const labels = series.labels;
-    const netRx = series.rx;
-    const netTx = series.tx;
-    if (!series.labels.length) {
-        if (agentChart) {
-            agentChart.data.labels = [];
-            agentChart.data.datasets.forEach(ds => { ds.data = []; });
-            agentChart.update(animate && !document.documentElement.classList.contains('perf-mode') ? undefined : 'none');
-        }
-        return;
+    agentChart = renderHistoryChart('agentChart', agentChart, series, animate);
+}
+
+// Axis gutters change with the selected period, tick labels and viewport size.
+const networkSkeletonPlugin = {
+    id: 'networkSkeleton',
+    afterLayout({ canvas, chartArea, width, height }) {
+        const overlay = canvas.parentElement?.querySelector('.chart-range-empty.is-loading');
+        if (!overlay || !chartArea) return;
+        const { top, right, bottom, left } = chartArea;
+        overlay.style.setProperty('--network-plot-inset',
+            `${top}px ${width - right}px ${height - bottom}px ${left}px`);
     }
+};
+
+function renderHistoryChart(canvasId, chart, series, animate, resources = false) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) return chart;
+    if (!series?.labels.length || (resources && series.points.length < 2)) {
+        if (chart) {
+            chart.__chartTimeWindow = null;
+            chart.data.labels = [];
+            chart.data.datasets.forEach(ds => { ds.data = []; });
+            chart.update('none');
+        }
+        return chart;
+    }
+    const { labels } = series;
+    const values = resources ? [series.cpu, series.ram, series.swap] : [series.rx, series.tx, series.ping];
     const ctx = canvas.getContext('2d');
 
     const isDark = document.documentElement.classList.contains('dark');
-    const gridColor = isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.05)';
-    const tickColor = isDark ? '#9ca3af' : '#6b7280';
+    const gridColor = isDark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.06)';
+    const tickColor = isDark ? '#94a3b8' : '#64748b';
     const isMobile = window.innerWidth < 640;
-    const maxTicks = isMobile ? 3 : 8;
+    const compact = canvasId !== 'agentChart';
 
     const optsBase = {
         responsive: true,
@@ -1406,6 +1527,7 @@ function renderAgentChart(series, animate = true) {
                 // Evenly spaced ticks that always include the last point, so the rotated
                 // labels reach the right edge instead of leaving an empty corner.
                 afterBuildTicks: (scale) => {
+                    const maxTicks = Math.max(3, Math.min(8, Math.floor(scale.chart.width / 96)));
                     const ticks = scale.ticks;
                     if (!ticks || ticks.length <= maxTicks) return;
                     const last = ticks.length - 1;
@@ -1422,7 +1544,7 @@ function renderAgentChart(series, animate = true) {
                     maxRotation: 45,
                     padding: 4,
                     font: {
-                        size: isMobile ? 10 : 11
+                        size: compact || isMobile ? 10 : 11
                     }
                 }
             },
@@ -1464,58 +1586,71 @@ function renderAgentChart(series, animate = true) {
             }
         }
     };
-    if (agentChart) {
-        const applyAgentChartData = () => {
-            agentChart.data.labels = labels;
-            agentChart.data.datasets[0].data = netRx;
-            agentChart.data.datasets[1].data = netTx;
-            agentChart.data.datasets[2].data = series.ping;
-            agentChart.__chartTimeWindow = { min: series.minIndex, max: series.maxIndex };
-            Object.assign(agentChart.options.scales.x.ticks, optsBase.scales.x.ticks);
-            agentChart.options.scales.y.grid.color = gridColor;
-            agentChart.options.scales.y.ticks.color = tickColor;
-            agentChart.options.scales.ping.ticks.color = tickColor;
-            agentChart.options.scales.ping.title.color = tickColor;
-            agentChart.options.plugins.legend.labels.color = tickColor;
+    optsBase.plugins.htmlLegend = { keepScale: true };
+    optsBase.plugins.tooltip.filter = item => !item.dataset.$legendHidden;
+    if (compact) {
+        optsBase.scales.y.ticks.font = { size: 10 };
+        optsBase.scales.y.ticks.maxTicksLimit = 5;
+    }
+    if (resources) {
+        delete optsBase.scales.ping;
+        Object.assign(optsBase.scales.y, { position: 'left', max: 100 });
+        delete optsBase.scales.y.ticks.callback;
+        optsBase.plugins.tooltip.callbacks.label = c => c.dataset.label + ': ' + c.raw + '%';
+    }
+    if (chart) {
+        const applyData = () => {
+            chart.data.labels = labels;
+            chart.data.datasets.forEach((ds, i) => { ds.data = values[i]; });
+            chart.__chartTimeWindow = series.timeWindow;
+            Object.assign(chart.options.scales.x.ticks, optsBase.scales.x.ticks);
+            chart.options.scales.y.grid.color = gridColor;
+            chart.options.scales.y.ticks.color = tickColor;
+            if (!resources) {
+                chart.options.scales.ping.ticks.color = tickColor;
+                chart.options.scales.ping.title.color = tickColor;
+            }
+            chart.options.plugins.legend.labels.color = tickColor;
         };
 
         if (window.updateChartWithLiveData) {
-            window.updateChartWithLiveData(agentChart, applyAgentChartData, 'agentChart', animate);
+            window.updateChartWithLiveData(chart, applyData, canvasId, animate);
         } else {
-            applyAgentChartData();
-            agentChart.update(animate && !document.documentElement.classList.contains('perf-mode') ? undefined : 'none');
-            if (window.attachChartInteractions) window.attachChartInteractions(agentChart, 'agentChart');
+            applyData();
+            chart.update(animate && !document.documentElement.classList.contains('perf-mode') ? undefined : 'none');
+            if (window.attachChartInteractions) window.attachChartInteractions(chart, canvasId);
         }
     } else {
         const opts = window.buildInteractiveChartOptions ? window.buildInteractiveChartOptions(optsBase) : optsBase;
-        const rxGrad = getGradient(ctx, 'rgb(34, 197, 94)');
-        const txGrad = getGradient(ctx, 'rgb(59, 130, 246)');
-
-        agentChart = new window.Chart(ctx, {
-            type: 'line',
-            data: {
-                labels,
-                datasets: [{
-                    label: (typeof window.I18N !== 'undefined' && window.I18N.web_label_rx) ? window.I18N.web_label_rx : 'ВХ',
-                    data: netRx, yAxisID: 'y',
-                    borderColor: '#22c55e',
-                    borderWidth: 2,
-                    backgroundColor: rxGrad,
-                    fill: true
-                }, {
-                    label: (typeof window.I18N !== 'undefined' && window.I18N.web_label_tx) ? window.I18N.web_label_tx : 'ИСХ',
-                    data: netTx, yAxisID: 'y',
-                    borderColor: '#3b82f6',
-                    borderWidth: 2,
-                    backgroundColor: txGrad,
-                    fill: true
-                }, window.createPingDataset(series.ping)]
-            },
-            options: opts
+        const names = resources
+            ? [(window.I18N?.web_label_cpu || 'CPU') + ' (%)', (window.I18N?.web_label_ram || 'RAM') + ' (%)']
+            : [window.I18N?.web_label_rx || 'ВХ', window.I18N?.web_label_tx || 'ИСХ'];
+        const colors = [resources ? 'rgb(59, 130, 246)' : 'rgb(34, 211, 238)', 'rgb(168, 85, 247)'];
+        const datasets = names.map((label, i) => ({
+            label, data: values[i], yAxisID: 'y', borderColor: colors[i],
+            backgroundColor: getGradient(ctx, colors[i]), borderWidth: 2, tension: 0.38, fill: true
+        }));
+        if (resources) {
+            datasets.push(window.createSwapDataset(series.swap));
+        } else {
+            const pingGrad = ctx.createLinearGradient(0, 0, 0, 260);
+            pingGrad.addColorStop(0, 'rgba(244, 63, 94, 0.24)');
+            pingGrad.addColorStop(1, 'rgba(244, 63, 94, 0)');
+            datasets.push({
+                ...window.createPingDataset(series.ping),
+                borderColor: '#f43f5e', backgroundColor: pingGrad,
+                pointBackgroundColor: '#ef4444', fill: true, tension: 0.35
+            });
+        }
+        const plugins = [window.liveSeriesPlugin];
+        if (!resources) plugins.push(networkSkeletonPlugin);
+        chart = new window.Chart(ctx, {
+            type: 'line', plugins, data: { labels, datasets }, options: opts
         });
-        agentChart.__chartTimeWindow = { min: series.minIndex, max: series.maxIndex };
-        if (window.attachChartInteractions) window.attachChartInteractions(agentChart, 'agentChart');
+        chart.__chartTimeWindow = series.timeWindow;
+        if (window.attachChartInteractions) window.attachChartInteractions(chart, canvasId);
     }
+    return chart;
 }
 
 function formatSpeed(v) {
@@ -1589,14 +1724,15 @@ function setLogLoading() {
 
     const loader = document.createElement('div');
     loader.id = 'log-loader';
-    loader.className = 'absolute inset-0 z-50 flex flex-col items-center justify-center bg-white/90 dark:bg-gray-900/90 backdrop-blur-sm transition-opacity duration-300 opacity-0';
+    loader.className = 'absolute inset-0 z-50 flex flex-col items-center justify-center transition-opacity duration-300 opacity-0';
+    loader.setAttribute('role', 'status');
 
     loader.innerHTML = window.DOMPurify.sanitize(`
-        <svg class="animate-spin h-10 w-10 text-blue-600 dark:text-blue-400 mb-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+        <svg class="animate-spin h-10 w-10 mb-3" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
             <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
             <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
         </svg>
-        <span class="text-sm font-medium text-gray-600 dark:text-gray-300 animate-pulse">${escapeHtml(loadingText)}</span>
+        <span class="text-sm font-medium">${escapeHtml(loadingText)}</span>
     `);
 
     container.appendChild(loader);
@@ -1775,7 +1911,7 @@ function isRunningService(service) {
     return service.status === 'running' || service.status === 'active';
 }
 
-// Russian ЙЦУКЕН → US QWERTY, same physical keys. Lets "тпштч" match "nginx".
+// Map Russian keyboard input to the same physical keys on a US QWERTY keyboard.
 const RU_TO_EN_LAYOUT = {
     'й': 'q', 'ц': 'w', 'у': 'e', 'к': 'r', 'е': 't', 'н': 'y', 'г': 'u', 'ш': 'i', 'щ': 'o', 'з': 'p', 'х': '[', 'ъ': ']',
     'ф': 'a', 'ы': 's', 'в': 'd', 'а': 'f', 'п': 'g', 'р': 'h', 'о': 'j', 'л': 'k', 'д': 'l', 'ж': ';', 'э': '\'',
@@ -2306,11 +2442,12 @@ function setModalLoading() {
     const modal = document.getElementById('nodeModal');
     if (!modal) return;
 
-    const fields = ['modalNodeName', 'modalNodeIp', 'modalNodeId', 'modalNodeUptime', 'modalNodeRam', 'modalNodeDisk', 'modalNodeTraffic', 'dashboardAvailabilityCurrentUptime', 'dashboardAvailabilityLastOutage', 'dashboardAvailabilityLastReboot', 'dashboardAvailabilityTotalUptime', 'dashboardAvailabilityTotalDowntime', 'dashboardAvailabilityInternetDowntime', 'dashboardAvailabilityPhysicalDowntime', 'dashboardAvailabilityNote'];
+    const fields = ['modalNodeName', 'modalNodeIp', 'modalNodeId', 'modalNodeUptime', 'modalNodeRam', 'modalNodeDisk', 'dashboardAvailabilityCurrentUptime', 'dashboardAvailabilityLastOutage', 'dashboardAvailabilityLastReboot', 'dashboardAvailabilityTotalUptime', 'dashboardAvailabilityTotalDowntime', 'dashboardAvailabilityInternetDowntime', 'dashboardAvailabilityPhysicalDowntime', 'dashboardAvailabilityNote'];
     fields.forEach(id => {
         const el = document.getElementById(id);
         if (el) el.innerText = '...';
     });
+    updateSwapReading('modalNodeSwap', null);
     window.renderNodeModalTitle(document.getElementById('modalNodeName'), '...');
     const lastSeen = document.getElementById('modalNodeLastSeen');
     if (lastSeen) {
@@ -2341,74 +2478,87 @@ function setModalLoading() {
     loader.classList.remove('opacity-0');
 }
 
-function initDashboardUptimeTooltip() {
-    const trigger = document.getElementById('dashboardModalUptimeTrigger');
-    const popover = document.getElementById('dashboardAvailabilityPopover');
-    if (!trigger || !popover || trigger.dataset.tooltipInit) return;
-    trigger.dataset.tooltipInit = '1';
+function positionDashboardHint(trigger, popover) {
+    const rect = trigger.getBoundingClientRect();
+    popover.classList.remove('hidden');
+    const { width, height } = popover.getBoundingClientRect();
+    const left = Math.min(rect.left, window.innerWidth - width - 12);
+    const below = window.innerHeight - rect.bottom;
+    const top = below >= height + 16 || below >= rect.top ? rect.bottom + 8 : rect.top - height - 8;
+    popover.style.left = Math.max(8, left) + 'px';
+    popover.style.top = Math.max(8, Math.min(top, window.innerHeight - height - 8)) + 'px';
+}
 
-    let leaveTimeout = null;
+function initDashboardTooltip(triggerId, popoverId, selector) {
+    const root = document.getElementById(triggerId);
+    const popover = document.getElementById(popoverId);
+    if (!root || !popover) return;
+    if (root.hideTooltip) return root.hideTooltip;
 
-    function isVisible() {
-        return !popover.classList.contains('hidden');
-    }
+    let trigger, leaveTimeout;
+    const isVisible = () => !!trigger;
+    const find = e => selector ? e.target.closest(selector) : root;
 
-    function positionAndShow() {
-        const rect = trigger.getBoundingClientRect();
-        const popW = 288;
-        const vpW = window.innerWidth;
-        const vpH = window.innerHeight;
-
-        popover.classList.remove('hidden');
-        popover.style.opacity = '0';
-
-        let left = rect.left;
-        if (left + popW > vpW - 16) left = vpW - popW - 16;
-        if (left < 8) left = 8;
-
-        const spaceBelow = vpH - rect.bottom - 8;
-        const spaceAbove = rect.top - 8;
-        let top;
-        if (spaceBelow >= 260 || spaceBelow >= spaceAbove) {
-            top = rect.bottom + 8;
-        } else {
-            top = rect.top - 260;
-        }
-        popover.style.top = top + 'px';
-        popover.style.left = left + 'px';
-
+    function positionAndShow(next) {
+        clearTimeout(leaveTimeout);
+        trigger?.setAttribute('aria-expanded', 'false');
+        trigger = next;
         trigger.setAttribute('aria-expanded', 'true');
-        requestAnimationFrame(() => { popover.style.opacity = '1'; });
+        const sample = networkSamples.get(trigger);
+        if (sample) renderNodeNetwork(trigger, sample.id, sample.stats);
+        positionDashboardHint(trigger, popover);
+        popover.style.opacity = '1';
     }
 
     function hidePopover() {
+        clearTimeout(leaveTimeout);
         popover.style.opacity = '0';
-        trigger.setAttribute('aria-expanded', 'false');
+        trigger?.setAttribute('aria-expanded', 'false');
+        trigger = null;
         setTimeout(() => {
-            if (popover.style.opacity === '0') popover.classList.add('hidden');
+            if (!isVisible()) popover.classList.add('hidden');
         }, 150);
     }
 
-    trigger.addEventListener('mouseenter', () => { clearTimeout(leaveTimeout); positionAndShow(); });
-    trigger.addEventListener('mouseleave', () => { leaveTimeout = setTimeout(hidePopover, 100); });
-    popover.addEventListener('mouseenter', () => { clearTimeout(leaveTimeout); });
-    popover.addEventListener('mouseleave', () => { leaveTimeout = setTimeout(hidePopover, 100); });
-
-    trigger.addEventListener('click', (e) => {
-        if (isVisible()) hidePopover(); else positionAndShow();
+    root.addEventListener('pointerover', e => {
+        const next = find(e);
+        if (next && e.pointerType !== 'touch' && !next.contains(e.relatedTarget)) positionAndShow(next);
+    });
+    function leave(e) {
+        if (e.pointerType !== 'touch') leaveTimeout = setTimeout(hidePopover, 120);
+    }
+    root.addEventListener('pointerout', e => {
+        if (trigger && find(e) === trigger && !trigger.contains(e.relatedTarget)) leave(e);
+    });
+    popover.addEventListener('pointerenter', () => clearTimeout(leaveTimeout));
+    popover.addEventListener('pointerleave', leave);
+    root.addEventListener('focusin', e => {
+        const next = find(e);
+        if (next?.matches(':focus-visible')) positionAndShow(next);
+    });
+    root.addEventListener('focusout', e => {
+        if (trigger && find(e) === trigger && !popover.contains(e.relatedTarget)) hidePopover();
+    });
+    root.addEventListener('click', e => {
+        const next = find(e);
+        if (!next) return;
+        if (trigger === next) hidePopover(); else positionAndShow(next);
         e.stopPropagation();
     });
-    trigger.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (isVisible()) hidePopover(); else positionAndShow(); }
+    root.addEventListener('keydown', e => {
+        if (!find(e)) return;
+        if (!selector && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); root.click(); }
         if (e.key === 'Escape') hidePopover();
     });
-    document.addEventListener('click', (e) => {
-        if (!trigger.contains(e.target) && !popover.contains(e.target)) { if (isVisible()) hidePopover(); }
+    document.addEventListener('click', e => {
+        if (trigger && !trigger.contains(e.target) && !popover.contains(e.target)) hidePopover();
     });
-    window.addEventListener('resize', () => { if (isVisible()) positionAndShow(); });
-
-    window.hideDashboardAvailabilityPopover = hidePopover;
+    window.addEventListener('resize', () => { if (trigger) positionAndShow(trigger); });
+    window.addEventListener('scroll', e => { if (trigger && !popover.contains(e.target)) hidePopover(); }, true);
+    root.hideTooltip = hidePopover;
+    return hidePopover;
 }
+
 
 function getDashboardAvailabilityNote(availability) {
     if (!availability || !availability.has_ongoing_outage) return '';
@@ -2429,7 +2579,7 @@ function removeModalLoading() {
 }
 
 async function openNodeDetails(nodeId, color) {
-    lastNodeDetailsData = null;
+    renderNodeNetwork(document.getElementById("modalNodeTraffic"), nodeId, {});
     const modal = document.getElementById('nodeModal');
     if (modal) {
         setModalLoading();
@@ -2446,6 +2596,7 @@ async function openNodeDetails(nodeId, color) {
         nodeSSESource.close();
         nodeSSESource = null;
     }
+    window.resourceHistory.pause(true);
     startNodeChartRanges();
     nodeSSESource = new EventSource(`/api/events/node?node_id=${encodeURIComponent(nodeId)}`);
 
@@ -2528,6 +2679,7 @@ function updateNodeDetailsUI(data) {
 
     document.getElementById('modalNodeUptime').innerText = availability.current_uptime || (stats.uptime ? formatUptime((Date.now() / 1000) - stats.uptime) : '-');
 
+    updateSwapReading('modalNodeSwap', stats.swap);
     if (stats.ram_total) {
         const ramUsed = stats.ram_used || 0;
         document.getElementById('modalNodeRam').innerText = `${formatBytes(ramUsed)} / ${formatBytes(stats.ram_total)}`;
@@ -2542,8 +2694,7 @@ function updateNodeDetailsUI(data) {
         document.getElementById('modalNodeDisk').innerText = "-";
     }
 
-    lastNodeDetailsData = data;
-    renderNodeModalTraffic(data);
+    renderNodeNetwork(document.getElementById('modalNodeTraffic'), data.id, stats);
 
     document.getElementById('dashboardAvailabilityLabelCurrentUptime').innerText = window.I18N?.web_nodes_monitor_current_uptime || 'Current uptime';
     document.getElementById('dashboardAvailabilityLabelLastOutage').innerText = window.I18N?.web_nodes_monitor_last_outage || 'Last outage';
@@ -2584,52 +2735,77 @@ function updateNodeDetailsUI(data) {
     }
 }
 
-let lastNodeDetailsData = null;
+// Bind each visible card or modal to its latest sample without retaining removed cards.
+const networkSamples = new WeakMap();
 
-function renderNodeModalTraffic(data) {
-    data = data || lastNodeDetailsData;
-    if (!data?.stats) return;
-    const stats = data.stats;
-    const name = nodeNetRangeCtl?.getInterface() || '';
-
-    let rx = stats.net_rx;
-    let tx = stats.net_tx;
-
-    if (name) {
-        const counters = stats.interfaces?.[name] || stats.interface_counters?.[name];
-        if (Array.isArray(counters)) {
-            rx = counters[0];
-            tx = counters[1];
-        } else if (counters && typeof counters === 'object') {
-            rx = counters.bytes_recv ?? counters.rx;
-            tx = counters.bytes_sent ?? counters.tx;
-        } else {
-            rx = undefined;
-            tx = undefined;
-        }
+function renderNodeNetwork(row, id, stats, animate = false) {
+    if (!row) return;
+    networkSamples.set(row, { id: String(id), stats });
+    const data = window.nodeNetwork.resolve(id, stats);
+    const card = row.closest('[data-action="open-node-details"]');
+    const motion = animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
+        !document.documentElement.classList.contains('perf-mode');
+    function reveal(el) {
+        if (motion) el?.animate?.([{ opacity: 0.45, transform: 'translateY(3px)' },
+            { opacity: 1, transform: 'translateY(0)' }], { duration: 240, easing: 'ease-out' });
     }
 
-    const badgeEl = document.getElementById('modalNodeTrafficInterface');
-    if (badgeEl) {
-        if (name) {
-            badgeEl.textContent = name;
-            badgeEl.classList.remove('hidden');
-        } else {
-            badgeEl.classList.add('hidden');
+    const isModal = row.id === 'modalNodeTraffic';
+    const hint = isModal ? document.getElementById('dashboardSpeedHint') : null;
+    const volumeHint = card && row.getAttribute('aria-expanded') === 'true'
+        ? document.getElementById('nodeVolumeHint') : null;
+    if (volumeHint) volumeHint.querySelector('[data-interface-name]').textContent = data.name;
+    const labels = [];
+    // The modal shows the interface chip in its label row to keep every card two lines tall.
+    if (data.name && !isModal) labels.push(data.name);
+    for (const dir of ['rx', 'tx']) {
+        const bytes = data[dir];
+        const rate = data[`${dir}Speed`];
+        const speed = Number.isFinite(rate) ? formatSpeed(rate) : '—';
+        const volume = Number.isFinite(bytes) ? formatBytes(bytes) : '—';
+        const arrow = dir === 'rx' ? '↓' : '↑';
+        if (!card) labels.push(isModal ? arrow + volume : `${arrow} ${volume} · ${speed}`);
+        if (hint) {
+            const target = hint.querySelector(`[data-rate="${dir}"]`);
+            target.textContent = speed;
+            reveal(target);
+        }
+        if (card) {
+            if (volumeHint) volumeHint.querySelector(`[data-volume="${dir}"]`).textContent = volume;
+            const [value, unit = ''] = speed.split(' ');
+            const target = card.querySelector(`[data-ref="${dir}-val"]`);
+            target.textContent = value;
+            card.querySelector(`[data-ref="${dir}-unit"]`).textContent = unit;
+            reveal(target.parentElement);
         }
     }
-
-    const trafficEl = document.getElementById('modalNodeTraffic');
-    if (trafficEl) {
-        if (rx !== undefined && tx !== undefined && rx !== null && tx !== null) {
-            trafficEl.innerText = `↓ ${formatBytes(rx)}  ↑ ${formatBytes(tx)}`;
-        } else if (stats.net_rx !== undefined) {
-            trafficEl.innerText = `↓ ${formatBytes(stats.net_rx)}  ↑ ${formatBytes(stats.net_tx)}`;
-        } else {
-            trafficEl.innerText = "-";
+    if (card) return;
+    if (isModal) {
+        const chip = document.getElementById('modalNodeTrafficIface');
+        if (chip) {
+            chip.hidden = !data.name;
+            chip.textContent = data.name || '';
         }
+        const volumes = labels.splice(-2).join(' ');
+        labels.push(volumes);
+        row.style.setProperty('--volume-chars', volumes.length);
     }
+    if (row.children.length !== labels.length) {
+        row.replaceChildren(...labels.map(() => document.createElement('span')));
+    }
+    row.classList.toggle('has-interface', !!data.name && !isModal);
+    labels.forEach((label, index) => {
+        if (row.children[index].textContent !== label) row.children[index].textContent = label;
+    });
+    reveal(row);
 }
+
+window.nodeNetwork?.subscribe(id => {
+    document.querySelectorAll('.node-network').forEach(row => {
+        const sample = networkSamples.get(row);
+        if (sample?.id === id) renderNodeNetwork(row, id, sample.stats, true);
+    });
+});
 
 function closeNodeModal() {
     if (typeof window.collapseChartModal === 'function') window.collapseChartModal();
@@ -2639,9 +2815,8 @@ function closeNodeModal() {
     }
     removeModalLoading();
     stopNodeChartRanges();
-    lastNodeDetailsData = null;
-    const badgeEl = document.getElementById('modalNodeTrafficInterface');
-    if (badgeEl) badgeEl.classList.add('hidden');
+    window.resourceHistory.pause(false);
+    window.hideDashboardSpeedHint?.();
     if (typeof window.hideDashboardAvailabilityPopover === 'function') window.hideDashboardAvailabilityPopover();
     if (nodeSSESource) {
         nodeSSESource.close();
@@ -2724,232 +2899,12 @@ window.handleRenameKeydown = function (event) {
     }
 };
 
-function clearChartData(chart, animate = true) {
-    if (!chart) return;
-    chart.data.labels = [];
-    chart.data.datasets.forEach(ds => { ds.data = []; });
-    chart.update(animate && !document.documentElement.classList.contains('perf-mode') ? undefined : 'none');
-}
-
-function buildNodeChartOptions(series) {
-    const isDark = document.documentElement.classList.contains('dark');
-    const gridColor = isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.05)';
-    const tickColor = isDark ? '#9ca3af' : '#6b7280';
-    const isMobile = window.innerWidth < 640;
-
-    const commonOptionsBase = {
-        responsive: true,
-        maintainAspectRatio: false,
-        interaction: {
-            mode: 'index',
-            intersect: false
-        },
-        scales: {
-            y: {
-                beginAtZero: true,
-                grid: {
-                    color: gridColor
-                },
-                ticks: {
-                    color: tickColor,
-                    font: {
-                        size: 10
-                    }
-                }
-            },
-            x: {
-                min: series.minIndex,
-                max: series.maxIndex,
-                grid: {
-                    display: false
-                },
-                ticks: {
-                    display: !isMobile,
-                    maxTicksLimit: isMobile ? 3 : 6
-                }
-            }
-        },
-        plugins: {
-            legend: {
-                labels: {
-                    color: tickColor,
-                    boxWidth: 10,
-                    usePointStyle: true
-                }
-            }
-        },
-        elements: {
-            line: {
-                tension: 0.4
-            },
-            point: {
-                radius: 0,
-                hitRadius: 10
-            }
-        }
-    };
-    return window.buildInteractiveChartOptions ? window.buildInteractiveChartOptions(commonOptionsBase) : commonOptionsBase;
-}
-
 function renderNodeResChart(series, animate = true) {
-    const canvas = document.getElementById('nodeResChart');
-    if (!canvas) return;
-    if (series.points.length < 2) {
-        clearChartData(chartRes, animate);
-        return;
-    }
-    const ctxRes = canvas.getContext('2d');
-    const labels = series.labels;
-    const cpuData = series.cpu;
-    const ramData = series.ram;
-    const commonOptions = buildNodeChartOptions(series);
-    const lblCpu = (typeof window.I18N !== 'undefined' && window.I18N.web_label_cpu) ? window.I18N.web_label_cpu : "CPU";
-    const lblRam = (typeof window.I18N !== 'undefined' && window.I18N.web_label_ram) ? window.I18N.web_label_ram : "RAM";
-
-    if (chartRes) {
-        const applyResChartData = () => {
-            chartRes.data.labels = labels;
-            chartRes.data.datasets[0].data = cpuData;
-            chartRes.data.datasets[1].data = ramData;
-            chartRes.__chartTimeWindow = { min: series.minIndex, max: series.maxIndex };
-        };
-
-        if (window.updateChartWithLiveData) {
-            window.updateChartWithLiveData(chartRes, applyResChartData, 'nodeResChart', animate);
-        } else {
-            applyResChartData();
-            chartRes.update(document.documentElement.classList.contains('perf-mode') ? 'none' : undefined);
-            if (window.attachChartInteractions) window.attachChartInteractions(chartRes, 'nodeResChart');
-        }
-    } else {
-        const cpuGrad = getGradient(ctxRes, 'rgb(59, 130, 246)');
-        const ramGrad = getGradient(ctxRes, 'rgb(168, 85, 247)');
-        chartRes = new window.Chart(ctxRes, {
-            type: 'line',
-            data: {
-                labels,
-                datasets: [{
-                    label: `${lblCpu} (%)`,
-                    data: cpuData,
-                    borderColor: '#3b82f6',
-                    borderWidth: 2,
-                    backgroundColor: cpuGrad,
-                    fill: true
-                }, {
-                    label: `${lblRam} (%)`,
-                    data: ramData,
-                    borderColor: '#a855f7',
-                    borderWidth: 2,
-                    backgroundColor: ramGrad,
-                    fill: true
-                }]
-            },
-            options: {
-                ...commonOptions,
-                scales: {
-                    ...commonOptions.scales,
-                    y: {
-                        ...commonOptions.scales.y,
-                        max: 100
-                    }
-                }
-            }
-        });
-        chartRes.__chartTimeWindow = { min: series.minIndex, max: series.maxIndex };
-        window.__chartRegistry = window.__chartRegistry || {};
-        window.__chartRegistry['nodeResChart'] = chartRes;
-        if (window.attachChartInteractions) window.attachChartInteractions(chartRes, 'nodeResChart');
-    }
+    chartRes = renderHistoryChart('nodeResChart', chartRes, series, animate, true);
 }
 
 function renderNodeNetChart(series, animate = true) {
-    const canvas = document.getElementById('nodeNetChart');
-    if (!canvas) return;
-    if (!series.labels.length) {
-        clearChartData(chartNet, animate);
-        return;
-    }
-    const ctxNet = canvas.getContext('2d');
-    const labels = series.labels;
-    const netRx = series.rx;
-    const netTx = series.tx;
-    const commonOptions = buildNodeChartOptions(series);
-
-    if (chartNet) {
-        const applyNetChartData = () => {
-            chartNet.data.labels = labels;
-            chartNet.data.datasets[0].data = netRx;
-            chartNet.data.datasets[1].data = netTx;
-            chartNet.data.datasets[2].data = series.ping;
-            chartNet.__chartTimeWindow = { min: series.minIndex, max: series.maxIndex };
-        };
-
-        if (window.updateChartWithLiveData) {
-            window.updateChartWithLiveData(chartNet, applyNetChartData, 'nodeNetChart', animate);
-        } else {
-            applyNetChartData();
-            chartNet.update(animate && !document.documentElement.classList.contains('perf-mode') ? undefined : 'none');
-            if (window.attachChartInteractions) window.attachChartInteractions(chartNet, 'nodeNetChart');
-        }
-    } else {
-        const netOpts = {
-            ...commonOptions,
-            elements: {
-                line: { tension: 0.35 },
-                point: { ...commonOptions.elements.point, radius: window.networkHistoryPointRadius }
-            },
-            scales: {
-                ...commonOptions.scales,
-                ping: window.createPingScale(commonOptions.scales.y.ticks?.color),
-                y: {
-                    ...commonOptions.scales.y,
-                    position: 'right',
-                    ticks: {
-                        ...commonOptions.scales.y.ticks,
-                        callback: (v) => formatSpeed(v)
-                    }
-                }
-            },
-            plugins: {
-                ...commonOptions.plugins,
-                tooltip: {
-                    mode: 'index',
-                    intersect: false,
-                    callbacks: {
-                        label: (c) => c.dataset.label + ': ' + (c.dataset.yAxisID === 'ping' ? c.raw + ' ms' : formatSpeed(c.raw))
-                    }
-                }
-            }
-        };
-        const rxGrad = getGradient(ctxNet, 'rgb(34, 197, 94)');
-        const txGrad = getGradient(ctxNet, 'rgb(59, 130, 246)');
-        chartNet = new window.Chart(ctxNet, {
-            type: 'line',
-            data: {
-                labels,
-                datasets: [{
-                    label: (typeof window.I18N !== 'undefined' && window.I18N.web_label_rx) ? window.I18N.web_label_rx : 'ВХ',
-                    data: netRx, yAxisID: 'y',
-                    borderColor: '#22c55e',
-                    borderWidth: 2,
-                    backgroundColor: rxGrad,
-                    fill: true
-                }, {
-                    label: (typeof window.I18N !== 'undefined' && window.I18N.web_label_tx) ? window.I18N.web_label_tx : 'ИСХ',
-                    data: netTx, yAxisID: 'y',
-                    borderColor: '#3b82f6',
-                    borderWidth: 2,
-                    backgroundColor: txGrad,
-                    fill: true
-                }, window.createPingDataset(series.ping)]
-            },
-            options: netOpts
-        });
-        chartNet.__chartTimeWindow = { min: series.minIndex, max: series.maxIndex };
-        window.__chartRegistry = window.__chartRegistry || {};
-        window.__chartRegistry['nodeNetChart'] = chartNet;
-        if (window.attachChartInteractions) window.attachChartInteractions(chartNet, 'nodeNetChart');
-    }
+    chartNet = renderHistoryChart('nodeNetChart', chartNet, series, animate);
 }
 
 window.resetTrafficDashboard = async function () {
@@ -2972,24 +2927,6 @@ window.resetTrafficDashboard = async function () {
     } catch (e) {
         const errorShort = (typeof window.I18N !== 'undefined' && window.I18N.web_conn_error_short) ? window.I18N.web_conn_error_short : "Conn Error";
         await window.showModalAlert(String(e), errorShort);
-    }
-};
-
-window.openAddNodeModal = function () {
-    const m = document.getElementById('addNodeModal');
-    if (m) {
-        document.getElementById('nodeResultDash')?.classList.add('hidden');
-        const i = document.getElementById('newNodeNameDash');
-        if (i) {
-            i.value = '';
-            if (typeof window.validateNodeInput === 'function') window.validateNodeInput();
-        }
-        window.animateModalOpen(m, true);
-        if (i) {
-            setTimeout(() => {
-                i.focus({ preventScroll: true });
-            }, 150);
-        }
     }
 };
 
@@ -3153,16 +3090,16 @@ function renderServices(services, forceRender = false) {
             // Show Start only if NOT running
             if (!isRunning) {
                 buttonsHtml += `
-                    <button data-action="control-service" data-name="${item.name}" data-type="${item.type}" data-cmd="start" class="group w-8 h-8 flex items-center justify-center rounded-lg bg-green-500/20 hover:bg-green-700 transition-all duration-200 hover:scale-110 hover:shadow-lg hover:shadow-green-500/30 active:scale-95" title="${window.i18n.btn_start}">
-                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-green-500 group-hover:text-white transition-colors" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                    <button type="button" data-action="control-service" data-name="${item.name}" data-type="${item.type}" data-cmd="start" class="service-action-btn service-action-btn--start" title="${window.i18n.btn_start}" aria-label="${window.i18n.btn_start}">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="service-action-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 6.82v10.36c0 .79.87 1.27 1.54.84l8.14-5.18a1 1 0 000-1.68L9.54 5.98A1 1 0 008 6.82z"/></svg>
                     </button>
                 `;
             }
             // Show Restart only if running
             if (isRunning) {
                 buttonsHtml += `
-                    <button data-action="control-service" data-name="${item.name}" data-type="${item.type}" data-cmd="restart" class="group w-8 h-8 flex items-center justify-center rounded-lg bg-blue-500/20 hover:bg-blue-700 transition-all duration-200 hover:scale-110 hover:shadow-lg hover:shadow-blue-500/30 active:scale-95" title="${window.i18n.btn_restart}">
-                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-blue-500 group-hover:text-white group-hover:animate-spin transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                    <button type="button" data-action="control-service" data-name="${item.name}" data-type="${item.type}" data-cmd="restart" class="service-action-btn service-action-btn--restart" title="${window.i18n.btn_restart}" aria-label="${window.i18n.btn_restart}">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="service-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 00-9-9 9.75 9.75 0 00-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 009 9 9.75 9.75 0 006.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
                     </button>
                 `;
             }
@@ -3170,15 +3107,15 @@ function renderServices(services, forceRender = false) {
         if (roleLevel >= 2 && isRunning) {
             // Show Stop only if running
             buttonsHtml += `
-                <button data-action="control-service" data-name="${item.name}" data-type="${item.type}" data-cmd="stop" class="group w-8 h-8 flex items-center justify-center rounded-lg bg-red-500/20 hover:bg-red-700 transition-all duration-200 hover:scale-110 hover:shadow-lg hover:shadow-red-500/30 active:scale-95" title="${window.i18n.btn_stop}">
-                     <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-red-500 group-hover:text-white transition-colors" fill="currentColor" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
+                <button type="button" data-action="control-service" data-name="${item.name}" data-type="${item.type}" data-cmd="stop" class="service-action-btn service-action-btn--stop" title="${window.i18n.btn_stop}" aria-label="${window.i18n.btn_stop}">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="service-action-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5.5" y="5.5" width="13" height="13" rx="3"/></svg>
                 </button>
             `;
         }
 
-        // Compact inline card for service - clickable for info
+        // Full-width sleek inner card for service - clickable for info
         const card = document.createElement('div');
-        card.className = 'service-card w-fit bg-gray-50 dark:bg-black/20 rounded-xl px-4 py-3 flex items-center justify-between gap-3 transition hover:bg-gray-100 dark:hover:bg-white/5 cursor-pointer';
+        card.className = 'service-card neo-service-card w-full bg-gray-50 dark:bg-black/20 rounded-xl px-4 py-3 flex items-center justify-between gap-3 transition hover:bg-gray-100 dark:hover:bg-white/5 cursor-pointer';
         card.dataset.name = item.name;
         card.dataset.type = item.type;
         card.onclick = (e) => {
@@ -3195,7 +3132,7 @@ function renderServices(services, forceRender = false) {
                     <span class="text-[10px] text-gray-500 dark:text-gray-400 uppercase tracking-wider">${item.type}</span>
                 </div>
             </div>
-            <div class="flex items-center gap-1.5 flex-shrink-0">
+            <div class="service-action-group flex items-center gap-2 flex-shrink-0">
                 ${buttonsHtml}
             </div>
         `);
@@ -4081,68 +4018,58 @@ document.addEventListener('app:action:toggle-service-managed', e => {
     const isManaged = e.detail.target.getAttribute('data-managed') === 'true';
     toggleServiceManaged(e.detail.target.getAttribute('data-name'), e.detail.target.getAttribute('data-type'), isManaged, e.detail.target);
 });
-const DASHBOARD_SIZES = {
-    'small': 'col-span-12 sm:col-span-6 lg:col-span-3 lg:row-span-1',
-    'medium': 'col-span-12 sm:col-span-6 lg:col-span-4 lg:row-span-1',
-    'standard': 'col-span-12 lg:col-span-6 lg:row-span-2',
-    'wide': 'col-span-12 lg:col-span-8 lg:row-span-2',
-    'large': 'col-span-12 lg:row-span-2'
-};
 const SIZES_ORDER = ['small', 'medium', 'standard', 'wide', 'large'];
+
+// Predict the flex row after saving, without resizing live charts to test each option.
+function dashboardSizePreview(block) {
+    const grid = block.parentElement;
+    const width = grid.clientWidth;
+    const gap = parseFloat(getComputedStyle(grid).columnGap);
+    const cards = [...grid.children].filter(card => card.matches('.dashboard-block') && card.offsetWidth);
+    const weights = cards.map(card => Number(getComputedStyle(card).getPropertyValue('--card-' + card.dataset.currentSize)));
+    const index = cards.indexOf(block);
+    const style = getComputedStyle(block);
+    const capacity = Number(style.getPropertyValue('--card-large'));
+    return Object.fromEntries(SIZES_ORDER.map(size => {
+        const weight = Number(style.getPropertyValue('--card-' + size));
+        let used = 0;
+        for (let i = 0; i < cards.length; i++) {
+            const next = i === index ? weight : weights[i];
+            if (used + next > capacity) {
+                if (i > index) break;
+                used = 0;
+            }
+            used += next;
+        }
+        const pixels = (width + gap) * weight / used - gap;
+        return [size, Math.round(100 * pixels / width) + '%'];
+    }));
+}
+
+function explainUnchangedWidth(block, previousSize, previousWidth) {
+    if (block.dataset.currentSize === previousSize || Math.abs(block.offsetWidth - previousWidth) > 1) return;
+    const ru = document.documentElement.lang === 'ru';
+    const singleColumn = window.innerWidth < 1024 && (!block.classList.contains('kpi-card') || window.innerWidth < 360);
+    const message = singleColumn
+        ? (ru ? 'Размер сохранён. На этом экране карточка занимает всю строку.'
+              : 'Size saved. This card uses the full row on this screen.')
+        : (ru ? 'Размер сохранён. Карточка осталась одна в ряду и заняла всю ширину. Для двух карточек уменьшите одну из них.'
+              : 'Size saved. The card still fills the row on its own. Reduce either card’s size to fit both side by side.');
+    window.showToast?.(message, { key: 'dashboard-size' });
+}
 
 let isDashboardEditMode = false;
 let dashboardSortable = null;
 
-function applyDashboardLayout() {
-    const blocks = document.querySelectorAll('.dashboard-block');
-    const saved = localStorage.getItem('dashboardLayout');
-    
-    if (!saved) {
-        // Fallback: apply default sizes
-        blocks.forEach(block => {
-            if (!block.getAttribute('data-current-size')) {
-                const defSize = block.getAttribute('data-default-size');
-                if (defSize) block.setAttribute('data-current-size', defSize);
-            }
-        });
-        return;
-    }
-    
-    try {
-        const layout = JSON.parse(saved);
-        const container = document.getElementById('dashboardBlocksContainer');
-        if (!container) return;
-        
-        layout.forEach(item => {
-            const block = document.querySelector(`[data-block-id="${item.id}"]`);
-            if (block) {
-                container.appendChild(block);
-                
-                const targetSize = item.size || block.getAttribute('data-default-size');
-                if (targetSize) {
-                    block.setAttribute('data-current-size', targetSize);
-                    Object.values(DASHBOARD_SIZES).forEach(cls => {
-                        cls.split(' ').forEach(c => block.classList.remove(c));
-                    });
-                    if (DASHBOARD_SIZES[targetSize]) {
-                        DASHBOARD_SIZES[targetSize].split(' ').forEach(c => block.classList.add(c));
-                    }
-                }
-                if (item.hidden) {
-                    block.classList.add('hidden-block');
-                }
-            }
-        });
-    } catch(e) {}
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-    applyDashboardLayout();
-});
+const widgetEditors = new WeakMap();
 
 function initDashboardEditOverlays() {
-    const blocks = document.querySelectorAll('.dashboard-block');
+    initWidgetOverlays(document.querySelectorAll('#dashboardBlocksContainer .dashboard-block'));
+}
+
+function initWidgetOverlays(blocks, editor) {
     blocks.forEach(block => {
+        if (editor) widgetEditors.set(block, editor);
         if (!block.querySelector('.edit-overlay')) {
             const overlay = document.createElement('div');
             overlay.className = 'edit-overlay';
@@ -4158,6 +4085,17 @@ function initDashboardEditOverlays() {
                     </button>
                 </div>
             `;
+            if (editor) {
+                const [size, hide] = overlay.querySelectorAll('button');
+                size.lastChild.textContent = editor.sizeLabel;
+                hide.lastChild.textContent = editor.hideLabel;
+                overlay.addEventListener('keydown', event => {
+                    if (event.altKey && ['ArrowUp', 'ArrowDown'].includes(event.key)) {
+                        event.preventDefault();
+                        editor.move(block, event.key === 'ArrowUp' ? -1 : 1);
+                    }
+                });
+            }
             block.appendChild(overlay);
         }
         // Add resize handle (tablet/desktop only)
@@ -4172,6 +4110,7 @@ function initDashboardEditOverlays() {
 }
 
 function saveDashboardLayout() {
+    const container = document.getElementById('dashboardBlocksContainer');
     const blocks = document.querySelectorAll('.dashboard-block');
     const layout = [];
     blocks.forEach(block => {
@@ -4182,110 +4121,70 @@ function saveDashboardLayout() {
         });
     });
     localStorage.setItem('dashboardLayout', JSON.stringify(layout));
-}
-
-function autoSizeMovedBlock(item) {
-    const blocks = Array.from(document.querySelectorAll('.dashboard-block:not(.hidden-block)'));
-    const spanOf = (size) => size === 'small' ? 3 : size === 'medium' ? 4 : size === 'standard' ? 6 : size === 'wide' ? 8 : 12;
-
-    const currentSize = item.getAttribute('data-current-size');
-    const currentSpan = spanOf(currentSize);
-
-    // Walk only the blocks preceding the dropped item (in its new position) to find
-    // how much of its actual row is already occupied, mirroring CSS grid auto-flow.
-    let rowSpace = 0;
-    let smallsInRow = 0;
-    for (const b of blocks) {
-        if (b === item) break;
-        const span = spanOf(b.getAttribute('data-current-size'));
-        if (rowSpace + span > 12) {
-            // This block wraps to a new row — reset counters
-            rowSpace = span;
-            smallsInRow = (b.getAttribute('data-current-size') === 'small') ? 1 : 0;
-        } else {
-            rowSpace += span;
-            if (b.getAttribute('data-current-size') === 'small') smallsInRow++;
-        }
-    }
-
-    // If preceding blocks fill the row exactly, the dropped item starts a new row
-    if (rowSpace >= 12) {
-        rowSpace = 0;
-        smallsInRow = 0;
-    }
-
-    const remaining = 12 - rowSpace;
-
-    // If the block already fits in the remaining space, keep its size
-    if (currentSpan <= remaining) return;
-
-    // Don't resize small blocks if the row already has 4 smalls (full row of smalls)
-    if (currentSize === 'small' && smallsInRow >= 4) return;
-
-    // Block doesn't fit — resize to the remaining space
-    let newSize = 'standard';
-    if (remaining <= 3) newSize = 'small';
-    else if (remaining <= 4) newSize = 'medium';
-    else if (remaining <= 6) newSize = 'standard';
-    else if (remaining <= 8) newSize = 'wide';
-    else newSize = 'large';
-    
-    item.setAttribute('data-current-size', newSize);
-    Object.values(DASHBOARD_SIZES).forEach(cls => {
-        cls.split(' ').forEach(c => item.classList.remove(c));
-    });
-    DASHBOARD_SIZES[newSize].split(' ').forEach(c => item.classList.add(c));
-    setTimeout(() => updateQuickStatCharts(), 160);
+    if (container) container.classList.add('has-custom-layout');
 }
 
 function toggleDashboardEditMode() {
     const container = document.getElementById('dashboardBlocksContainer');
     const panel = document.getElementById('hiddenBlocksPanel');
     const btn = document.getElementById('btnEditDashboard');
+    const mobileBtn = document.getElementById('mobileEditBtn');
     if (!container) return;
-    
+
     isDashboardEditMode = !isDashboardEditMode;
-    
+
     if (isDashboardEditMode) {
         initDashboardEditOverlays();
         container.classList.add('edit-mode');
-        panel.classList.remove('hidden');
-        setTimeout(() => {
-            panel.classList.remove('opacity-0', 'translate-y-10');
-            panel.classList.add('opacity-100', 'translate-y-0');
-        }, 10);
-        
-        btn.classList.add('bg-blue-500', 'text-white');
-        btn.classList.remove('bg-blue-500/10', 'text-blue-600', 'dark:text-blue-400');
-        
-        if (!dashboardSortable) {
+        if (panel) {
+            panel.classList.remove('hidden');
+            setTimeout(() => {
+                panel.classList.remove('opacity-0', 'translate-y-10');
+                panel.classList.add('opacity-100', 'translate-y-0');
+            }, 10);
+        }
+
+        if (btn) btn.classList.add('is-active');
+        if (mobileBtn) mobileBtn.classList.add('is-active');
+
+        if (dashboardSortable && dashboardSortable.el !== container) {
+            try { dashboardSortable.destroy(); } catch {}
+            dashboardSortable = null;
+        }
+        if (!dashboardSortable && typeof window.Sortable !== 'undefined') {
             dashboardSortable = window.Sortable.create(container, {
                 animation: 300,
                 easing: "cubic-bezier(0.25, 1, 0.5, 1)",
                 handle: '.edit-overlay',
+                filter: 'button',
+                preventOnFilter: false,
                 ghostClass: 'opacity-50',
-                onEnd: function(evt) {
-                    if (window.innerWidth >= 640) {
-                        autoSizeMovedBlock(evt.item);
-                    }
+                onEnd: function () {
                     saveDashboardLayout();
                     applyDashboardLayout();
                 }
             });
+        } else if (dashboardSortable) {
+            dashboardSortable.option('disabled', false);
         }
-        
+
         updateHiddenBlocksPanel();
     } else {
         container.classList.remove('edit-mode');
+        if (dashboardSortable) {
+            dashboardSortable.option('disabled', true);
+        }
         // Close any open size pickers
         document.querySelectorAll('.size-picker').forEach(p => p.remove());
-        panel.classList.remove('opacity-100', 'translate-y-0');
-        panel.classList.add('opacity-0', 'translate-y-10');
-        setTimeout(() => panel.classList.add('hidden'), 300);
-        
-        btn.classList.remove('bg-blue-500', 'text-white');
-        btn.classList.add('bg-blue-500/10', 'text-blue-600', 'dark:text-blue-400');
-        
+        if (panel) {
+            panel.classList.remove('opacity-100', 'translate-y-0');
+            panel.classList.add('opacity-0', 'translate-y-10');
+            setTimeout(() => panel.classList.add('hidden'), 300);
+        }
+
+        if (btn) btn.classList.remove('is-active');
+        if (mobileBtn) mobileBtn.classList.remove('is-active');
+
         saveDashboardLayout();
     }
 }
@@ -4293,18 +4192,27 @@ function toggleDashboardEditMode() {
 function showSizePickerOverlay(e, btn) {
     e.stopPropagation();
     const block = btn.closest('.dashboard-block');
+    const container = document.getElementById('dashboardBlocksContainer');
+    const isDefaultFullUptime = window.innerWidth < 1024
+        && block.dataset.blockId === 'quick_stats_uptime'
+        && (!container || !container.classList.contains('has-custom-layout'));
+    if (window.innerWidth < 640 && block.classList.contains('kpi-card')) {
+        applyPickedSize(e, (isDefaultFullUptime || block.dataset.currentSize !== 'small') ? 'small' : 'large');
+        return;
+    }
     const overlay = block.querySelector('.edit-overlay');
     if (!overlay) return;
 
     // Close any other open pickers first
     document.querySelectorAll('.size-picker').forEach(p => p.remove());
 
-    const currentSize = block.getAttribute('data-current-size') || 'standard';
-    const lblSize = (typeof window.I18N !== 'undefined' && window.I18N.web_widget_size) ? window.I18N.web_widget_size : 'Размер';
+    const currentSize = isDefaultFullUptime ? 'large' : (block.getAttribute('data-current-size') || 'standard');
+    const lblSize = widgetEditors.get(block)?.sizeLabel || ((typeof window.I18N !== 'undefined' && window.I18N.web_widget_size) ? window.I18N.web_widget_size : 'Размер');
 
     const sizeLabels = { small: 'S', medium: 'M', standard: 'STD', wide: 'W', large: 'L' };
-    const sizeFractions = { small: '3/12', medium: '4/12', standard: '6/12', wide: '8/12', large: '12/12' };
-    const sizeWidths = { small: '25%', medium: '33.3%', standard: '50%', wide: '66.6%', large: '100%' };
+    const preview = widgetEditors.has(block) ? null : dashboardSizePreview(block);
+    const sizeFractions = preview || { small: '3/12', medium: '4/12', standard: '6/12', wide: '8/12', large: '12/12' };
+    const sizeWidths = preview || { small: '25%', medium: '33.3%', standard: '50%', wide: '66.6%', large: '100%' };
 
     let itemsHtml = SIZES_ORDER.map(size => {
         const isActive = size === currentSize;
@@ -4334,6 +4242,11 @@ function showSizePickerOverlay(e, btn) {
     `;
     picker.addEventListener('click', e => e.stopPropagation());
     overlay.appendChild(picker);
+    if (widgetEditors.has(block)) {
+        const rect = overlay.getBoundingClientRect();
+        const half = picker.offsetWidth / 2 + 8;
+        picker.style.left = Math.max(half - rect.left, Math.min(rect.width / 2, innerWidth - rect.left - half)) + 'px';
+    }
     requestAnimationFrame(() => picker.classList.add('size-picker--visible'));
 }
 
@@ -4343,6 +4256,14 @@ function applyPickedSize(e, size) {
     const block = e.target.closest('.dashboard-block');
     if (!block) return;
 
+    const editor = widgetEditors.get(block);
+    if (editor) {
+        editor.resize(block, size);
+        picker?.remove();
+        return;
+    }
+    const previousSize = block.dataset.currentSize;
+    const previousWidth = block.offsetWidth;
     block.setAttribute('data-current-size', size);
     Object.values(DASHBOARD_SIZES).forEach(classes => {
         classes.split(' ').forEach(cls => block.classList.remove(cls));
@@ -4355,6 +4276,7 @@ function applyPickedSize(e, size) {
 
     saveDashboardLayout();
     if (picker) picker.remove();
+    explainUnchangedWidth(block, previousSize, previousWidth);
 }
 
 function closeSizePicker(e) {
@@ -4368,6 +4290,7 @@ function closeSizePicker(e) {
 
 // --- Resize Handles (drag-to-resize) ---
 function initResizeHandle(handle, block) {
+    let previousSize, previousWidth;
     let startX = 0;
     let startWidth = 0;
     let containerWidth = 0;
@@ -4376,16 +4299,24 @@ function initResizeHandle(handle, block) {
         if (window.innerWidth < 640) return;
         e.preventDefault();
         e.stopPropagation();
-        const container = document.getElementById('dashboardBlocksContainer');
+        const container = widgetEditors.get(block)?.grid || document.getElementById('dashboardBlocksContainer');
         if (!container) return;
         containerWidth = container.getBoundingClientRect().width;
         startX = e.clientX;
         startWidth = block.getBoundingClientRect().width;
+        previousSize = block.dataset.currentSize;
+        previousWidth = block.offsetWidth;
+        // A sparse row can stretch a small card to full width. Resize from its saved weight.
+        if (window.innerWidth >= 1024 && !widgetEditors.has(block)) {
+            const span = Number(getComputedStyle(block).getPropertyValue('--card-span'));
+            if (span) startWidth = containerWidth * span / 20;
+        }
         document.body.style.cursor = 'col-resize';
         document.body.style.userSelect = 'none';
         block.classList.add('is-resizing');
         document.addEventListener('pointermove', onPointerMove);
         document.addEventListener('pointerup', onPointerUp);
+        document.addEventListener('pointercancel', onPointerUp);
     }
 
     function onPointerMove(e) {
@@ -4403,6 +4334,8 @@ function initResizeHandle(handle, block) {
 
         const current = block.getAttribute('data-current-size');
         if (snappedSize !== current) {
+            const editor = widgetEditors.get(block);
+            if (editor) return editor.resize(block, snappedSize);
             block.setAttribute('data-current-size', snappedSize);
             Object.values(DASHBOARD_SIZES).forEach(classes => {
                 classes.split(' ').forEach(cls => block.classList.remove(cls));
@@ -4417,8 +4350,11 @@ function initResizeHandle(handle, block) {
         block.classList.remove('is-resizing');
         document.removeEventListener('pointermove', onPointerMove);
         document.removeEventListener('pointerup', onPointerUp);
+        document.removeEventListener('pointercancel', onPointerUp);
+        if (widgetEditors.has(block)) return;
         setTimeout(() => updateQuickStatCharts(), 160);
         saveDashboardLayout();
+        explainUnchangedWidth(block, previousSize, previousWidth);
     }
 
     handle.addEventListener('pointerdown', onPointerDown);
@@ -4427,6 +4363,8 @@ function initResizeHandle(handle, block) {
 function hideDashboardBlock(e, btn) {
     e.stopPropagation();
     const block = btn.closest('.dashboard-block');
+    const editor = widgetEditors.get(block);
+    if (editor) return editor.hide(block);
     
     block.style.opacity = '0';
     block.style.transform = 'scale(0.9)';
@@ -4435,6 +4373,7 @@ function hideDashboardBlock(e, btn) {
         block.classList.add('hidden-block');
         block.style.opacity = '';
         block.style.transform = '';
+        syncKpiGridColumns();
         saveDashboardLayout();
         updateHiddenBlocksPanel();
     }, 300);
@@ -4444,6 +4383,7 @@ function restoreDashboardBlock(blockId) {
     const block = document.querySelector(`[data-block-id="${blockId}"]`);
     if (block) {
         block.classList.remove('hidden-block');
+        syncKpiGridColumns();
         block.style.opacity = '0';
         block.style.transform = 'scale(0.9)';
         
@@ -4485,6 +4425,7 @@ function updateHiddenBlocksPanel() {
         hiddenBlocks.forEach(block => {
             const blockId = block.getAttribute('data-block-id');
             const namesMap = {
+                'quick_stats_billing': (typeof window.I18N !== 'undefined' && window.I18N.web_billing_title) ? window.I18N.web_billing_title : 'Срок аренды',
                 'quick_stats_uptime': (typeof window.I18N !== 'undefined' && window.I18N.web_uptime) ? window.I18N.web_uptime : 'Аптайм',
                 'quick_stats_cpu': 'CPU',
                 'quick_stats_ram': 'RAM',
@@ -4516,3 +4457,39 @@ function updateHiddenBlocksPanel() {
         });
     }
 }
+
+window.resetDashboardLayout = function () {
+    const container = document.getElementById('dashboardBlocksContainer');
+    if (!container) return;
+
+    localStorage.removeItem('dashboardLayout');
+    container.classList.remove('has-custom-layout');
+
+    try {
+        const order = JSON.parse(container.dataset.defaultOrder || '[]');
+        order.forEach(id => {
+            const block = container.querySelector(`[data-block-id="${id}"]`);
+            if (block) container.appendChild(block);
+        });
+    } catch (_) {}
+
+    container.querySelectorAll('.dashboard-block').forEach(block => {
+        block.classList.remove('hidden-block');
+        const defSize = block.getAttribute('data-default-size');
+        Object.values(DASHBOARD_SIZES).forEach(cls => {
+            cls.split(' ').forEach(c => block.classList.remove(c));
+        });
+        if (defSize) {
+            block.setAttribute('data-current-size', defSize);
+            if (DASHBOARD_SIZES[defSize]) {
+                DASHBOARD_SIZES[defSize].split(' ').forEach(c => block.classList.add(c));
+            }
+        } else {
+            block.removeAttribute('data-current-size');
+        }
+    });
+
+    syncKpiGridColumns();
+    updateHiddenBlocksPanel();
+    if (typeof updateQuickStatCharts === 'function') updateQuickStatCharts();
+};
