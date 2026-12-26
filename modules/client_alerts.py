@@ -70,7 +70,7 @@ class ReplyStates(StatesGroup):
 # ─── Subscribers Storage ────────────────────────────────────────────────────
 
 def _load_subscribers() -> dict[int, dict]:
-    """Load subscribers dictionary from JSON file. Format: {user_id: {"name": user_name, "mute_all": bool, "muted_nodes": list}}"""
+    """Load each subscriber’s name, mute flag and muted nodes, keyed by user ID."""
     try:
         if os.path.exists(SUBSCRIBERS_FILE):
             with open(SUBSCRIBERS_FILE, "r", encoding="utf-8") as f:
@@ -125,7 +125,11 @@ async def _add_subscriber(user_id: int, user_name: str, tg_lang: str | None = No
     subscribers = _load_subscribers()
     is_new = user_id not in subscribers
     if is_new:
-        lang = "ru" if (tg_lang and str(tg_lang).lower().startswith(("ru", "be", "uk"))) else ("en" if tg_lang else _get_bot_lang())
+        lang = (
+            "ru"
+            if (tg_lang and str(tg_lang).lower().startswith(("ru", "be", "uk")))
+            else ("en" if tg_lang else _get_bot_lang())
+        )
         subscribers[user_id] = {
             "name": user_name,
             "mute_all": False,
@@ -275,6 +279,22 @@ def _record_poll_vote(bc_id: str, user_id: int, option_ids: list[int]) -> None:
             break
 
 
+async def _unpin_broadcast(uid, mid):
+    try:
+        await alert_bot.unpin_chat_message(chat_id=uid, message_id=mid)
+    except Exception as unpin_id_err:
+        logging.debug("Unable to unpin message %s for %s: %s", mid, uid, unpin_id_err)
+        try:
+            await alert_bot.unpin_chat_message(chat_id=uid)
+        except Exception as unpin_last_err:
+            logging.debug("Unable to unpin latest message for %s: %s", uid, unpin_last_err)
+
+    try:
+        await alert_bot.unpin_all_chat_messages(chat_id=uid)
+    except Exception as unpin_all_err:
+        logging.debug("Unable to unpin all messages for %s: %s", uid, unpin_all_err)
+
+
 async def _delete_broadcast_for_all(broadcast_id: str) -> tuple[int, int]:
     """Deletes messages of a specific broadcast for all subscribers concurrently."""
     if alert_bot is None:
@@ -300,19 +320,7 @@ async def _delete_broadcast_for_all(broadcast_id: str) -> tuple[int, int]:
         uid = int(uid_str)
         async with sem:
             if is_pinned:
-                try:
-                    await alert_bot.unpin_chat_message(chat_id=uid, message_id=mid)
-                except Exception as unpin_id_err:
-                    logging.debug("Unable to unpin message %s for %s: %s", mid, uid, unpin_id_err)
-                    try:
-                        await alert_bot.unpin_chat_message(chat_id=uid)
-                    except Exception as unpin_last_err:
-                        logging.debug("Unable to unpin latest message for %s: %s", uid, unpin_last_err)
-
-                try:
-                    await alert_bot.unpin_all_chat_messages(chat_id=uid)
-                except Exception as unpin_all_err:
-                    logging.debug("Unable to unpin all messages for %s: %s", uid, unpin_all_err)
+                await _unpin_broadcast(uid, mid)
 
             deleted = False
             try:
@@ -350,6 +358,37 @@ async def _delete_broadcast_for_all(broadcast_id: str) -> tuple[int, int]:
 
 # ─── Helper Send Functions ─────────────────────────────────────────
 
+_MEDIA_FILENAMES = {
+    "photo": "photo.jpg",
+    "video": "video.mp4",
+    "audio": "audio.mp3",
+    "document": "document",
+    "voice": "voice.ogg",
+    "video_note": "video_note.mp4",
+    "sticker": None,
+    "animation": "animation.mp4",
+}
+
+
+async def _extract_media(message, payload):
+    for kind, filename in _MEDIA_FILENAMES.items():
+        media = getattr(message, kind, None)
+        if not media:
+            continue
+        tg_file = media[-1] if kind == "photo" else media
+        payload.update(type=kind, file_id=tg_file.file_id)
+        if filename and message.bot:
+            try:
+                bio = io.BytesIO()
+                await message.bot.download(tg_file, destination=bio)
+                payload["media_bytes"] = bio.getvalue()
+                payload["filename"] = getattr(tg_file, "file_name", None) or filename
+            except Exception as exc:
+                logging.warning("[client_alerts] Could not download media buffer: %s", exc)
+        return True
+    return False
+
+
 async def _extract_message_payload(message: types.Message) -> dict:
     """
     Extracts serializable payload from message for storage in FSM state.
@@ -360,7 +399,7 @@ async def _extract_message_payload(message: types.Message) -> dict:
         return e.model_dump(exclude_none=True) if hasattr(e, "model_dump") else e.dict(exclude_none=True)
 
     payload = {}
-    
+
     if message.text:
         payload["type"] = "text"
         payload["text"] = message.text
@@ -370,49 +409,10 @@ async def _extract_message_payload(message: types.Message) -> dict:
         payload["caption"] = message.caption or ""
         if message.caption_entities:
             payload["entities"] = [dump_entity(e) for e in message.caption_entities]
-            
-        async def _download_to_buffer(tg_file, default_name: str) -> None:
-            if message.bot:
-                try:
-                    bio = io.BytesIO()
-                    await message.bot.download(tg_file, destination=bio)
-                    payload["media_bytes"] = bio.getvalue()
-                    payload["filename"] = getattr(tg_file, "file_name", None) or default_name
-                except Exception as dl_err:
-                    logging.warning(f"[client_alerts] Could not download media buffer: {dl_err}")
 
-        if message.photo:
-            payload["type"] = "photo"
-            payload["file_id"] = message.photo[-1].file_id
-            await _download_to_buffer(message.photo[-1], "photo.jpg")
-        elif message.video:
-            payload["type"] = "video"
-            payload["file_id"] = message.video.file_id
-            await _download_to_buffer(message.video, "video.mp4")
-        elif message.audio:
-            payload["type"] = "audio"
-            payload["file_id"] = message.audio.file_id
-            await _download_to_buffer(message.audio, "audio.mp3")
-        elif message.document:
-            payload["type"] = "document"
-            payload["file_id"] = message.document.file_id
-            await _download_to_buffer(message.document, "document")
-        elif message.voice:
-            payload["type"] = "voice"
-            payload["file_id"] = message.voice.file_id
-            await _download_to_buffer(message.voice, "voice.ogg")
-        elif message.video_note:
-            payload["type"] = "video_note"
-            payload["file_id"] = message.video_note.file_id
-            await _download_to_buffer(message.video_note, "video_note.mp4")
-        elif message.sticker:
-            payload["type"] = "sticker"
-            payload["file_id"] = message.sticker.file_id
-        elif message.animation:
-            payload["type"] = "animation"
-            payload["file_id"] = message.animation.file_id
-            await _download_to_buffer(message.animation, "animation.mp4")
-        elif message.poll:
+        if await _extract_media(message, payload):
+            return payload
+        if message.poll:
             payload["type"] = "poll"
             payload["question"] = message.poll.question
             payload["options"] = [opt.text for opt in message.poll.options]
@@ -442,8 +442,6 @@ async def _extract_message_payload(message: types.Message) -> dict:
         elif message.caption and message.caption.strip():
             payload["type"] = "text"
             payload["text"] = message.caption
-            if message.caption_entities:
-                payload["entities"] = [dump_entity(e) for e in message.caption_entities]
         elif getattr(message, "html_text", None):
             payload["type"] = "text"
             payload["text"] = message.html_text
@@ -453,13 +451,44 @@ async def _extract_message_payload(message: types.Message) -> dict:
                 payload["debug"] = str(message.model_dump(exclude_none=True))
             except Exception:
                 payload["debug"] = str(message)
-            
+
     return payload
 
 
+def _input_media(payload, file_id):
+    cached_id = payload.get("cached_file_id")
+    media_bytes = payload.get("media_bytes")
+    filename = payload.get("filename", "file")
+    if cached_id:
+        return cached_id
+    if media_bytes:
+        return BufferedInputFile(media_bytes, filename=filename)
+    return file_id
+
+
+async def _send_broadcast_media(chat_id, payload, caption, entities, kwargs):
+    kind = payload["type"]
+    file_id = payload.get("file_id", "")
+    if kind == "sticker":
+        return await alert_bot.send_sticker(chat_id, file_id, **kwargs)
+    media = _input_media(payload, file_id)
+    if kind == "video_note":
+        sent = await alert_bot.send_video_note(chat_id, media, **kwargs)
+    elif kind == "animation":
+        sent = await alert_bot.send_animation(chat_id, media, caption=caption, parse_mode="HTML", **kwargs)
+    else:
+        send = getattr(alert_bot, "send_" + kind)
+        sent = await send(chat_id, media, caption=caption, caption_entities=entities, **kwargs)
+    if sent and not payload.get("cached_file_id"):
+        attachment = getattr(sent, kind, None)
+        if attachment:
+            payload["cached_file_id"] = (attachment[-1] if kind == "photo" else attachment).file_id
+    return sent
+
+
 async def _send_payload_via_alert_bot(
-    chat_id: int, 
-    payload: dict, 
+    chat_id: int,
+    payload: dict,
     reply_to_message_id: int = None,
     reply_markup: InlineKeyboardMarkup = None,
     disable_notification: bool = False
@@ -473,26 +502,14 @@ async def _send_payload_via_alert_bot(
         raise RuntimeError("Alert Bot не инициализирован")
 
     msg_type = payload.get("type", "unsupported")
-    file_id = payload.get("file_id", "")
     text = payload.get("text", "")
     caption = payload.get("caption") or None
-    
+
     raw_entities = payload.get("entities")
     entities = None
     if raw_entities:
         from aiogram.types import MessageEntity
         entities = [MessageEntity(**e) for e in raw_entities]
-
-    cached_id = payload.get("cached_file_id")
-    media_bytes = payload.get("media_bytes")
-    filename = payload.get("filename", "file")
-
-    def _get_input_media(fallback_id):
-        if cached_id:
-            return cached_id
-        if media_bytes:
-            return BufferedInputFile(media_bytes, filename=filename)
-        return fallback_id
 
     kwargs = {
         "reply_markup": reply_markup,
@@ -508,43 +525,8 @@ async def _send_payload_via_alert_bot(
 
     if msg_type == "text":
         sent = await alert_bot.send_message(chat_id, text, entities=entities, **kwargs)
-    elif msg_type == "photo":
-        input_media = _get_input_media(file_id)
-        sent = await alert_bot.send_photo(chat_id, input_media, caption=caption, caption_entities=entities, **kwargs)
-        if sent and sent.photo and not payload.get("cached_file_id"):
-            payload["cached_file_id"] = sent.photo[-1].file_id
-    elif msg_type == "video":
-        input_media = _get_input_media(file_id)
-        sent = await alert_bot.send_video(chat_id, input_media, caption=caption, caption_entities=entities, **kwargs)
-        if sent and sent.video and not payload.get("cached_file_id"):
-            payload["cached_file_id"] = sent.video.file_id
-    elif msg_type == "audio":
-        input_media = _get_input_media(file_id)
-        sent = await alert_bot.send_audio(chat_id, input_media, caption=caption, caption_entities=entities, **kwargs)
-        if sent and sent.audio and not payload.get("cached_file_id"):
-            payload["cached_file_id"] = sent.audio.file_id
-    elif msg_type == "document":
-        input_media = _get_input_media(file_id)
-        sent = await alert_bot.send_document(chat_id, input_media, caption=caption, caption_entities=entities, **kwargs)
-        if sent and sent.document and not payload.get("cached_file_id"):
-            payload["cached_file_id"] = sent.document.file_id
-    elif msg_type == "voice":
-        input_media = _get_input_media(file_id)
-        sent = await alert_bot.send_voice(chat_id, input_media, caption=caption, caption_entities=entities, **kwargs)
-        if sent and sent.voice and not payload.get("cached_file_id"):
-            payload["cached_file_id"] = sent.voice.file_id
-    elif msg_type == "video_note":
-        input_media = _get_input_media(file_id)
-        sent = await alert_bot.send_video_note(chat_id, input_media, **kwargs)
-        if sent and sent.video_note and not payload.get("cached_file_id"):
-            payload["cached_file_id"] = sent.video_note.file_id
-    elif msg_type == "sticker":
-        sent = await alert_bot.send_sticker(chat_id, file_id, **kwargs)
-    elif msg_type == "animation":
-        input_media = _get_input_media(file_id)
-        sent = await alert_bot.send_animation(chat_id, input_media, caption=caption, parse_mode="HTML", **kwargs)
-        if sent and sent.animation and not payload.get("cached_file_id"):
-            payload["cached_file_id"] = sent.animation.file_id
+    elif msg_type in _MEDIA_FILENAMES:
+        sent = await _send_broadcast_media(chat_id, payload, caption, entities, kwargs)
     elif msg_type == "poll":
         sent = await alert_bot.send_poll(
             chat_id,
@@ -584,7 +566,10 @@ async def _send_payload_via_alert_bot(
     elif msg_type == "dice":
         sent = await alert_bot.send_dice(chat_id, emoji=payload.get("emoji", "🎲"), **kwargs)
     else:
-        raise ValueError("Данный тип сообщения (например, таблицы или спецформатирование) не поддерживается для пересылки между ботами. Пожалуйста, используйте обычный текст или медиа.")
+        raise ValueError(
+            "Данный тип сообщения (например, таблицы или спецформатирование) не поддерживается для пересылки между "
+            "ботами. Пожалуйста, используйте обычный текст или медиа."
+        )
 
     return sent
 
@@ -659,7 +644,9 @@ def _get_alert_panel_keyboard(lang: str = "ru") -> InlineKeyboardMarkup:
     """
     subscribers = _load_subscribers()
     history = _load_broadcast_history()
-    count_label = _("alert_label_count", lang).format(count=len(subscribers)) if subscribers else _("alert_label_empty", lang)
+    count_label = (
+        _("alert_label_count", lang).format(count=len(subscribers)) if subscribers else _("alert_label_empty", lang)
+    )
     hist_label = f"({len(history)})" if history else ""
     return InlineKeyboardMarkup(
         inline_keyboard=[
@@ -702,7 +689,9 @@ def _get_broadcast_history_keyboard(history: list[dict], lang: str = "ru") -> In
     return InlineKeyboardMarkup(inline_keyboard=keyboard)
 
 
-def _get_broadcast_delete_confirm_keyboard(broadcast_id: str, is_poll_or_has_reactions: bool = False, lang: str = "ru") -> InlineKeyboardMarkup:
+def _get_broadcast_delete_confirm_keyboard(
+    broadcast_id: str, is_poll_or_has_reactions: bool = False, lang: str = "ru"
+) -> InlineKeyboardMarkup:
     """Confirmation button before deleting broadcast across all subscribers."""
     rows = []
     if is_poll_or_has_reactions:
@@ -750,7 +739,11 @@ def _render_broadcast_confirm_text(
     lang: str = "ru"
 ) -> str:
     """Renders broadcast parameters summary text."""
-    btn_line = _("alert_button_line_set", lang).format(title=btn_title, url=btn_url) if btn_title and btn_url else _("alert_button_line_unset", lang)
+    btn_line = (
+        _("alert_button_line_set", lang).format(title=btn_title, url=btn_url)
+        if btn_title and btn_url
+        else _("alert_button_line_unset", lang)
+    )
     pin_line = _("alert_yes", lang) if pin else _("alert_no", lang)
     sound_line = _("alert_sound_line_silent", lang) if silent else _("alert_sound_line_loud", lang)
 
@@ -771,7 +764,9 @@ def _get_broadcast_confirm_keyboard(
     """Broadcast confirmation or cancellation with advanced options."""
     pin_text = _("alert_btn_pin_on", lang) if pin else _("alert_btn_pin_off", lang)
     sound_text = _("alert_btn_sound_off", lang) if silent else _("alert_btn_sound_on", lang)
-    btn_text = _("alert_btn_button_info", lang).format(info=btn_info[:14]) if btn_info else _("alert_btn_add_button", lang)
+    btn_text = (
+        _("alert_btn_button_info", lang).format(info=btn_info[:14]) if btn_info else _("alert_btn_add_button", lang)
+    )
 
     return InlineKeyboardMarkup(
         inline_keyboard=[
@@ -843,10 +838,10 @@ async def _get_client_settings_keyboard(user_id: int) -> InlineKeyboardMarkup:
     s_data = subscribers.get(user_id, {})
     mute_all = s_data.get("mute_all", False)
     muted_nodes = s_data.get("muted_nodes", [])
-    
+
     from core import nodes_db
     all_nodes = await nodes_db.get_all_nodes()
-    
+
     keyboard = []
     mute_broadcasts = s_data.get("mute_broadcasts", False)
 
@@ -856,7 +851,7 @@ async def _get_client_settings_keyboard(user_id: int) -> InlineKeyboardMarkup:
     else:
         mute_all_text = _("alert_btn_mute_all_off", lang)
         keyboard.append([InlineKeyboardButton(text=mute_all_text, callback_data="cst_toggle_all")])
-        
+
     if not mute_all:
         bc_text = _("alert_btn_broadcasts_off", lang) if mute_broadcasts else _("alert_btn_broadcasts_on", lang)
         keyboard.append([InlineKeyboardButton(text=bc_text, callback_data="cst_toggle_broadcasts")])
@@ -869,437 +864,473 @@ async def _get_client_settings_keyboard(user_id: int) -> InlineKeyboardMarkup:
 
     # Language toggle button
     keyboard.append([InlineKeyboardButton(text=_("alert_btn_client_lang", lang), callback_data="cst_toggle_lang")])
-            
+
     return InlineKeyboardMarkup(inline_keyboard=keyboard)
 
 
 # ─── Alert Bot: Handlers ───────────────────────────────────────────────────
 
-if alert_dp is not None:
+async def _accept_ticket(message, lang):
+    # Check that this is a reply to a message
+    if not message.reply_to_message:
+        await message.answer(_("alert_reply_error_not_reply", lang), parse_mode="HTML")
+        return False
 
-    @alert_dp.message(Command("start"))
-    async def alert_start_handler(message: types.Message) -> None:
-        """
-        Client clicks /start in Alert Bot → subscribes to broadcast alerts.
-        """
-        user_id = message.from_user.id
-        tg_lang = message.from_user.language_code
-        user_name = message.from_user.full_name or f"ID {user_id}"
-        is_new = await _add_subscriber(user_id, user_name, tg_lang)
-        lang = _get_client_lang(user_id, tg_lang)
+    reply = message.reply_to_message
 
-        if is_new:
-            await message.answer(
-                _("alert_welcome_new", lang),
-                parse_mode="HTML",
-                reply_markup=_get_client_main_keyboard(lang)
-            )
-            logging.info(f"[client_alerts] New subscriber: {user_id} ({user_name})")
-        else:
-            await message.answer(
-                _("alert_welcome_existing", lang),
-                parse_mode="HTML",
-                reply_markup=_get_client_main_keyboard(lang)
-            )
+    # Check for replying to oneself (BUG 5)
+    if reply.from_user.id == message.from_user.id:
+        await message.answer(_("alert_reply_error_self", lang))
+        return False
 
-    @alert_dp.callback_query(F.data == "cst_toggle_lang")
-    async def _cq_client_toggle_lang(callback: types.CallbackQuery):
-        user_id = callback.from_user.id
-        subscribers = _load_subscribers()
-        if user_id in subscribers:
-            cur = subscribers[user_id].get("lang", "ru")
-            new_lang = "en" if cur == "ru" else "ru"
-            subscribers[user_id]["lang"] = new_lang
-            _save_subscribers(subscribers)
-            try:
-                await callback.message.edit_text(
-                    _("alert_settings_text", new_lang),
-                    parse_mode="HTML",
-                    reply_markup=await _get_client_settings_keyboard(user_id)
-                )
-            except Exception as exc:
-                logging.debug("Unable to update client settings language: %s", exc)
-        await callback.answer()
+    # Check for replying to bot's system message (BUG 6)
+    if reply.from_user.id == alert_bot.id:
+        if reply.text and (
+            reply.text.startswith("⚠️")
+            or reply.text.startswith("✅")
+            or reply.text.startswith("👋")
+            or reply.text.startswith("⏳")
+        ):
+            await message.answer(_("alert_reply_error_bot", lang))
+            return False
+    return True
 
-    @alert_dp.callback_query(F.data == "cst_toggle_all")
-    async def _cq_client_settings_toggle_all(callback: types.CallbackQuery):
-        user_id = callback.from_user.id
-        subscribers = _load_subscribers()
-        s_data = subscribers.get(user_id, {})
-        mute_all = s_data.get("mute_all", False)
-        lang = _get_client_lang(user_id)
 
-        if not mute_all:
-            # User intends to mute all -> send humorous warning with OK and Cancel buttons first
-            kb = InlineKeyboardMarkup(
-                inline_keyboard=[
-                    [
-                        InlineKeyboardButton(
-                            text=_("alert_btn_confirm_mute", lang),
-                            callback_data="cst_confirm_mute_all"
-                        ),
-                        InlineKeyboardButton(
-                            text=_("alert_btn_cancel_mute", lang),
-                            callback_data="cst_cancel_mute_all"
-                        ),
-                    ]
-                ]
-            )
-            warn_text = _("alert_mute_all_warning", lang)
-            try:
-                await callback.message.edit_text(warn_text, parse_mode="HTML", reply_markup=kb)
-            except Exception as exc:
-                logging.debug("Unable to edit message to show mute warning: %s", exc)
-                try:
-                    await callback.message.answer(warn_text, parse_mode="HTML", reply_markup=kb)
-                except Exception as exc2:
-                    logging.debug("Unable to send mute warning message: %s", exc2)
-            await callback.answer()
-            return
-
-        # If currently muted, clicking toggles it back to unmuted immediately
-        if user_id in subscribers:
-            subscribers[user_id]["mute_all"] = False
-            _save_subscribers(subscribers)
-            try:
-                await callback.message.edit_reply_markup(reply_markup=await _get_client_settings_keyboard(user_id))
-            except Exception as exc:
-                logging.debug("Unable to refresh client alert settings keyboard: %s", exc)
-        await callback.answer(_("alert_unmuted_all_notify", lang))
-
-    @alert_dp.callback_query(F.data == "cst_confirm_mute_all")
-    async def _cq_client_confirm_mute_all(callback: types.CallbackQuery):
-        user_id = callback.from_user.id
-        subscribers = _load_subscribers()
-        lang = _get_client_lang(user_id)
-        if user_id in subscribers:
-            subscribers[user_id]["mute_all"] = True
-            _save_subscribers(subscribers)
-        try:
-            await callback.message.edit_text(
-                _("alert_settings_text", lang),
-                parse_mode="HTML",
-                reply_markup=await _get_client_settings_keyboard(user_id)
-            )
-        except Exception as exc:
-            logging.debug("Unable to restore settings keyboard after confirm mute: %s", exc)
-        await callback.answer(_("alert_mute_all_confirmed", lang))
-
-    @alert_dp.callback_query(F.data == "cst_cancel_mute_all")
-    async def _cq_client_cancel_mute_all(callback: types.CallbackQuery):
-        user_id = callback.from_user.id
-        lang = _get_client_lang(user_id)
-        try:
-            await callback.message.edit_text(
-                _("alert_settings_text", lang),
-                parse_mode="HTML",
-                reply_markup=await _get_client_settings_keyboard(user_id)
-            )
-        except Exception as exc:
-            logging.debug("Unable to restore settings keyboard after cancel mute: %s", exc)
-        await callback.answer(_("alert_mute_all_cancelled", lang))
-
-    @alert_dp.callback_query(F.data == "cst_toggle_broadcasts")
-    async def _cq_client_settings_toggle_broadcasts(callback: types.CallbackQuery):
-        user_id = callback.from_user.id
-        subscribers = _load_subscribers()
-        if user_id in subscribers:
-            subscribers[user_id]["mute_broadcasts"] = not subscribers[user_id].get("mute_broadcasts", False)
-            _save_subscribers(subscribers)
-            try:
-                await callback.message.edit_reply_markup(reply_markup=await _get_client_settings_keyboard(user_id))
-            except Exception as exc:
-                logging.debug("Unable to refresh client alert settings keyboard: %s", exc)
-        await callback.answer()
-
-    @alert_dp.callback_query(F.data.startswith("cst_node_"))
-    async def _cq_client_settings_toggle_node(callback: types.CallbackQuery):
-        user_id = callback.from_user.id
-        token = callback.data.replace("cst_node_", "")
-        subscribers = _load_subscribers()
-        if user_id in subscribers:
-            muted_nodes = subscribers[user_id].setdefault("muted_nodes", [])
-            if token in muted_nodes:
-                muted_nodes.remove(token)
-            else:
-                muted_nodes.append(token)
-            _save_subscribers(subscribers)
-            try:
-                await callback.message.edit_reply_markup(reply_markup=await _get_client_settings_keyboard(user_id))
-            except Exception as exc:
-                logging.debug("Unable to refresh client alert settings keyboard: %s", exc)
-        await callback.answer()
-
-    @alert_dp.message()
-    async def alert_message_handler(message: types.Message) -> None:
-        """
-        Any client message in Alert Bot → forwarded to administrator via main bot.
-        Administrator sees message with inline 'Reply' button.
-        """
-        if alert_bot is None:
-            return
-
-        # Ignore and delete Telegram service event for pinned messages
-        if getattr(message, "pinned_message", None) is not None:
-            try:
-                await message.delete()
-            except Exception as exc:
-                logging.debug("Unable to delete pinned service message: %s", exc)
-            return
-
-        # Ignore messages from bots
-        if message.from_user and message.from_user.is_bot:
-            return
-
-        # Ignore any service events that are not user content
-        is_user_content = any([
-            message.text,
-            message.caption,
-            message.photo,
-            message.video,
-            message.audio,
-            message.document,
-            message.voice,
-            message.video_note,
-            message.sticker,
-            message.animation,
-        ])
-        if not is_user_content:
-            return
-
-        user_id = message.from_user.id
-        tg_lang = message.from_user.language_code
-        user_name = message.from_user.full_name or f"ID {user_id}"
-        await _add_subscriber(user_id, user_name, tg_lang)
-        lang = _get_client_lang(user_id, tg_lang)
-
-        if message.text in ["⚙️ Настройки", "⚙️ Settings", _("alert_btn_settings", "ru"), _("alert_btn_settings", "en"), "/settings"]:
-            text = _("alert_settings_text", lang)
-            await message.answer(text, parse_mode="HTML", reply_markup=await _get_client_settings_keyboard(user_id))
-            return
-
-        # Check that this is a reply to a message
-        if not message.reply_to_message:
-            await message.answer(_("alert_reply_error_not_reply", lang), parse_mode="HTML")
-            return
-
-        reply = message.reply_to_message
-        
-        # Check for replying to oneself (BUG 5)
-        if reply.from_user.id == message.from_user.id:
-             await message.answer(_("alert_reply_error_self", lang))
-             return
-
-        # Check for replying to bot's system message (BUG 6)
-        if reply.from_user.id == alert_bot.id:
-            if reply.text and (reply.text.startswith("⚠️") or reply.text.startswith("✅") or reply.text.startswith("👋") or reply.text.startswith("⏳")):
-                 await message.answer(_("alert_reply_error_bot", lang))
-                 return
-
-        # Anti-flood: max 1 message per 3 seconds
-        now = time.time()
-        global _last_flood_state_cleanup
-        if now - _last_flood_state_cleanup >= 60 or len(_user_last_message_time) >= _MAX_USER_FLOOD_STATES:
-            stale = [uid for uid, timestamp in _user_last_message_time.items() if now - timestamp > _USER_FLOOD_STATE_TTL]
-            for uid in stale:
+async def _allow_ticket_rate(message, user_id, lang):
+    # Anti-flood: max 1 message per 3 seconds
+    now = time.time()
+    global _last_flood_state_cleanup
+    if now - _last_flood_state_cleanup >= 60 or len(_user_last_message_time) >= _MAX_USER_FLOOD_STATES:
+        stale = [
+            uid for uid, timestamp in _user_last_message_time.items() if now - timestamp > _USER_FLOOD_STATE_TTL
+        ]
+        for uid in stale:
+            _user_last_message_time.pop(uid, None)
+        overflow = len(_user_last_message_time) - _MAX_USER_FLOOD_STATES
+        if overflow > 0:
+            oldest = sorted(_user_last_message_time, key=_user_last_message_time.get)[:overflow]
+            for uid in oldest:
                 _user_last_message_time.pop(uid, None)
-            overflow = len(_user_last_message_time) - _MAX_USER_FLOOD_STATES
-            if overflow > 0:
-                oldest = sorted(_user_last_message_time, key=_user_last_message_time.get)[:overflow]
-                for uid in oldest:
-                    _user_last_message_time.pop(uid, None)
-            _last_flood_state_cleanup = now
-        last_time = _user_last_message_time.get(user_id, 0)
-        if now - last_time < 3.0:
-            await message.answer(_("alert_flood_wait", lang))
-            return
-        _user_last_message_time[user_id] = now
+        _last_flood_state_cleanup = now
+    last_time = _user_last_message_time.get(user_id, 0)
+    if now - last_time < 3.0:
+        await message.answer(_("alert_flood_wait", lang))
+        return False
+    _user_last_message_time[user_id] = now
+    return True
 
-        admin_lang = get_user_lang(config.ADMIN_USER_ID)
-        username_str = (
-            f"@{message.from_user.username}"
-            if message.from_user.username
-            else ("no username" if admin_lang == "en" else "нет username")
+
+async def alert_start_handler(message: types.Message) -> None:
+    """
+    Client clicks /start in Alert Bot → subscribes to broadcast alerts.
+    """
+    user_id = message.from_user.id
+    tg_lang = message.from_user.language_code
+    user_name = message.from_user.full_name or f"ID {user_id}"
+    is_new = await _add_subscriber(user_id, user_name, tg_lang)
+    lang = _get_client_lang(user_id, tg_lang)
+
+    if is_new:
+        await message.answer(
+            _("alert_welcome_new", lang),
+            parse_mode="HTML",
+            reply_markup=_get_client_main_keyboard(lang)
+        )
+        logging.info(f"[client_alerts] New subscriber: {user_id} ({user_name})")
+    else:
+        await message.answer(
+            _("alert_welcome_existing", lang),
+            parse_mode="HTML",
+            reply_markup=_get_client_main_keyboard(lang)
         )
 
-        ticket_header = _("alert_ticket_header", admin_lang).format(
-            user_name=html.escape(user_name),
-            username_str=html.escape(username_str),
+
+async def _cq_client_toggle_lang(callback: types.CallbackQuery):
+    user_id = callback.from_user.id
+    subscribers = _load_subscribers()
+    if user_id in subscribers:
+        cur = subscribers[user_id].get("lang", "ru")
+        new_lang = "en" if cur == "ru" else "ru"
+        subscribers[user_id]["lang"] = new_lang
+        _save_subscribers(subscribers)
+        try:
+            await callback.message.edit_text(
+                _("alert_settings_text", new_lang),
+                parse_mode="HTML",
+                reply_markup=await _get_client_settings_keyboard(user_id)
+            )
+        except Exception as exc:
+            logging.debug("Unable to update client settings language: %s", exc)
+    await callback.answer()
+
+
+async def _cq_client_settings_toggle_all(callback: types.CallbackQuery):
+    user_id = callback.from_user.id
+    subscribers = _load_subscribers()
+    s_data = subscribers.get(user_id, {})
+    mute_all = s_data.get("mute_all", False)
+    lang = _get_client_lang(user_id)
+
+    if not mute_all:
+        # User intends to mute all -> send humorous warning with OK and Cancel buttons first
+        kb = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [
+                    InlineKeyboardButton(
+                        text=_("alert_btn_confirm_mute", lang),
+                        callback_data="cst_confirm_mute_all"
+                    ),
+                    InlineKeyboardButton(
+                        text=_("alert_btn_cancel_mute", lang),
+                        callback_data="cst_cancel_mute_all"
+                    ),
+                ]
+            ]
+        )
+        warn_text = _("alert_mute_all_warning", lang)
+        try:
+            await callback.message.edit_text(warn_text, parse_mode="HTML", reply_markup=kb)
+        except Exception as exc:
+            logging.debug("Unable to edit message to show mute warning: %s", exc)
+            try:
+                await callback.message.answer(warn_text, parse_mode="HTML", reply_markup=kb)
+            except Exception as exc2:
+                logging.debug("Unable to send mute warning message: %s", exc2)
+        await callback.answer()
+        return
+
+    # If currently muted, clicking toggles it back to unmuted immediately
+    if user_id in subscribers:
+        subscribers[user_id]["mute_all"] = False
+        _save_subscribers(subscribers)
+        try:
+            await callback.message.edit_reply_markup(reply_markup=await _get_client_settings_keyboard(user_id))
+        except Exception as exc:
+            logging.debug("Unable to refresh client alert settings keyboard: %s", exc)
+    await callback.answer(_("alert_unmuted_all_notify", lang))
+
+
+async def _cq_client_confirm_mute_all(callback: types.CallbackQuery):
+    user_id = callback.from_user.id
+    subscribers = _load_subscribers()
+    lang = _get_client_lang(user_id)
+    if user_id in subscribers:
+        subscribers[user_id]["mute_all"] = True
+        _save_subscribers(subscribers)
+    try:
+        await callback.message.edit_text(
+            _("alert_settings_text", lang),
+            parse_mode="HTML",
+            reply_markup=await _get_client_settings_keyboard(user_id)
+        )
+    except Exception as exc:
+        logging.debug("Unable to restore settings keyboard after confirm mute: %s", exc)
+    await callback.answer(_("alert_mute_all_confirmed", lang))
+
+
+async def _cq_client_cancel_mute_all(callback: types.CallbackQuery):
+    user_id = callback.from_user.id
+    lang = _get_client_lang(user_id)
+    try:
+        await callback.message.edit_text(
+            _("alert_settings_text", lang),
+            parse_mode="HTML",
+            reply_markup=await _get_client_settings_keyboard(user_id)
+        )
+    except Exception as exc:
+        logging.debug("Unable to restore settings keyboard after cancel mute: %s", exc)
+    await callback.answer(_("alert_mute_all_cancelled", lang))
+
+
+async def _cq_client_settings_toggle_broadcasts(callback: types.CallbackQuery):
+    user_id = callback.from_user.id
+    subscribers = _load_subscribers()
+    if user_id in subscribers:
+        subscribers[user_id]["mute_broadcasts"] = not subscribers[user_id].get("mute_broadcasts", False)
+        _save_subscribers(subscribers)
+        try:
+            await callback.message.edit_reply_markup(reply_markup=await _get_client_settings_keyboard(user_id))
+        except Exception as exc:
+            logging.debug("Unable to refresh client alert settings keyboard: %s", exc)
+    await callback.answer()
+
+
+async def _cq_client_settings_toggle_node(callback: types.CallbackQuery):
+    user_id = callback.from_user.id
+    token = callback.data.replace("cst_node_", "")
+    subscribers = _load_subscribers()
+    if user_id in subscribers:
+        muted_nodes = subscribers[user_id].setdefault("muted_nodes", [])
+        if token in muted_nodes:
+            muted_nodes.remove(token)
+        else:
+            muted_nodes.append(token)
+        _save_subscribers(subscribers)
+        try:
+            await callback.message.edit_reply_markup(reply_markup=await _get_client_settings_keyboard(user_id))
+        except Exception as exc:
+            logging.debug("Unable to refresh client alert settings keyboard: %s", exc)
+    await callback.answer()
+
+
+async def alert_message_handler(message: types.Message) -> None:
+    """
+    Any client message in Alert Bot → forwarded to administrator via main bot.
+    Administrator sees message with inline 'Reply' button.
+    """
+    if alert_bot is None:
+        return
+
+    # Ignore and delete Telegram service event for pinned messages
+    if getattr(message, "pinned_message", None) is not None:
+        try:
+            await message.delete()
+        except Exception as exc:
+            logging.debug("Unable to delete pinned service message: %s", exc)
+        return
+
+    # Ignore messages from bots
+    if message.from_user and message.from_user.is_bot:
+        return
+
+    # Ignore any service events that are not user content
+    is_user_content = any([
+        message.text,
+        message.caption,
+        message.photo,
+        message.video,
+        message.audio,
+        message.document,
+        message.voice,
+        message.video_note,
+        message.sticker,
+        message.animation,
+    ])
+    if not is_user_content:
+        return
+
+    user_id = message.from_user.id
+    tg_lang = message.from_user.language_code
+    user_name = message.from_user.full_name or f"ID {user_id}"
+    await _add_subscriber(user_id, user_name, tg_lang)
+    lang = _get_client_lang(user_id, tg_lang)
+
+    if message.text in [
+        "⚙️ Настройки",
+        "⚙️ Settings",
+        _("alert_btn_settings", "ru"),
+        _("alert_btn_settings", "en"),
+        "/settings",
+    ]:
+        text = _("alert_settings_text", lang)
+        await message.answer(text, parse_mode="HTML", reply_markup=await _get_client_settings_keyboard(user_id))
+        return
+
+    if not await _accept_ticket(message, lang):
+        return
+
+    if not await _allow_ticket_rate(message, user_id, lang):
+        return
+
+    admin_lang = get_user_lang(config.ADMIN_USER_ID)
+    username_str = (
+        f"@{message.from_user.username}"
+        if message.from_user.username
+        else ("no username" if admin_lang == "en" else "нет username")
+    )
+
+    ticket_header = _("alert_ticket_header", admin_lang).format(
+        user_name=html.escape(user_name),
+        username_str=html.escape(username_str),
+        user_id=user_id,
+    )
+
+    # Lazy import of the main bot to avoid circular imports
+    try:
+        import bot as main_bot_module
+        main_bot_instance: Bot = main_bot_module.bot
+    except ImportError:
+        logging.error("[client_alerts] Failed to import the main bot.")
+        return
+
+    try:
+        await main_bot_instance.send_message(
+            config.ADMIN_USER_ID,
+            ticket_header,
+            parse_mode="HTML",
+            reply_markup=_get_reply_keyboard(user_id, message.message_id, admin_lang),
+        )
+        if message.text:
+            await main_bot_instance.send_message(
+                config.ADMIN_USER_ID,
+                f"<i>{message.text}</i>",
+                parse_mode="HTML",
+            )
+        else:
+            # Media — forward original
+            await message.forward(config.ADMIN_USER_ID)
+
+        await message.answer(_("alert_msg_sent", lang))
+
+    except Exception as e:
+        logging.error(f"[client_alerts] Error forwarding ticket: {e}")
+        await message.answer("⚠️ Error / Ошибка при отправке. Попробуйте позже.")
+
+
+def _extract_reaction_emojis(reaction_list: list) -> str:
+    res = []
+    for r in reaction_list or []:
+        if getattr(r, "emoji", None):
+            res.append(r.emoji)
+        elif getattr(r, "custom_emoji_id", None):
+            res.append("⭐️")
+        elif getattr(r, "type", None) == "paid":
+            res.append("⭐️")
+    return " ".join(res)
+
+
+async def alert_reaction_handler(event: types.MessageReactionUpdated) -> None:
+    """
+    Subscribers add/remove reactions to messages → notify admin in main bot
+    with a Reply button to contact the user.
+    """
+    if alert_bot is None:
+        return
+    user = getattr(event, "user", None)
+    if not user or user.is_bot:
+        return
+
+    user_id = user.id
+    user_name = user.full_name or f"ID {user_id}"
+    username_str = f"@{user.username}" if user.username else "нет username"
+
+    new_emojis = _extract_reaction_emojis(getattr(event, "new_reaction", None))
+    old_emojis = _extract_reaction_emojis(getattr(event, "old_reaction", None))
+
+    # Record in broadcast history if matches a broadcast message
+    _record_client_reaction(user_id, event.message_id, new_emojis)
+
+    # Lazy import of the main bot to avoid circular imports
+    try:
+        import bot as main_bot_module
+        main_bot_instance: Bot = main_bot_module.bot
+    except ImportError:
+        logging.error("[client_alerts] Failed to import the main bot.")
+        return
+
+    lang = _get_bot_lang()
+    safe_user_name = html.escape(user_name)
+    safe_username_str = html.escape(username_str)
+
+    if new_emojis:
+        msg_text = _("alert_reaction_notify", lang).format(
+            user_name=safe_user_name,
+            username_str=safe_username_str,
             user_id=user_id,
+            reaction=html.escape(new_emojis),
+        )
+    else:
+        msg_text = _("alert_reaction_removed", lang).format(
+            user_name=safe_user_name,
+            username_str=safe_username_str,
+            user_id=user_id,
+            old_reaction=html.escape(old_emojis or "—"),
         )
 
-        # Lazy import of the main bot to avoid circular imports
-        try:
-            import bot as main_bot_module
-            main_bot_instance: Bot = main_bot_module.bot
-        except ImportError:
-            logging.error("[client_alerts] Failed to import the main bot.")
-            return
+    reply_kb = _get_reply_keyboard(user_id, event.message_id, lang)
+    try:
+        await main_bot_instance.send_message(
+            config.ADMIN_USER_ID,
+            msg_text,
+            parse_mode="HTML",
+            reply_markup=reply_kb,
+        )
+    except Exception as exc:
+        logging.error("[client_alerts] Failed to notify admin about reaction: %s", exc)
 
-        try:
-            await main_bot_instance.send_message(
-                config.ADMIN_USER_ID,
-                ticket_header,
-                parse_mode="HTML",
-                reply_markup=_get_reply_keyboard(user_id, message.message_id, admin_lang),
-            )
-            if message.text:
-                await main_bot_instance.send_message(
-                    config.ADMIN_USER_ID,
-                    f"<i>{message.text}</i>",
-                    parse_mode="HTML",
-                )
-            else:
-                # Media — forward original
-                await message.forward(config.ADMIN_USER_ID)
 
-            await message.answer(_("alert_msg_sent", lang))
+async def alert_poll_answer_handler(poll_answer: types.PollAnswer) -> None:
+    """
+    Subscribers vote or retract answers in polls → update broadcast poll registry
+    and notify admin in main bot with selected options and a Reply button.
+    """
+    if alert_bot is None:
+        return
+    user = getattr(poll_answer, "user", None)
+    if not user or user.is_bot:
+        return
 
-        except Exception as e:
-            logging.error(f"[client_alerts] Error forwarding ticket: {e}")
-            await message.answer("⚠️ Error / Ошибка при отправке. Попробуйте позже.")
+    poll_id = str(getattr(poll_answer, "poll_id", ""))
+    polls_reg = _load_polls_registry()
+    poll_meta = polls_reg.get(poll_id)
 
-    def _extract_reaction_emojis(reaction_list: list) -> str:
-        res = []
-        for r in reaction_list or []:
-            if getattr(r, "emoji", None):
-                res.append(r.emoji)
-            elif getattr(r, "custom_emoji_id", None):
-                res.append("⭐️")
-            elif getattr(r, "type", None) == "paid":
-                res.append("⭐️")
-        return " ".join(res)
+    user_id = user.id
+    user_name = user.full_name or f"ID {user_id}"
+    username_str = f"@{user.username}" if user.username else "нет username"
 
-    @alert_dp.message_reaction()
-    async def alert_reaction_handler(event: types.MessageReactionUpdated) -> None:
-        """
-        Subscribers add/remove reactions to messages → notify admin in main bot
-        with a Reply button to contact the user.
-        """
-        if alert_bot is None:
-            return
-        user = getattr(event, "user", None)
-        if not user or user.is_bot:
-            return
+    question = poll_meta.get("question", "Опрос") if poll_meta else "Опрос"
+    options = poll_meta.get("options", []) if poll_meta else []
+    bc_id = poll_meta.get("bc_id") if poll_meta else None
+    msg_id = poll_meta.get("message_id", 0) if poll_meta else 0
 
-        user_id = user.id
-        user_name = user.full_name or f"ID {user_id}"
-        username_str = f"@{user.username}" if user.username else "нет username"
+    selected_ids = getattr(poll_answer, "option_ids", []) or []
+    if bc_id:
+        _record_poll_vote(bc_id, user_id, selected_ids)
 
-        new_emojis = _extract_reaction_emojis(getattr(event, "new_reaction", None))
-        old_emojis = _extract_reaction_emojis(getattr(event, "old_reaction", None))
+    # Lazy import of the main bot to avoid circular imports
+    try:
+        import bot as main_bot_module
+        main_bot_instance: Bot = main_bot_module.bot
+    except ImportError:
+        logging.error("[client_alerts] Failed to import the main bot.")
+        return
 
-        # Record in broadcast history if matches a broadcast message
-        _record_client_reaction(user_id, event.message_id, new_emojis)
+    lang = _get_bot_lang()
+    safe_user_name = html.escape(user_name)
+    safe_username_str = html.escape(username_str)
+    safe_question = html.escape(question)
 
-        # Lazy import of the main bot to avoid circular imports
-        try:
-            import bot as main_bot_module
-            main_bot_instance: Bot = main_bot_module.bot
-        except ImportError:
-            logging.error("[client_alerts] Failed to import the main bot.")
-            return
+    if selected_ids:
+        selected_names = [options[i] for i in selected_ids if 0 <= i < len(options)]
+        opts_str = ", ".join(f"«{o}»" for o in selected_names) if selected_names else str(selected_ids)
+        msg_text = _("alert_poll_answer_notify", lang).format(
+            user_name=safe_user_name,
+            username_str=safe_username_str,
+            user_id=user_id,
+            question=safe_question,
+            options=html.escape(opts_str),
+        )
+    else:
+        msg_text = _("alert_poll_answer_retracted", lang).format(
+            user_name=safe_user_name,
+            username_str=safe_username_str,
+            user_id=user_id,
+            question=safe_question,
+        )
 
-        lang = _get_bot_lang()
-        safe_user_name = html.escape(user_name)
-        safe_username_str = html.escape(username_str)
+    reply_kb = _get_reply_keyboard(user_id, msg_id, lang)
+    try:
+        await main_bot_instance.send_message(
+            config.ADMIN_USER_ID,
+            msg_text,
+            parse_mode="HTML",
+            reply_markup=reply_kb,
+        )
+    except Exception as exc:
+        logging.error("[client_alerts] Failed to notify admin about poll answer: %s", exc)
 
-        if new_emojis:
-            msg_text = _("alert_reaction_notify", lang).format(
-                user_name=safe_user_name,
-                username_str=safe_username_str,
-                user_id=user_id,
-                reaction=html.escape(new_emojis),
-            )
-        else:
-            msg_text = _("alert_reaction_removed", lang).format(
-                user_name=safe_user_name,
-                username_str=safe_username_str,
-                user_id=user_id,
-                old_reaction=html.escape(old_emojis or "—"),
-            )
 
-        reply_kb = _get_reply_keyboard(user_id, event.message_id, lang)
-        try:
-            await main_bot_instance.send_message(
-                config.ADMIN_USER_ID,
-                msg_text,
-                parse_mode="HTML",
-                reply_markup=reply_kb,
-            )
-        except Exception as exc:
-            logging.error("[client_alerts] Failed to notify admin about reaction: %s", exc)
-
-    @alert_dp.poll_answer()
-    async def alert_poll_answer_handler(poll_answer: types.PollAnswer) -> None:
-        """
-        Subscribers vote or retract answers in polls → update broadcast poll registry
-        and notify admin in main bot with selected options and a Reply button.
-        """
-        if alert_bot is None:
-            return
-        user = getattr(poll_answer, "user", None)
-        if not user or user.is_bot:
-            return
-
-        poll_id = str(getattr(poll_answer, "poll_id", ""))
-        polls_reg = _load_polls_registry()
-        poll_meta = polls_reg.get(poll_id)
-
-        user_id = user.id
-        user_name = user.full_name or f"ID {user_id}"
-        username_str = f"@{user.username}" if user.username else "нет username"
-
-        question = poll_meta.get("question", "Опрос") if poll_meta else "Опрос"
-        options = poll_meta.get("options", []) if poll_meta else []
-        bc_id = poll_meta.get("bc_id") if poll_meta else None
-        msg_id = poll_meta.get("message_id", 0) if poll_meta else 0
-
-        selected_ids = getattr(poll_answer, "option_ids", []) or []
-        if bc_id:
-            _record_poll_vote(bc_id, user_id, selected_ids)
-
-        # Lazy import of the main bot to avoid circular imports
-        try:
-            import bot as main_bot_module
-            main_bot_instance: Bot = main_bot_module.bot
-        except ImportError:
-            logging.error("[client_alerts] Failed to import the main bot.")
-            return
-
-        lang = _get_bot_lang()
-        safe_user_name = html.escape(user_name)
-        safe_username_str = html.escape(username_str)
-        safe_question = html.escape(question)
-
-        if selected_ids:
-            selected_names = [options[i] for i in selected_ids if 0 <= i < len(options)]
-            opts_str = ", ".join(f"«{o}»" for o in selected_names) if selected_names else str(selected_ids)
-            msg_text = _("alert_poll_answer_notify", lang).format(
-                user_name=safe_user_name,
-                username_str=safe_username_str,
-                user_id=user_id,
-                question=safe_question,
-                options=html.escape(opts_str),
-            )
-        else:
-            msg_text = _("alert_poll_answer_retracted", lang).format(
-                user_name=safe_user_name,
-                username_str=safe_username_str,
-                user_id=user_id,
-                question=safe_question,
-            )
-
-        reply_kb = _get_reply_keyboard(user_id, msg_id, lang)
-        try:
-            await main_bot_instance.send_message(
-                config.ADMIN_USER_ID,
-                msg_text,
-                parse_mode="HTML",
-                reply_markup=reply_kb,
-            )
-        except Exception as exc:
-            logging.error("[client_alerts] Failed to notify admin about poll answer: %s", exc)
+if alert_dp is not None:
+    alert_dp.message(Command('start'))(alert_start_handler)
+    alert_dp.callback_query(F.data == 'cst_toggle_lang')(_cq_client_toggle_lang)
+    alert_dp.callback_query(F.data == 'cst_toggle_all')(_cq_client_settings_toggle_all)
+    alert_dp.callback_query(F.data == 'cst_confirm_mute_all')(_cq_client_confirm_mute_all)
+    alert_dp.callback_query(F.data == 'cst_cancel_mute_all')(_cq_client_cancel_mute_all)
+    alert_dp.callback_query(F.data == 'cst_toggle_broadcasts')(_cq_client_settings_toggle_broadcasts)
+    alert_dp.callback_query(F.data.startswith('cst_node_'))(_cq_client_settings_toggle_node)
+    alert_dp.message()(alert_message_handler)
+    alert_dp.message_reaction()(alert_reaction_handler)
+    alert_dp.poll_answer()(alert_poll_answer_handler)
 
 
 # ─── Main Bot: Control Panel (callback) ───────────────────────────────────
@@ -1350,12 +1381,31 @@ async def _cq_panel_broadcast(callback: types.CallbackQuery, state: FSMContext) 
     await state.set_state(BroadcastStates.waiting_broadcast_message)
     await state.update_data(panel_message_id=callback.message.message_id)
     await callback.answer()
-    
+
     text = _("alert_broadcast_prompt", lang).format(count=len(subscribers))
     try:
         await callback.message.edit_text(text, parse_mode="HTML", reply_markup=_get_cancel_keyboard(lang))
     except Exception as exc:
         logging.debug("Unable to display broadcast prompt: %s", exc)
+
+
+async def _refresh_subscriber_names(current_items, subscribers):
+    if alert_bot is not None:
+        updated = False
+        for idx, (uid, s_data) in enumerate(current_items):
+            name = s_data.get("name", "")
+            if name.startswith("ID "):
+                try:
+                    chat = await alert_bot.get_chat(uid)
+                    new_name = chat.full_name or f"ID {uid}"
+                    if new_name != name:
+                        subscribers[uid]["name"] = new_name
+                        current_items[idx] = (uid, subscribers[uid])
+                        updated = True
+                except Exception as exc:
+                    logging.debug("Unable to refresh subscriber profile: %s", exc)
+        if updated:
+            _save_subscribers(subscribers)
 
 
 async def _cq_panel_subscribers(callback: types.CallbackQuery) -> None:
@@ -1384,43 +1434,38 @@ async def _cq_panel_subscribers(callback: types.CallbackQuery) -> None:
         total_pages = max(1, (len(items) + PER_PAGE - 1) // PER_PAGE)
         page = min(page, total_pages)
         page = max(page, 1)
-            
+
         start_idx = (page - 1) * PER_PAGE
         end_idx = start_idx + PER_PAGE
         current_items = items[start_idx:end_idx]
-        
-        if alert_bot is not None:
-            updated = False
-            for idx, (uid, s_data) in enumerate(current_items):
-                name = s_data.get("name", "")
-                if name.startswith("ID "):
-                    try:
-                        chat = await alert_bot.get_chat(uid)
-                        new_name = chat.full_name or f"ID {uid}"
-                        if new_name != name:
-                            subscribers[uid]["name"] = new_name
-                            current_items[idx] = (uid, subscribers[uid])
-                            updated = True
-                    except Exception as exc:
-                        logging.debug("Unable to refresh subscriber profile: %s", exc)
-            if updated:
-                _save_subscribers(subscribers)
-        
-        ids_text = "\n".join(f"  • {s_data.get('name', 'Unknown')} (<code>{uid}</code>)" for uid, s_data in current_items)
-        
+
+        await _refresh_subscriber_names(current_items, subscribers)
+
+        ids_text = "\n".join(
+            f"  • {s_data.get('name', 'Unknown')} (<code>{uid}</code>)" for uid, s_data in current_items
+        )
+
         text = _("alert_subscribers_title", lang).format(
             total=len(subscribers),
             page=page,
             total_pages=total_pages,
             list=ids_text
         )
-        
+
         nav_buttons = []
         if page > 1:
-            nav_buttons.append(InlineKeyboardButton(text=_("btn_page_prev", lang), callback_data=f"alert_panel_subscribers_page_{page - 1}"))
+            nav_buttons.append(
+                InlineKeyboardButton(
+                    text=_("btn_page_prev", lang), callback_data=f"alert_panel_subscribers_page_{page - 1}"
+                )
+            )
         if page < total_pages:
-            nav_buttons.append(InlineKeyboardButton(text=_("btn_page_next", lang), callback_data=f"alert_panel_subscribers_page_{page + 1}"))
-            
+            nav_buttons.append(
+                InlineKeyboardButton(
+                    text=_("btn_page_next", lang), callback_data=f"alert_panel_subscribers_page_{page + 1}"
+                )
+            )
+
         keyboard = []
         if nav_buttons:
             keyboard.append(nav_buttons)
@@ -1452,7 +1497,7 @@ async def _broadcast_message_received(
         return
 
     subscribers = _load_subscribers()
-    
+
     data = await state.get_data()
     panel_message_id = data.get("panel_message_id")
     await state.update_data(
@@ -1462,8 +1507,10 @@ async def _broadcast_message_received(
         btn_title=None,
         btn_url=None
     )
-    
-    text = _render_broadcast_confirm_text(len(subscribers), pin=False, silent=False, btn_title=None, btn_url=None, lang=lang)
+
+    text = _render_broadcast_confirm_text(
+        len(subscribers), pin=False, silent=False, btn_title=None, btn_url=None, lang=lang
+    )
     markup = _get_broadcast_confirm_keyboard(pin=False, silent=False, btn_info=None, lang=lang)
 
     try:
@@ -1495,12 +1542,12 @@ async def _cq_broadcast_toggle_pin(callback: types.CallbackQuery, state: FSMCont
     data = await state.get_data()
     cur_pin = not data.get("broadcast_pin", False)
     await state.update_data(broadcast_pin=cur_pin)
-    
+
     subscribers = _load_subscribers()
     silent = data.get("broadcast_silent", False)
     btn_title = data.get("btn_title")
     btn_url = data.get("btn_url")
-    
+
     text = _render_broadcast_confirm_text(len(subscribers), cur_pin, silent, btn_title, btn_url, lang=lang)
     markup = _get_broadcast_confirm_keyboard(pin=cur_pin, silent=silent, btn_info=btn_title, lang=lang)
     try:
@@ -1520,12 +1567,12 @@ async def _cq_broadcast_toggle_sound(callback: types.CallbackQuery, state: FSMCo
     data = await state.get_data()
     cur_silent = not data.get("broadcast_silent", False)
     await state.update_data(broadcast_silent=cur_silent)
-    
+
     subscribers = _load_subscribers()
     pin = data.get("broadcast_pin", False)
     btn_title = data.get("btn_title")
     btn_url = data.get("btn_url")
-    
+
     text = _render_broadcast_confirm_text(len(subscribers), pin, cur_silent, btn_title, btn_url, lang=lang)
     markup = _get_broadcast_confirm_keyboard(pin=pin, silent=cur_silent, btn_info=btn_title, lang=lang)
     try:
@@ -1544,7 +1591,7 @@ async def _cq_broadcast_setup_button(callback: types.CallbackQuery, state: FSMCo
         return
     await state.set_state(BroadcastStates.waiting_broadcast_button)
     await callback.answer()
-    
+
     text = _("alert_button_setup_prompt", lang)
     try:
         await callback.message.edit_text(text, parse_mode="HTML", reply_markup=_get_cancel_keyboard(lang))
@@ -1558,7 +1605,7 @@ async def _broadcast_button_received(message: types.Message, state: FSMContext) 
     panel_message_id = data.get("panel_message_id")
     raw_text = (message.text or "").strip()
     lang = get_user_lang(message.from_user.id)
-    
+
     try:
         await message.delete()
     except Exception as exc:
@@ -1592,10 +1639,10 @@ async def _broadcast_button_received(message: types.Message, state: FSMContext) 
     silent = updated_data.get("broadcast_silent", False)
     btn_title = updated_data.get("btn_title")
     btn_url = updated_data.get("btn_url")
-    
+
     text = _render_broadcast_confirm_text(len(subscribers), pin, silent, btn_title, btn_url, lang=lang)
     markup = _get_broadcast_confirm_keyboard(pin=pin, silent=silent, btn_info=btn_title, lang=lang)
-    
+
     import bot as main_bot_module
     main_bot_instance: Bot = main_bot_module.bot
     try:
@@ -1608,6 +1655,48 @@ async def _broadcast_button_received(message: types.Message, state: FSMContext) 
         )
     except Exception:
         await message.answer(text, parse_mode="HTML", reply_markup=markup)
+
+
+async def _deliver_broadcast(subscribers, payload, custom_kb, silent, pin, is_poll):
+    sent_ok = 0
+    sent_fail = 0
+    sent_messages: dict[int, int] = {}
+    poll_id_map: dict[str, int] = {}
+    for uid in subscribers:
+        s_data = subscribers.get(uid, {})
+        if s_data.get("mute_all", False) or s_data.get("mute_broadcasts", False):
+            continue
+        try:
+            sent = await _send_payload_via_alert_bot(
+                uid,
+                payload,
+                reply_markup=custom_kb,
+                disable_notification=silent
+            )
+            if sent:
+                sent_messages[uid] = sent.message_id
+                if is_poll and getattr(sent, "poll", None) and getattr(sent.poll, "id", None):
+                    poll_id_map[str(sent.poll.id)] = uid
+                if pin and alert_bot:
+                    try:
+                        await alert_bot.pin_chat_message(
+                            chat_id=uid,
+                            message_id=sent.message_id,
+                            disable_notification=True
+                        )
+                        # Delete Telegram pin service bubble (sent.message_id + 1) to leave no trace in chat
+                        try:
+                            await alert_bot.delete_message(chat_id=uid, message_id=sent.message_id + 1)
+                        except Exception as bubble_err:
+                            logging.debug("Unable to delete broadcast service bubble for %s: %s", uid, bubble_err)
+                    except Exception as pe:
+                        logging.debug(f"[client_alerts] Pin failed for {uid}: {pe}")
+            sent_ok += 1
+            await asyncio.sleep(0.05)  # rate limit guard
+        except Exception as e:
+            logging.warning(f"[client_alerts] Broadcast → {uid}: {e}")
+            sent_fail += 1
+    return sent_ok, sent_fail, sent_messages, poll_id_map
 
 
 async def _broadcast_confirm(
@@ -1653,11 +1742,6 @@ async def _broadcast_confirm(
             inline_keyboard=[[InlineKeyboardButton(text=btn_title, url=btn_url)]]
         )
 
-    sent_ok = 0
-    sent_fail = 0
-    sent_messages: dict[int, int] = {}
-    poll_id_map: dict[str, int] = {}
-
     is_poll = payload.get("type") == "poll"
     poll_data = None
     if is_poll:
@@ -1667,45 +1751,22 @@ async def _broadcast_confirm(
             "votes": {}
         }
 
-    for uid in subscribers:
-        s_data = subscribers.get(uid, {})
-        if s_data.get("mute_all", False) or s_data.get("mute_broadcasts", False):
-            continue
-        try:
-            sent = await _send_payload_via_alert_bot(
-                uid,
-                payload,
-                reply_markup=custom_kb,
-                disable_notification=silent
-            )
-            if sent:
-                sent_messages[uid] = sent.message_id
-                if is_poll and getattr(sent, "poll", None) and getattr(sent.poll, "id", None):
-                    poll_id_map[str(sent.poll.id)] = uid
-                if pin and alert_bot:
-                    try:
-                        await alert_bot.pin_chat_message(
-                            chat_id=uid,
-                            message_id=sent.message_id,
-                            disable_notification=True
-                        )
-                        # Delete Telegram pin service bubble (sent.message_id + 1) to leave no trace in chat
-                        try:
-                            await alert_bot.delete_message(chat_id=uid, message_id=sent.message_id + 1)
-                        except Exception as bubble_err:
-                            logging.debug("Unable to delete broadcast service bubble for %s: %s", uid, bubble_err)
-                    except Exception as pe:
-                        logging.debug(f"[client_alerts] Pin failed for {uid}: {pe}")
-            sent_ok += 1
-            await asyncio.sleep(0.05)  # rate limit guard
-        except Exception as e:
-            logging.warning(f"[client_alerts] Broadcast → {uid}: {e}")
-            sent_fail += 1
+    sent_ok, sent_fail, sent_messages, poll_id_map = await _deliver_broadcast(
+        subscribers, payload, custom_kb, silent, pin, is_poll
+    )
 
     bc_id = None
     if sent_messages:
         no_text_label = "Media" if lang == "en" else "Медиа"
-        preview_text = payload.get("text") or payload.get("caption") or (f"Poll: {payload.get('question')}" if (is_poll and lang == "en") else (f"Опрос: {payload.get('question')}" if is_poll else f"{no_text_label} ({payload.get('type')})"))
+        preview_text = (
+            payload.get("text")
+            or payload.get("caption")
+            or (
+                f"Poll: {payload.get('question')}"
+                if (is_poll and lang == "en")
+                else (f"Опрос: {payload.get('question')}" if is_poll else f"{no_text_label} ({payload.get('type')})")
+            )
+        )
         bc_id = _record_broadcast(preview_text, sent_messages, is_pinned=bool(pin), poll_data=poll_data)
         if is_poll and poll_id_map:
             polls_reg = _load_polls_registry()
@@ -1912,14 +1973,21 @@ async def _alert_reply_callback(
         client_user_id = int(parts[2])
         client_message_id = int(parts[3])
     except (IndexError, ValueError):
-        await callback.answer("⚠️ Некорректный ID клиента или сообщения." if lang != "en" else "⚠️ Invalid client or message ID.", show_alert=True)
+        await callback.answer(
+            "⚠️ Некорректный ID клиента или сообщения." if lang != "en" else "⚠️ Invalid client or message ID.",
+            show_alert=True,
+        )
         return
 
     await state.set_state(ReplyStates.waiting_reply_text)
-    await state.update_data(reply_to_user_id=client_user_id, reply_to_message_id=client_message_id, panel_message_id=callback.message.message_id)
+    await state.update_data(
+        reply_to_user_id=client_user_id,
+        reply_to_message_id=client_message_id,
+        panel_message_id=callback.message.message_id,
+    )
 
     await callback.answer()
-    
+
     text = _("alert_reply_prompt", lang).format(user_id=client_user_id)
     try:
         await callback.message.edit_text(text, parse_mode="HTML", reply_markup=_get_cancel_keyboard(lang))
@@ -1948,7 +2016,7 @@ async def _reply_text_received(message: types.Message, state: FSMContext) -> Non
         return
 
     payload = await _extract_message_payload(message)
-    
+
     try:
         await message.delete()
     except Exception as exc:

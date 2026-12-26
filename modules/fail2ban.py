@@ -49,7 +49,9 @@ async def fail2ban_handler(message: types.Message):
         )
         out, stderr = await proc.communicate()
         if proc.returncode not in (0, 1):
-            raise RuntimeError(f"Fail2Ban log read failed ({proc.returncode}): {stderr.decode('utf-8', 'replace').strip()}")
+            raise RuntimeError(
+                f"Fail2Ban log read failed ({proc.returncode}): {stderr.decode('utf-8', 'replace').strip()}"
+            )
         lines = out.decode("utf-8", "ignore").split("\n")
         entries = []
         tz = get_server_timezone_label()
@@ -62,7 +64,7 @@ async def fail2ban_handler(message: types.Message):
                 flag = await get_country_flag(ip)
                 time_str = "??"
                 date_str = "??"
-                
+
                 dt_match = re.search(r"(\d{4}-\d{2}-\d{2})[\sT](\d{2}:\d{2}:\d{2})", line)
                 if dt_match:
                     d_raw = dt_match.group(1)
@@ -74,7 +76,7 @@ async def fail2ban_handler(message: types.Message):
                     if syslog_match:
                         date_str = syslog_match.group(1)
                         time_str = syslog_match.group(2)
-                        
+
                 entries.append(
                     _(
                         "f2b_ban_entry",

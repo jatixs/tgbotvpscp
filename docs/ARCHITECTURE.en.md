@@ -1,5 +1,7 @@
 # 📘 Project Architecture: VPS Manager Telegram Bot
 
+[Русский](ARCHITECTURE.md) · [Changelog](CHANGELOG.en.md) · [Operations Center](OPERATIONS.en.md)
+
 ## 🎯 System Overview
 
 **VPS Manager Telegram Bot** is a professional infrastructure management system built on modern asynchronous architecture. The project implements an **Agent-Client** pattern, where the central bot manages a network of remote servers through a unified API.
@@ -100,7 +102,8 @@ core/
 ├── nodes_db.py             # Node database (Tortoise ORM)
 ├── metrics_history.py      # Chart metrics history (3 min … 7 days)
 ├── models.py               # ORM models
-├── orchestrator.py         # Memory Orchestrator (Lazy Loading / GC)
+├── orchestrator.py         # Memory Orchestrator (Lazy Loading / GC / hot plugins)
+├── plugins.py              # Custom plugin registry (custom/) & synchronized toggling
 ├── shared_state.py         # Global state (in-memory)
 ├── tasks.py                # Background tasks (monitoring, cleanup)
 ├── web/                    # 🌐 Web server (details below)
@@ -157,6 +160,7 @@ core/
 - `save_encrypted_json()` — Save with Fernet encryption
 - `save_system_config()` — Write system settings
 - `save_keyboard_config()` — Keyboard configuration
+- `save_plugins_config()` / `is_plugin_enabled()` — Custom plugins state (`plugins_config` in `bot.db`)
 - `setup_logging()` — Logging setup (Debug/Release)
 
 ---
@@ -219,6 +223,7 @@ STRINGS = {
 - `get_subcategory_keyboard(category, user_id)` — Category submenu
 - `get_manage_users_keyboard()` — User management
 - `get_keyboard_settings_inline()` — Button visibility settings
+- `get_plugins_settings_inline()` — Enable/disable `custom/` plugins (admin/root)
 
 **Adaptivity:** Buttons automatically hide/show based on:
 - User role (Root/Admin/User)
@@ -301,7 +306,9 @@ STRINGS = {
 #### **nodes_db.py** — Node Database
 **Purpose:** Remote server management via Tortoise ORM
 
-**ORM:** Tortoise ORM + SQLite (`config/nodes.db`)
+**ORM:** Tortoise ORM + SQLite (`config/node.db`).
+
+When only the legacy `config/nodes.db` exists, `migrate_nodes_database()` checkpoints the WAL, checks database integrity and creates `config/nodes.db.pre-migration.bak` before renaming the database to `node.db`. Migration errors stop startup.
 
 **Core Functions:**
 - `init_db()` — Initialize database and schema
@@ -358,6 +365,7 @@ Every heartbeat also feeds a sample into `metrics_history` (network speed is der
 - Unloading modules from memory after 5 minutes of inactivity (Garbage Collection)
 - Protection against RAM exhaustion on low-end VPS
 - Management of dependencies and handler registration (aiogram)
+- Runtime enable/disable for `custom/modules/` plugins (`set_module_enabled`), live handler and keyboard hook guards, background task cancellation/restart without restarting the bot
 
 ---
 
@@ -459,9 +467,9 @@ streaming_routes → SSE streams
 - `POST /api/login/password` — Password login (ADMIN only)
 - `POST /api/login/request` — Request magic link (sends to Telegram)
 - `GET /api/login/magic?token=...` — Activate magic link
-- `POST /api/logout` — Logout and delete session
-- `POST /api/request_reset` — Request password reset
-- `POST /api/reset_password` — Reset password by token
+- `POST /logout` — Logout and delete session
+- `POST /api/login/reset` — Request password reset
+- `POST /api/reset/confirm` — Reset password by token
 - `GET /api/security/telegram_only_mode` — Current Telegram-only mode state
 - `POST /api/security/telegram_only_mode` — Toggle Telegram-only mode
 
@@ -562,6 +570,8 @@ POST /api/logs/clear           — Clear logs
 POST /api/settings/save        — Save notifications (alerts)
 POST /api/settings/system      — Global resource thresholds and system intervals
 POST /api/settings/keyboard    — Bot button visibility
+GET  /api/settings/plugins     — List custom/ plugins, states, and WebUI assets (admin/root)
+POST /api/settings/plugins     — Enable/disable custom/ plugins at runtime (admin/root)
 POST /api/settings/metadata    — Favicon, Title, Description (SEO)
 POST /api/settings/language    — Switch WebUI language
 
@@ -625,7 +635,7 @@ GET  /login           → login.html
 GET  /nodes           → nodes_monitor.html
 GET  /settings        → settings.html
 GET  /terminal        → terminal.html (web terminal)
-GET  /reset-password  → reset_password.html
+GET  /reset_password  → reset_password.html
 GET  /site.webmanifest → PWA manifest (JSON)
 ```
 
@@ -770,13 +780,20 @@ def has_subcategory() -> bool:
 - Rotation: keep 5 latest copies, auto-delete oldest
 - Restore and bulk deletion
 
+The `core/backup_storage.py` module snapshots open databases through the SQLite Backup API. Node restores accept `node.db` or the legacy `nodes.db` and write to `config/node.db`. Empty archives and archives containing only `nodes.json` are rejected. Snapshots missing tables or columns from the live schema require migration before restore.
+
 ---
 
 ### 🔹 Directory `node/` — Client for Remote Servers
 
 ```
 node/
-└── node.py                 # Agent for sending metrics
+├── node.py                 # Metrics and agent communication
+├── operation_journal.py    # Local command journal
+├── software_update.py      # Client updates
+├── endpoint_migration.py   # HTTPS migration
+├── Dockerfile              # Client image
+└── compose.yml             # Docker deployment
 ```
 
 #### **node.py** — Node Agent
@@ -790,8 +807,8 @@ node/
 - Service management on node (on request from WebUI)
 
 **Requirements:**
-- Python 3.10+
-- Libraries: requests, psutil
+- Python 3.10+ for the node client and Python 3.11+ for the main agent.
+- The client uses `requests` and `psutil`, plus `PyYAML` for YAML checks.
 - Reachable public HTTPS origin on the master; managed TLS also needs inbound TCP/80
 
 ---
@@ -967,12 +984,16 @@ Update DOM in real-time
 
 ### Key Files
 
+#### **login.js**
+- The form posts `user_id` and `password` to `POST /api/login/password`. With `Accept: application/json`, successful sign-in and rejected credentials return JSON. A regular HTML form still redirects on success.
+- After session creation, `consume_dashboard_entry()` enables the dashboard animation once within one minute. Performance mode and reduced motion skip the transition.
+
 #### **dashboard.js**
-- `initSSE()` — Connect to main SSE stream
+- `handleSSENodesList(event)` — Connect to main SSE stream
 - `initServicesSSE()` — SSE for service manager
 - `updateAgentStatsUI()` — Update CPU/RAM/Disk cards and mini charts
 - `renderAgentChart(series)` / `renderNodeResChart(series)` / `renderNodeNetChart(series)` — Charts fed by the period controller
-- `fetchNodesList()` — Render node list
+- `updateNodesListUI(data)` — Render node list
 
 #### **chart_range.js**
 - `createChartRangeController({ key, mount, canvasId, getSource, render })` — period dropdown button (Minutes / Hours / Days) next to a chart
@@ -980,8 +1001,10 @@ Update DOM in real-time
 - Passes a normalized `series` to `render` (`labels`, `cpu`, `ram`, `disk`, `rx`/`tx` in Kbps, `null` on gaps)
 - Remembers the choice in `localStorage` (`chartRange:<key>`), shows a “Live” indicator for periods ≤ 1 h, resets zoom on period change, stops when the modal closes or on SPA navigation
 
+The interface selection for each node is stored in `localStorage` under `chartInterface:node_<id>`. The card and chart share this selection. The `storage` event synchronizes tabs on the same origin. If the selected interface has no sample, `renderNodeNetwork()` displays “—”. Choose All interfaces to restore aggregate counters.
+
 #### **nodes_monitor.js**
-- `loadNodes()` — Load nodes via API
+- `connectNodesMonitorStream()` — Load nodes via API
 - Filtering: by status (online/offline), by CPU load
 - Search by name and IP
 - Sorting (name, CPU, RAM, ping)
@@ -995,8 +1018,10 @@ Update DOM in real-time
 - Password change with validation
 - Favicon upload (resize → 512x512 → base64 PNG)
 - User management, sessions, updates
+- Custom `custom/` plugin management (modal, bot synchronization, instant WebUI mount/unmount via `panel:custom-plugin-toggle`)
 
 #### **common.js**
+- Touch feedback for taps, switches and sliders uses Telegram HapticFeedback in Mini Apps with API 6.1+ or `navigator.vibrate` in browsers. Levels are stored in `localStorage`.
 - `encrypt()` / `decrypt()` — AES-256-CBC encryption/decryption
 - `animateModalOpen()` / `animateModalClose()` — Modal animations
 - `showNotification()` — Toast notifications
@@ -1103,19 +1128,19 @@ Sliding window: raw samples are kept ~1 h, minute buckets 25 h, five-minute buck
 - `core/log_maintenance.py` scans only direct files matching `logs/bot/bot.log.*`, `logs/watchdog/watchdog.log.*` and `logs/node/node.log.*`. Supported suffixes are `YYYY-MM-DD` and positive rotation numbers, optionally ending in `.gz`. Files must be strictly older than `LOG_RETENTION_DAYS` (7 days), measured by `mtime`. Active files, symlinks, nested directories, audit and backup directories are excluded. This prunes history; it does not limit active-file size.
 - `bot.py` starts `LogMaintenance` and tracks it with the other background tasks for shutdown. Scanning uses `asyncio.to_thread`; the normal interval is 6 hours, reduced to 5 minutes after an error. Orchestrator GC only unloads modules.
 - `core/telegram_runtime.py` clears the webhook and warms the `bot.me()` cache. Each operation gets up to 5 attempts with a 30-second timeout. Network errors, timeouts, 5xx responses and `RetryAfter` are retried; permanent errors and exhausted attempts fail startup. The dispatcher starts once; aiogram retries subsequent `getUpdates` calls. The shared SIGINT/SIGTERM handler cancels the main task, including preparation; polling cancellation stops the dispatcher first. The bot owner closes its session.
+- During updates managed by `scripts/runtime_guard.py`, the agent writes its PID to `.release-ready` after the first successful `getUpdates` response. The guard checks that the process stays alive for five more seconds. The node client writes its PID after verifying the signed agent response and reports `busy=true` while `.release-rollback/pending` exists. The startup deadline is 120 seconds.
 - `.backups/pre_update_*` stores local-edit snapshots, not temporary installation files. Snapshots and legacy `.backup` are never deleted automatically; administrators remove old copies manually after reviewing the changes they need. Both survive reinstalls and are excluded from Git and the Docker build context. An ordinary restart flag does not confirm a successful update or authorize backup cleanup.
 
 ## 📚 Dependencies
 
 ### Python Packages (Core)
-- `aiogram==3.x` — Telegram Bot API
+- `aiogram 3.x` — Telegram Bot API
 - `aiohttp` — Async HTTP server
 - `tortoise-orm` — SQLite ORM
 - `cryptography` — Fernet encryption
 - `argon2-cffi` — Password hashing (OWASP)
 - `psutil` — System metrics
 - `aiosqlite` — Async SQLite
-- `python-dotenv` — Load .env
 - `jinja2` — HTML template engine
 - `sentry-sdk` — Error monitoring (optional)
 - `aerich` — DB migrations

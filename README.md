@@ -7,8 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/jatixs/tgbotvpscp/releases/latest"><img src="https://img.shields.io/badge/version-v1.28.2-blue?style=for-the-badge" alt="Version 1.28.2"/></a>
-  <a href="https://github.com/jatixs/tgbotvpscp/releases/latest"><img src="https://img.shields.io/badge/build-101-purple?style=for-the-badge" alt="Build 101"/></a>
+  <a href="docs/CHANGELOG.md"><img src="https://img.shields.io/badge/version-v1.29.0-blue?style=for-the-badge" alt="Version 1.29.0"/></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-%233670A0.svg?style=for-the-badge&logo=python&logoColor=ffdd54" alt="Python"/></a>
   <a href="https://github.com/jatixs/tgbotvpscp/stargazers"><img src="https://img.shields.io/github/stars/jatixs/tgbotvpscp?style=for-the-badge&logo=github&color=gold" alt="GitHub Stars"/></a>
   <a href="https://github.com/jatixs/tgbotvpscp/releases"><img src="https://img.shields.io/github/downloads/jatixs/tgbotvpscp/total?style=for-the-badge&logo=github&color=blue" alt="Downloads"/></a>
@@ -20,11 +19,9 @@
 </p>
 
 <p align="center">
-  <b>v1.28.2</b> — профессиональная экосистема для мониторинга и управления серверной инфраструктурой<br>
+  <b>v1.29.0</b> — профессиональная экосистема для мониторинга и управления серверной инфраструктурой<br>
   (Systemd / Docker / API / WebUI / PWA / Multi-Node / Remote SSH / Backup Manager)
 </p>
-
-
 
 <p align="center">
   <img src="assets/asset_webUI.jpg" alt="VPS Manager Web UI & PWA Showcase" width="100%">
@@ -39,10 +36,11 @@
 3. [Архитектура](#-архитектура)
 4. [Быстрый старт](#-быстрый-старт)
 5. [Веб-интерфейс](#-веб-интерфейс)
-6. [Безопасность](#-безопасность)
-7. [Структура проекта](#-структура-проекта)
-8. [Документация](#-документация)
-9. [Лицензия](#-лицензия)
+6. [API](#-api-endpoints)
+7. [Безопасность](#-безопасность)
+8. [Структура проекта](#-структура-проекта)
+9. [Документация](#-документация)
+10. [Лицензия](#-лицензия)
 
 ---
 
@@ -114,9 +112,9 @@
 - **Детальная информация** — логи, uptime, PID
 
 ### 📦 Менеджер бэкапов и обновлений
-- **Автоматические бэкапы** — резервное копирование трафика и конфигов по таймеру
-- **Умное обновление (Smart Update)** — автоматическое обновление бота и системы напрямую из Telegram
-- **Автоматические миграции БД** — через \ erich\, без потери данных
+- **Автоматические резервные копии** — по таймеру сохраняются данные о трафике, настройки, журналы и база нод.
+- **Обновление агента** — через установщик в Docker и Systemd. Для Systemd также доступны Telegram и WebUI.
+- **Миграции базы данных** — установщик обновляет схему с помощью Aerich.
 
 ### 🔔 Умные уведомления
 - **Web Push уведомления (PWA и браузер)** — фоновые Push-уведомления (VAPID / RFC 8291) на смартфонах (Android, iOS 16.4+ PWA) и ПК даже при закрытом приложении
@@ -161,7 +159,7 @@
 ```
 
 **Технологический стек:**
-- **Backend:** Python 3.10+, Aiogram 3.x, Aiohttp, Tortoise ORM
+- **Backend:** Python 3.11+, Aiogram 3.x, Aiohttp, Tortoise ORM
 - **Database:** SQLite (aiosqlite)
 - **Frontend:** Tailwind CSS, Vanilla JavaScript, Chart.js
 - **Real-time:** Server-Sent Events (SSE)
@@ -178,7 +176,7 @@
 
 **Минимальные:**
 - Ubuntu 20.04+ / Debian 11+
-- Python 3.10+
+- Python 3.11+
 - 1 GB RAM
 - 10 GB Disk
 
@@ -213,7 +211,7 @@ bash <(wget -qO- https://raw.githubusercontent.com/jatixs/tgbotvpscp/main/deploy
 - `1) Systemd - Secure` — рекомендуемый вариант с отдельным ограниченным пользователем
 - `2) Systemd - Root` — полный доступ к хосту
 - `3) Docker - Secure` — контейнерный secure-профиль
-- `4) Docker - Root` — полный доступ к хосту через root-профиль
+- `4) Docker - Root` — root внутри контейнера. Доступ к Docker хоста ограничен настройками прокси
 
 Установщик запросит токен Telegram, ID администратора и настройки WebUI. Панель публикуется по HTTPS origin из `WEB_PUBLIC_URL`; внутренний порт не следует открывать напрямую в Интернет.
 
@@ -227,7 +225,15 @@ Managed TLS принимает домен или глобальный публи
 
 Для существующих агентов сначала обновите master, затем обновите ноды. Агент проверяет same-host HTTPS endpoint и сохраняет новый URL; временный HTTP bridge принимает только discovery/bootstrap и HMAC-защищенный heartbeat. Проверьте прогресс командой `sudo tgcp-bot tls status`; после подтверждения всех нод закройте bridge: `sudo tgcp-bot tls finalize`.
 
-**Обновление клиентов нод.** При обновлении агента из Telegram, WebUI или интерактивного установщика главный администратор может подтвердить обновление перечисленных нод. В WebUI результаты отображаются при повторной проверке обновлений. Старые клиенты нужно один раз обновить установщиком на каждой ноде, чтобы включить удалённое обновление.
+**Режимы ноды.** В меню доступны Systemd Root, Systemd Secure, Docker Root и Docker Secure. Для автоматической установки добавьте к выданной команде `--node-deploy=systemd` или `--node-deploy=docker` и `--node-mode=secure` или `--node-mode=root`. Без параметров новая нода устанавливается в Systemd Root.
+
+В Docker клиент получает счётчики сети, ЦП, памяти и времени работы через доступные только для чтения файлы `/proc`. Диск отражает файловую систему контейнера. Управление службами хоста, перезагрузка, список процессов и обновление ОС недоступны. Выберите Systemd для этих операций и учитывайте права пользователя службы.
+
+**Переход с 1.28.2.** Сохраните резервную копию. Сначала обновите агента через `deploy.sh`, затем один раз запустите обновление через установщик на каждой старой ноде. Убедитесь, что после запуска нода получила подписанный ответ агента. Если старая база `nodes.db` ещё не переименована, установщик сохраняет проверенную копию `config/nodes.db.pre-migration.bak`.
+
+**Обновление клиентов нод.** Главный администратор подтверждает список нод. Каждый клиент проверяет указанную ревизию и возвращается к предыдущей, если за 120 секунд не получил подтверждение запуска. Результаты доступны при повторной проверке обновлений в WebUI. Для обновления зависимостей клиента или смены режима используйте установщик на хосте. Агента в Docker обновляйте через установщик, агента в Systemd также можно обновлять через Telegram и WebUI.
+
+**Удаление.** Enter сохраняет копию в `/opt/tgbot-backup.*/app`. Для удаления текущей установки без сохранения копии введите `DELETE`. Созданные ранее архивы и сертификаты остаются на сервере. Храните резервные копии в защищённом месте.
 
 ### 🔑 Доступ к WebUI
 
@@ -262,6 +268,7 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 - Графики CPU/RAM/Disk в реальном времени
 - Список всех нод с текущими статусами
 - Сетевой трафик (текущий и исторический)
+- В списке нод показана скорость. Нажмите ⓘ рядом с именем ноды, чтобы увидеть объём трафика. В окне ноды оба объёма показаны в одну строку, а подсказка «Трафик» показывает текущую скорость. ↓ означает входящий трафик, ↑ — исходящий.
 - Выбор периода графиков от 3 минут до 7 дней (агент и окна нод), история хранится в базе скользящим окном
 - Быстрые действия (перезагрузка, обновление)
 - Перетаскивание (Drag & Drop) для сортировки нод
@@ -270,6 +277,7 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 #### ⚙️ Настройки (Settings)
 - **Настройка уведомлений** — пороги уведомлений (CPU 80%, RAM 90%, Disk 85%)
 - **Настройка клавиатуры** — видимость кнопок в Telegram
+- **Управление плагинами** — синхронное включение/отключение расширений из `custom/` в WebUI и Telegram без перезапуска
 - **Управление пользователями** — добавление/удаление пользователей
 - **Язык** — смена языка интерфейса
 
@@ -285,7 +293,7 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 - Журналы нод (для каждой ноды отдельно)
 - Журналы аудита (события безопасности)
 
-### API Endpoints
+### 🔌 API Endpoints
 
 **Важно:**
 - `GET /api` и `GET /api/` возвращают JSON-индекс с описанием групп маршрутов и не отдают метрики.
@@ -294,8 +302,10 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 - `GET /api/terminal/ws` является внутренним WebSocket endpoint и для обычного HTTP-запроса возвращает `426 Upgrade Required`.
 
 **Auth API:**
+- `GET /api/me/avatar` — миниатюра Telegram для приветствия после входа, если в сеансе нет фото
 - `POST /api/login/request` — запрос magic link через Telegram
-- `POST /api/login/password` — вход по логину и паролю
+- `POST /api/login/password` — вход главного администратора по Telegram ID и паролю
+- `POST /logout` — завершение сеанса
 - `GET /api/login/magic` — вход по magic link
 - `POST /api/auth/telegram` — вход через Telegram widget
 - `POST /api/auth/webapp` — Авторизация через Telegram WebApp
@@ -325,12 +335,15 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 - `POST /api/nodes/monitor/service_action` — действие над сервисом ноды
 
 **System API:**
+- `GET /api/health` — публичная проверка доступности панели и статуса перезапуска
 - `GET /api/logs` — последние строки bot log
 - `GET /api/logs/system` — системные логи
 - `POST /api/logs/clear` — очистка логов
 - `POST /api/settings/save` — сохранение настроек уведомлений
 - `POST /api/settings/system` — сохранение системных порогов
 - `POST /api/settings/keyboard` — сохранение конфигурации клавиатуры
+- `GET /api/settings/plugins` — список плагинов `custom/`, их состояние и ассеты WebUI (admin/root)
+- `POST /api/settings/plugins` — включение/отключение плагинов `custom/` в рантайме (admin/root)
 - `POST /api/settings/metadata` — сохранение web metadata
 - `POST /api/settings/language` — смена языка WebUI
 - `POST /api/users/action` — управление пользователями
@@ -368,7 +381,7 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 - `GET /api/terminal/stats` — статистика сервера для web terminal
 - `GET /api/terminal/ws` — WebSocket endpoint терминала
 
-### 📱 PWA Features
+### 📱 Возможности PWA
 
 **Установка как приложение:**
 1. Откройте Dashboard в браузере
@@ -376,10 +389,10 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 3. Используйте как нативное приложение
 
 **Преимущества PWA:**
-- Работает офлайн (кэширование)
+- При потере сети из кэша доступны только сохранённые публичные ресурсы. Для работы с серверами нужно подключение.
 - Иконка на рабочем столе
 - Полноэкранный режим
-- Push-уведомления (в разработке)
+- Web Push на поддерживаемых устройствах. Подписку и тестовое уведомление можно настроить в панели.
 
 ---
 
@@ -485,7 +498,7 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 │   └── endpoint_migration.py # Проверка same-host перехода на HTTPS
 ├── scripts/                 # Host-side helpers установщика и CLI
 │   └── tls_finalize.py      # Закрытие legacy bridge, в том числе в Docker
-└── tests/                   # Unit tests для TLS и миграции агентов
+└── tests/test_all.py        # Тесты Python, интеграционные проверки и JavaScript
 ```
 
 📖 Подробная документация: [ARCHITECTURE.md](docs/ARCHITECTURE.md)
@@ -499,13 +512,16 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 - 📖 [**ARCHITECTURE.md**](docs/ARCHITECTURE.md) — Полная архитектура проекта
 - 🛡️ [**SECURITY.md**](SECURITY.md) — Безопасный деплой, HTTPS и миграция агентов
 - 🛠️ [**CONTRIBUTING.md**](CONTRIBUTING.md) — Разработка и тестирование
-- 🧩 [**custom_module.md**](docs/custom_module.md) — Создание модуля для бота
-- 💻 [**web_module.md**](docs/web_module.md) — Создание веб-модуля (WebUI + Бот)
+- 🧩 [**custom_module.md**](docs/custom_module.md) — Создание плагина (`custom/`) и модуля для бота
+- 💻 [**web_module.md**](docs/web_module.md) — Создание веб-плагина (`custom/web/`) и синхронизация WebUI + Бот
+- 🕘 [Центр операций](docs/OPERATIONS.md) — история команд, статусы и восстановление после сбоев
 - 📝 [**CHANGELOG.md**](docs/CHANGELOG.md) — История изменений
 
 ### Полезные команды
 
 #### Управление ботом (Docker)
+
+Команды ниже приведены для профиля Secure. Для Root замените `bot-secure` на `bot-root`.
 
 ```bash
 # Статус
@@ -540,66 +556,39 @@ sudo journalctl -u tg-bot -f
 sudo systemctl stop tg-bot
 ```
 
-#### Бэкап
+#### Резервная копия
+
+Для полной копии остановите бота и другие процессы, которые пишут в базу. Выполните команды с правами на чтение каталога установки и запись в закрытый каталог резервных копий. После проверки архива снова запустите бота.
+
+Архив содержит `.env` и каталог `config/`. В версии 1.29.0 база нод называется `node.db`, до миграции — `nodes.db`. В `.env` хранятся токены и ключ шифрования. Ограничьте доступ к архиву.
 
 ```bash
-# База данных
-cp /opt/tg-bot/config/nodes.db /backup/nodes.db.$(date +%F)
-
-# Конфигурации
-tar -czf /backup/tg-bot-config-$(date +%F).tar.gz /opt/tg-bot/config/
-
-# Логи
-tar -czf /backup/tg-bot-logs-$(date +%F).tar.gz /opt/tg-bot/logs/
+(
+  set -eu
+  umask 077
+  cd /opt/tg-bot
+  mkdir -p /backup
+  archive="/backup/tg-bot-$(date +%Y%m%d-%H%M%S).tar.gz"
+  tar -czf "$archive" .env config/
+  tar -tzf "$archive"
+  if [ -d logs ]; then tar -czf "${archive%.tar.gz}-logs.tar.gz" logs/; fi
+)
 ```
+
+Для копии только базы нод используйте меню резервных копий в Telegram. Бота можно оставить запущенным. Архив включает подтверждённые записи из журнала SQLite WAL. Для восстановления нужен исходный ключ `DATA_ENCRYPTION_KEY`.
 
 #### Обновление
 
-```bash
-# Автоматическое (через бота)
-# Telegram → Утилиты → Обновить VPS → Обновить бота
+Для Docker и Systemd запустите `deploy.sh` и выберите «Обновить агента». Установщик сохраняет `.env` и данные приложения. В Systemd обновление также доступно через Telegram и WebUI.
 
-# Ручное
-# Для обновления используйте update flow установщика: он сохраняет .env и runtime state.
-# Полезные команды:
+Проверить состояние агента и перезапустить его можно через CLI.
+
+```bash
 sudo tgcp-bot status
 sudo tgcp-bot restart
-sudo tgcp-bot tls status
-sudo tgcp-bot tls check
-sudo tgcp-bot tls finalize
 ```
 
----
-
-## 🔌 API Endpoints
-
-### Public Endpoints
-
-- `GET /` — Dashboard (требуется авторизация)
-- `POST /api/login` — Вход в систему
-- `POST /api/logout` — Выход
-
-### Monitoring
-
-- `GET /api/dashboard_data` — Данные дашборда
-- `GET /api/events` — SSE stream (уведомления)
-- `GET /api/events/services` — SSE stream (сервисы)
-
-### Node Management
-
-- `GET /api/nodes` — Список всех нод
-- `POST /api/nodes/register` — Регистрация ноды
-- `POST /api/nodes/{token}/metrics` — Отправка метрик
-- `POST /api/nodes/{id}/delete` — Удаление ноды
-
-### System
-
-- `GET /api/health` — Health check
-- `GET /api/logs/{type}` — Получение логов
-- `POST /api/system_config` — Сохранение конфигурации
-- `POST /api/alerts_config` — Настройки алертов
-
-📖 Полная документация API: [ARCHITECTURE.md#api](docs/ARCHITECTURE.md)
+При переходе на HTTPS проверьте состояние нод командами `sudo tgcp-bot tls status` и `sudo tgcp-bot tls check`. Закройте временный HTTP-мост командой `sudo tgcp-bot tls finalize` только после перехода всех нод на HTTPS.
 
 ---
 
@@ -629,13 +618,11 @@ source venv/bin/activate
 # Установка зависимостей
 pip install -r requirements.txt
 
-# Настройка .env
-cp .env.example .env
-nano .env
-
-# Запуск
-python bot.py
+# Проверки в чистой копии проекта (Node.js 18+ и Bash)
+python -m unittest discover -s tests -v
 ```
+
+Для запуска бота с тестовыми данными см. [настройку окружения](CONTRIBUTING.md).
 
 ---
 
@@ -666,9 +653,8 @@ python bot.py
 ---
 
 <p align="center">
-  <b>Версия:</b> 1.28.2 (Build 101)<br>
+  <b>Версия:</b> v1.29.0<br>
   <b>Лицензия:</b> GPL-3.0 license<br>
-  <b>Статус:</b> Релиз<br>
   <br>
   Сделано с ❤️ для сообщества DevOps
 </p>

@@ -23,6 +23,7 @@ from ..config import ADMIN_USER_ID, BASE_DIR, DEFAULT_LANGUAGE, TG_BOT_NAME
 from ..i18n import get_text as _
 from ..i18n import get_user_lang
 from ..keyboards import BTN_CONFIG_MAP
+from ..plugins import get_plugins_payload, is_plugin_enabled, plugin_id_for_template
 from ..rbac import ROLE_USER, build_user_role_js, get_role_level
 from ..rbac import is_admin as _is_admin
 from ..rbac import is_root as _is_root
@@ -106,7 +107,13 @@ async def handle_operations_page(request: web.Request) -> web.StreamResponse:
     except ValueError:
         raise web.HTTPBadRequest(text="Invalid filter")
     rows, pagination = await operations.history(**filters)
-    names = {node.id: node.name for node in await Node.all()}
+    node_objs = await Node.all()
+    names = {node.id: node.name for node in node_objs}
+    vnc_nodes = [{"name": _("web_notif_global_group_agent", lang), "ip": _agent_ip()}]
+    for node in node_objs:
+        ip = str(getattr(node, "ip", "") or "").strip()
+        if ip and ip not in {"Unknown", "Loading...", "-"}:
+            vnc_nodes.append({"name": str(getattr(node, "name", "Unknown") or "Unknown"), "ip": ip})
     labels = LABELS.get(lang, LABELS["en"])
     pagination_dict = pagination if isinstance(pagination, dict) else {}
     next_before = pagination.get("next_before") if isinstance(pagination, dict) else pagination
@@ -115,6 +122,11 @@ async def handle_operations_page(request: web.Request) -> web.StreamResponse:
         "statuses": ["queued", "dispatched", "running", "finished", "failed", "unknown", "legacy_sent"],
         "rows": [_encrypt_operation_display(present(row, names, lang)) for row in rows], "next_before": next_before,
         "nodes": {node_id: encrypt_for_web(name) for node_id, name in names.items()},
+        "vnc_nodes": vnc_nodes,
+        "user_is_admin": True,
+        "is_main_admin": _is_root(user),
+        "user_name": user.get("first_name", "User"),
+        "user_avatar": _get_avatar_html(user),
         "panel_web_key": get_web_key(), "panel_role": user.get("role", ROLE_USER),
         "panel_owner": "true" if _is_root(user) else "false", "user_role_level": get_role_level(int(user["id"])),
     }, request)
@@ -126,13 +138,32 @@ def _encrypt_operation_display(row):
     return {key: encrypt_for_web(str(value)) if key in {"command", "node_name", "requested_by", "result"} else value
             for key, value in row.items()}
 
+
 TEMPLATE_DIR: Final[Path] = Path(BASE_DIR) / "core" / "templates"
 CUSTOM_TEMPLATE_DIR: Final[Path] = Path(BASE_DIR) / "custom" / "web" / "templates"
 
-_template_paths: list[str] = [str(CUSTOM_TEMPLATE_DIR), str(TEMPLATE_DIR)] if CUSTOM_TEMPLATE_DIR.is_dir() else [str(TEMPLATE_DIR)]
+
+class _PluginAwareTemplateLoader(FileSystemLoader):
+    """Jinja loader that skips disabled custom templates in custom/web/templates/."""
+
+    def __init__(self, searchpath: list[str], core_dir: Path, custom_dir: Path) -> None:
+        super().__init__(searchpath)
+        self._core_loader = FileSystemLoader([str(core_dir)])
+        self._custom_dir = custom_dir
+
+    def get_source(self, environment: Environment, template: str):
+        plugin_id = plugin_id_for_template(template)
+        if plugin_id and not is_plugin_enabled(plugin_id):
+            return self._core_loader.get_source(environment, template)
+        return super().get_source(environment, template)
+
+
+_template_paths: list[str] = (
+    [str(CUSTOM_TEMPLATE_DIR), str(TEMPLATE_DIR)] if CUSTOM_TEMPLATE_DIR.is_dir() else [str(TEMPLATE_DIR)]
+)
 
 JINJA_ENV = Environment(
-    loader=FileSystemLoader(_template_paths),
+    loader=_PluginAwareTemplateLoader(_template_paths, TEMPLATE_DIR, CUSTOM_TEMPLATE_DIR),
     autoescape=select_autoescape(["html", "xml"]),
 )
 APP_VERSION: Final[str] = get_app_version()
@@ -147,10 +178,10 @@ def _compute_asset_version() -> str:
     """
     static_dir = Path(BASE_DIR) / "core" / "static"
     latest = 0
-    for pattern in ("js/*.js", "css/*.css"):
+    for pattern in ("js/*.js", "css/*.css", "vendor/*.js", "vendor/*.css", "vendor/*.woff2"):
         for file in static_dir.glob(pattern):
             try:
-                latest = max(latest, int(file.stat().st_mtime))
+                latest = max(latest, file.stat().st_mtime_ns)
             except OSError:
                 continue
     return f"{APP_VERSION.lstrip('v')}.{latest or CACHE_VER}"
@@ -195,7 +226,12 @@ def _collect_raw_ipv4_addresses() -> list[str]:
                 if netifaces.AF_INET in addrs:
                     for addr_info in addrs[netifaces.AF_INET]:
                         ip = str(addr_info.get("addr", "")).strip()
-                        if ip and ip != "127.0.0.1" and not ip.startswith("169.254.") and not ip.startswith("172.17.0.1"):
+                        if (
+                            ip
+                            and ip != "127.0.0.1"
+                            and not ip.startswith("169.254.")
+                            and not ip.startswith("172.17.0.1")
+                        ):
                             ips.append(ip)
             except Exception as exc:
                 logging.debug("Could not collect interface addresses for %s: %s", iface, exc)
@@ -283,6 +319,94 @@ def _resolve_login_logo_icon(web_meta: dict[str, Any]) -> str:
     return ""
 
 
+_SHELL_TEMPLATES: Final[frozenset[str]] = frozenset({
+    "dashboard.html",
+    "nodes_monitor.html",
+    "settings.html",
+    "operations.html",
+})
+
+
+def _build_role_badge_html(user: dict[str, Any] | None, lang: str) -> str:
+    if not user:
+        return ""
+    role = str(user.get("role", ROLE_USER))
+    if _is_root(user):
+        return (
+            '<span class="role-badge-owner inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">'
+            f'{_("web_role_owner", lang)}</span>'
+        )
+    if role == "admins":
+        return (
+            '<span class="role-badge-admin inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">'
+            f'{_("web_role_admins", lang)}</span>'
+        )
+    return (
+        '<span class="role-badge-user inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">'
+        f'{_("web_role_users", lang)}</span>'
+    )
+
+
+def _enrich_shell_context(template_name: str, context: dict[str, Any], request: web.Request) -> None:
+    if template_name not in _SHELL_TEMPLATES:
+        return
+    lang = context.get("lang") or DEFAULT_LANGUAGE
+    user: dict[str, Any] | None = None
+    try:
+        user = web_auth.get_current_user(request)
+    except Exception:
+        user = None
+
+    clean_version = APP_VERSION.lstrip("v")
+    display_version = f"v{clean_version}"
+
+    context.setdefault("web_brand_name", TG_BOT_NAME)
+    context.setdefault("web_version", display_version)
+    context.setdefault("cache_ver", CACHE_VER)
+    context.setdefault("pwa_version", getattr(current_config, "INSTALLED_VERSION", display_version) or display_version)
+    context.setdefault("user_name", (user or {}).get("first_name", "User"))
+    context.setdefault("user_avatar", _get_avatar_html(user) if user else "")
+    context.setdefault("is_main_admin", _is_root(user) if user else (context.get("panel_owner") == "true"))
+    context.setdefault("user_is_admin", _is_admin(user) if user else False)
+    if "role_badge" not in context:
+        context["role_badge"] = _build_role_badge_html(user, lang)
+
+    shell_i18n_defaults = {
+        "web_notifications_title": _("web_notifications_title", lang),
+        "web_clear_notifications": _("web_clear_notifications", lang),
+        "web_logout": _("web_logout", lang),
+        "web_edit_ui": _("web_edit_ui", lang),
+        "web_vnc_terminal_title": _("web_vnc_terminal_title", lang),
+        "web_vnc_select_server": _("web_vnc_select_server", lang),
+        "web_copy_ip": _("web_copy_ip", lang),
+        "web_terminal_btn": _("web_terminal_btn", lang),
+        "web_dashboard_title": _("web_dashboard_title", lang),
+        "web_monitor_title": _("web_nodes_monitor_title", lang),
+        "web_settings_page_title": _("web_settings_page_title", lang),
+    }
+    for key, val in shell_i18n_defaults.items():
+        context.setdefault(key, val)
+
+    is_ru = str(lang).lower().startswith("ru")
+    context.setdefault("shell_nav_dashboard", "Дашборд" if is_ru else "Dashboard")
+    context.setdefault("shell_nav_nodes", "Ноды" if is_ru else "Nodes")
+    context.setdefault("shell_nav_operations", "Операции" if is_ru else "Operations")
+    context.setdefault("shell_search_placeholder", "Поиск по панели..." if is_ru else "Search panel...")
+
+    if template_name == "dashboard.html":
+        context.setdefault("breadcrumb_section", "Дашборд" if is_ru else "Dashboard")
+        context.setdefault("breadcrumb_sub", "Обзор" if is_ru else "Overview")
+    elif template_name == "nodes_monitor.html":
+        context.setdefault("breadcrumb_section", "Ноды" if is_ru else "Nodes")
+        context.setdefault("breadcrumb_sub", "Мониторинг" if is_ru else "Monitoring")
+    elif template_name == "settings.html":
+        context.setdefault("breadcrumb_section", "Система" if is_ru else "System")
+        context.setdefault("breadcrumb_sub", "Настройки" if is_ru else "Settings")
+    elif template_name == "operations.html":
+        context.setdefault("breadcrumb_section", "Ноды" if is_ru else "Nodes")
+        context.setdefault("breadcrumb_sub", "Операции" if is_ru else "Operations")
+
+
 def _render_html_response(template_name: str, context: dict[str, Any], request: web.Request) -> web.Response:
     lang = context.get("lang") or DEFAULT_LANGUAGE
     shared_defaults = {
@@ -301,7 +425,7 @@ def _render_html_response(template_name: str, context: dict[str, Any], request: 
         if key not in context:
             context[key] = _(i18n_key, lang)
 
-
+    _enrich_shell_context(template_name, context, request)
 
     template = JINJA_ENV.get_template(template_name)
     response = web.Response(text=template.render(**context), content_type="text/html")
@@ -327,7 +451,9 @@ def _build_api_root_notice() -> web.Response:
     return web.json_response(
         {
             "status": "info",
-            "message": "Это обычный HTTP/HTTPS-запрос. Базовый путь /api не отдает метрики или потоковые данные напрямую.",
+            "message": (
+                "Это обычный HTTP/HTTPS-запрос. Базовый путь /api не отдает метрики или потоковые данные напрямую."
+            ),
             "usage": "Используйте документированные endpoints из README.md и ARCHITECTURE.md.",
             "routes": {
                 "auth": "/api/login/*, /api/auth/*, /api/sessions/*",
@@ -503,21 +629,48 @@ async def handle_dashboard(request: web.Request) -> web.StreamResponse:
 
     if is_main_admin:
         role_text = _("web_role_owner", lang)
-        role_badge_html = f'<span class="role-badge-owner hidden sm:inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{role_text}</span>'
+        role_badge_html = (
+            '<span class="role-badge-owner inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">'
+            f'{role_text}</span>'
+        )
     elif role == "admins":
         role_text = _("web_role_admins", lang)
-        role_badge_html = f'<span class="role-badge-admin hidden sm:inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{role_text}</span>'
+        role_badge_html = (
+            '<span class="role-badge-admin inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">'
+            f'{role_text}</span>'
+        )
     else:
         role_text = _("web_role_users", lang)
-        role_badge_html = f'<span class="role-badge-user hidden sm:inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{role_text}</span>'
+        role_badge_html = (
+            '<span class="role-badge-user inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">'
+            f'{role_text}</span>'
+        )
 
     node_action_btn = ""
     settings_btn = ""
     if is_main_admin:
-        node_action_btn = f"""<button onclick="openAddNodeModal()" class="inline-flex items-center gap-2 py-1.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition shadow-lg shadow-blue-500/20"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path></svg>{_('web_add_node_section', lang)}</button>"""
-        
+        node_action_btn = (
+            """<button onclick="openAddNodeModal()" class="inline-flex items-center gap-2 py-1.5 px-3 rounded-lg """
+            """bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold transition shadow-lg shadow-blue-500/"""
+            """20"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path """
+            """stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></"""
+            f"""path></svg>{_("web_add_node_section", lang)}</button>"""
+        )
+
     if is_admin:
-        settings_btn = f'<a href="/settings" rel="nofollow" class="flex items-center justify-center w-8 h-8 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition text-gray-600 dark:text-gray-400" title="{_("web_settings_button", lang)}"><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg></a>'
+        settings_btn = (
+            '<a href="/settings" rel="nofollow" class="flex items-center justify-center w-8 h-8 rounded-lg '
+            'hover:bg-black/5 dark:hover:bg-white/10 transition text-gray-600 dark:text-gray-400" title="'
+            f'{_("web_settings_button", lang)}"><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" '
+            'viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" '
+            'stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 '
+            '3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 '
+            '2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 '
+            '1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 '
+            '00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 '
+            '2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path stroke-linecap="round" stroke-linejoin="round" '
+            'stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg></a>'
+        )
 
     clean_version = APP_VERSION.lstrip("v")
     display_version = f"v{clean_version}"
@@ -530,7 +683,7 @@ async def handle_dashboard(request: web.Request) -> web.StreamResponse:
 
     from modules import traffic as traffic_module
     can_reset = traffic_module.can_reset_traffic() and is_main_admin
-    
+
     from core.config import get_bot_config
     mb_config = await get_bot_config("master_billing") or {}
     master_billing_json = json.dumps(mb_config)
@@ -592,12 +745,13 @@ async def handle_dashboard(request: web.Request) -> web.StreamResponse:
         "web_monitor_btn": _("web_monitor_btn", lang),
         "web_monitor_title": _("web_monitor_title", lang),
         **_i18n_bundle(_SHARED_UI_PREFS_I18N_KEYS, lang),
-        "web_filter_sort_name": _("web_nodes_monitor_filter_sort_name", lang),
-        "web_filter_sort_ping": _("web_nodes_monitor_filter_sort_ping", lang),
-        "web_filter_sort_custom": _("web_nodes_monitor_filter_sort_custom", lang),
+        "web_nodes_monitor_filter_sort_name": _("web_nodes_monitor_filter_sort_name", lang),
+        "web_nodes_monitor_filter_sort_ping": _("web_nodes_monitor_filter_sort_ping", lang),
+        "web_nodes_monitor_filter_sort_custom": _("web_nodes_monitor_filter_sort_custom", lang),
         "web_logs_title": _("web_logs_title", lang),
         "web_logs_footer": _("web_logs_footer", lang),
         "web_loading": _("web_loading", lang),
+        "web_log_connecting": _("web_log_connecting", lang),
         "web_nodes_loading": _("web_nodes_loading", lang),
         "web_logs_btn_bot": _("web_logs_btn_bot", lang),
         "web_logs_btn_sys": _("web_logs_btn_sys", lang),
@@ -637,6 +791,9 @@ async def handle_dashboard(request: web.Request) -> web.StreamResponse:
         "web_logs_protected_desc": _("web_logs_protected_desc", lang),
         "web_node_last_seen_label": _("web_node_last_seen", lang),
         "web_node_traffic": _("web_node_traffic", lang),
+        "web_node_speed": _("web_node_speed", lang),
+        "web_traffic_in": _("web_nodes_monitor_traffic_in", lang),
+        "web_traffic_out": _("web_nodes_monitor_traffic_out", lang),
         "web_reset_traffic_btn": _("web_reset_traffic_btn", lang),
         "web_reset_uptime": _("web_reset_uptime", lang),
         "user_role_js": build_user_role_js(role, user_id),
@@ -765,6 +922,9 @@ async def handle_dashboard(request: web.Request) -> web.StreamResponse:
             "web_top_cpu": _("web_top_cpu", lang),
             "web_top_ram": _("web_top_ram", lang),
             "web_top_disk": _("web_top_disk", lang),
+            "web_uptime_since": _("web_uptime_since", lang),
+            "web_uptime_pulse": _("web_uptime_pulse", lang),
+            "web_unit_per_sec": _("web_unit_per_sec", lang),
             "web_hint_traffic_in": _("web_hint_traffic_in", lang),
             "web_hint_traffic_out": _("web_hint_traffic_out", lang),
             "web_hint_uptime_bot_uptime": _("web_hint_uptime_bot_uptime", lang),
@@ -833,6 +993,7 @@ async def handle_dashboard(request: web.Request) -> web.StreamResponse:
         }, ensure_ascii=False),
     }
 
+    context["dashboard_entry"] = web_auth.consume_dashboard_entry(request)
     return _render_html_response("dashboard.html", context, request)
 
 
@@ -852,13 +1013,22 @@ async def handle_nodes_monitor_page(request: web.Request) -> web.StreamResponse:
 
     if is_main_admin:
         role_text = _("web_role_owner", lang)
-        role_badge_html = f'<span class="role-badge-owner hidden sm:inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{role_text}</span>'
+        role_badge_html = (
+            '<span class="role-badge-owner inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">'
+            f'{role_text}</span>'
+        )
     elif role == "admins":
         role_text = _("web_role_admins", lang)
-        role_badge_html = f'<span class="role-badge-admin hidden sm:inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{role_text}</span>'
+        role_badge_html = (
+            '<span class="role-badge-admin inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">'
+            f'{role_text}</span>'
+        )
     else:
         role_text = _("web_role_users", lang)
-        role_badge_html = f'<span class="role-badge-user hidden sm:inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">{role_text}</span>'
+        role_badge_html = (
+            '<span class="role-badge-user inline-flex px-2 py-0.5 rounded text-[10px] border uppercase font-bold">'
+            f'{role_text}</span>'
+        )
 
     web_meta = getattr(current_config, "WEB_METADATA", {})
     custom_title = web_meta.get("title", "")
@@ -881,8 +1051,19 @@ async def handle_nodes_monitor_page(request: web.Request) -> web.StreamResponse:
 
     settings_btn = ""
     if is_admin:
-        settings_btn = f'<a href="/settings?return_to=/nodes" rel="nofollow" class="flex items-center justify-center w-8 h-8 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition text-gray-600 dark:text-gray-400" title="{_("web_settings_button", lang)}"><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg></a>'
-
+        settings_btn = (
+            '<a href="/settings?return_to=/nodes" rel="nofollow" class="flex items-center justify-center w-8 h-8 '
+            'rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition text-gray-600 dark:text-gray-400" title="'
+            f'{_("web_settings_button", lang)}"><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" '
+            'viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" '
+            'stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 '
+            '3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 '
+            '2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 '
+            '1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 '
+            '00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 '
+            '2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path stroke-linecap="round" stroke-linejoin="round" '
+            'stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg></a>'
+        )
 
     context = {
         "lang": lang,
@@ -924,12 +1105,12 @@ async def handle_nodes_monitor_page(request: web.Request) -> web.StreamResponse:
         "web_filter_high": _("web_nodes_monitor_filter_high", lang),
         "web_filter_medium": _("web_nodes_monitor_filter_medium", lang),
         "web_filter_low": _("web_nodes_monitor_filter_low", lang),
-        "web_filter_sort_by": _("web_nodes_monitor_filter_sort_by", lang),
-        "web_filter_sort_name": _("web_nodes_monitor_filter_sort_name", lang),
-        "web_filter_sort_cpu": _("web_nodes_monitor_filter_sort_cpu", lang),
-        "web_filter_sort_ram": _("web_nodes_monitor_filter_sort_ram", lang),
-        "web_filter_sort_ping": _("web_nodes_monitor_filter_sort_ping", lang),
-        "web_filter_sort_custom": _("web_nodes_monitor_filter_sort_custom", lang),
+        "web_nodes_monitor_filter_sort_by": _("web_nodes_monitor_filter_sort_by", lang),
+        "web_nodes_monitor_filter_sort_name": _("web_nodes_monitor_filter_sort_name", lang),
+        "web_nodes_monitor_filter_sort_cpu": _("web_nodes_monitor_filter_sort_cpu", lang),
+        "web_nodes_monitor_filter_sort_ram": _("web_nodes_monitor_filter_sort_ram", lang),
+        "web_nodes_monitor_filter_sort_ping": _("web_nodes_monitor_filter_sort_ping", lang),
+        "web_nodes_monitor_filter_sort_custom": _("web_nodes_monitor_filter_sort_custom", lang),
         "web_filter_reset": _("web_nodes_monitor_filter_reset", lang),
         "web_filter_apply": _("web_nodes_monitor_filter_apply", lang),
         "web_loading": _("web_loading", lang),
@@ -1114,7 +1295,7 @@ async def handle_settings_page(request: web.Request) -> web.StreamResponse:
     meta_locked = web_meta.get("locked", False)
     users_json = "null"
     nodes_json = "null"
-    
+
     from core.config import get_bot_config
     mb_config = await get_bot_config("master_billing") or {}
     master_billing_enabled = mb_config.get("reminder_enabled", False)
@@ -1136,14 +1317,18 @@ async def handle_settings_page(request: web.Request) -> web.StreamResponse:
         users_json = json.dumps(ulist)
         nlist = [
             {
-            "id": node["id"],
+                "id": node["id"],
                 "name": node.get("name", "Unknown"),
                 "ip": encrypt_for_web(node.get("ip", "Unknown")),
                 "reminder_enabled": node.get("reminder_enabled", False),
                 "billing_amount": node.get("billing_amount"),
                 "currency": node.get("currency", "$"),
-                "next_payment_date": node.get("next_payment_date").isoformat() if hasattr(node.get("next_payment_date"), "isoformat") else str(node.get("next_payment_date")) if node.get("next_payment_date") else None,
-                "provider_name": node.get("provider_name", "Unknown")
+                "next_payment_date": node.get("next_payment_date").isoformat()
+                if hasattr(node.get("next_payment_date"), "isoformat")
+                else str(node.get("next_payment_date"))
+                if node.get("next_payment_date")
+                else None,
+                "provider_name": node.get("provider_name", "Unknown"),
             }
             for token, node in all_nodes.items()
         ]
@@ -1151,6 +1336,13 @@ async def handle_settings_page(request: web.Request) -> web.StreamResponse:
 
     can_reset = True
     keyboard_config_json = json.dumps(current_config.KEYBOARD_CONFIG)
+    if is_admin:
+        plugins_list, plugins_state_map = get_plugins_payload(lang)
+        plugins_list_json = json.dumps(plugins_list, ensure_ascii=False)
+        plugins_config_json = json.dumps(plugins_state_map, ensure_ascii=False)
+    else:
+        plugins_list_json = "[]"
+        plugins_config_json = "{}"
 
     i18n_data = {
         "web_access_denied": _("web_access_denied", lang),
@@ -1201,6 +1393,16 @@ async def handle_settings_page(request: web.Request) -> web.StreamResponse:
         "web_kb_active": _("web_kb_active", lang),
         "web_kb_all_on_alert": _("web_kb_all_on_alert", lang),
         "web_kb_all_off_alert": _("web_kb_all_off_alert", lang),
+        "web_plugins_active": _("web_plugins_active", lang),
+        "web_plugins_enable_all": _("web_plugins_enable_all", lang),
+        "web_plugins_disable_all": _("web_plugins_disable_all", lang),
+        "web_plugins_empty": _("web_plugins_empty", lang),
+        "web_plugins_all_on_alert": _("web_plugins_all_on_alert", lang),
+        "web_plugins_all_off_alert": _("web_plugins_all_off_alert", lang),
+        "web_plugins_none_alert": _("web_plugins_none_alert", lang),
+        "plugins_cat_bot_modules": _("plugins_cat_bot_modules", lang),
+        "plugins_cat_web_routes": _("plugins_cat_web_routes", lang),
+        "plugins_cat_web_templates": _("plugins_cat_web_templates", lang),
         "web_no_nodes": _("web_no_nodes", lang),
         "web_copied": _("web_copied", lang),
         "web_kb_cat_monitoring": _("web_kb_cat_monitoring", lang),
@@ -1217,7 +1419,17 @@ async def handle_settings_page(request: web.Request) -> web.StreamResponse:
         "web_node_client_update_cancel": _("web_node_client_update_cancel", lang),
         **{
             f"node_client_update_{key}": _(f"node_client_update_{key}", lang)
-            for key in ("confirm", "skipped", "queued", "pending", "current", "updated", "failed", "expired", "superseded")
+            for key in (
+                "confirm",
+                "skipped",
+                "queued",
+                "pending",
+                "current",
+                "updated",
+                "failed",
+                "expired",
+                "superseded",
+            )
         },
         "web_update_error": _("web_update_error", lang),
         "web_no_notifications": _("web_no_notifications", lang),
@@ -1333,6 +1545,7 @@ async def handle_settings_page(request: web.Request) -> web.StreamResponse:
         page_title = f"{_('web_settings_page_title', lang)} - {custom_title}"
 
     has_active_nodes = False
+    vnc_nodes = [{"name": _("web_notif_global_group_agent", lang), "ip": _agent_ip()}]
     try:
         all_nodes = await nodes_db.get_all_nodes()
         timeout_sec = getattr(current_config, "NODE_OFFLINE_TIMEOUT", 120)
@@ -1340,7 +1553,9 @@ async def handle_settings_page(request: web.Request) -> web.StreamResponse:
         for n in all_nodes.values():
             if now - n.get("last_seen", 0) < timeout_sec and not n.get("is_restarting"):
                 has_active_nodes = True
-                break
+            ip = str(n.get("ip", "")).strip()
+            if ip and ip not in {"Unknown", "Loading...", "-"}:
+                vnc_nodes.append({"name": n.get("name", "Unknown"), "ip": ip})
     except Exception:
         logging.debug("Unable to determine active nodes", exc_info=True)
 
@@ -1350,6 +1565,7 @@ async def handle_settings_page(request: web.Request) -> web.StreamResponse:
         "web_title": page_title,
         "web_favicon": web_meta.get("favicon", "/static/favicon.ico"),
         "web_custom_title": web_meta.get("title", ""),
+        "vnc_nodes": vnc_nodes,
         "web_meta_desc": web_meta.get("description", ""),
         "web_meta_keywords": web_meta.get("keywords", ""),
         "meta_locked": meta_locked,
@@ -1372,6 +1588,8 @@ async def handle_settings_page(request: web.Request) -> web.StreamResponse:
         "nodes_data_json": nodes_json,
         "master_billing_json": json.dumps(mb_config),
         "keyboard_config_json": keyboard_config_json,
+        "plugins_list_json": plugins_list_json,
+        "plugins_config_json": plugins_config_json,
         "val_cpu": str(current_config.CPU_THRESHOLD),
         "val_ram": str(current_config.RAM_THRESHOLD),
         "val_disk": str(current_config.DISK_THRESHOLD),
@@ -1456,6 +1674,12 @@ async def handle_settings_page(request: web.Request) -> web.StreamResponse:
         "web_kb_disable_all": _("web_kb_disable_all", lang),
         "web_kb_modal_title": _("web_kb_modal_title", lang),
         "web_kb_done": _("web_kb_done", lang),
+        "web_plugins_title": _("web_plugins_title", lang),
+        "web_plugins_desc": _("web_plugins_desc", lang),
+        "web_plugins_btn_config": _("web_plugins_btn_config", lang),
+        "web_plugins_enable_all": _("web_plugins_enable_all", lang),
+        "web_plugins_disable_all": _("web_plugins_disable_all", lang),
+        "web_plugins_modal_title": _("web_plugins_modal_title", lang),
         "web_version": APP_VERSION.lstrip("v"),
         "cache_ver": CACHE_VER,
         "web_update_section": _("web_update_section", lang),
@@ -1498,8 +1722,13 @@ async def handle_settings_page(request: web.Request) -> web.StreamResponse:
 
 @routes.get("/login")
 async def handle_login_page(request: web.Request) -> web.StreamResponse:
-    if web_auth.get_current_user(request):
-        raise web.HTTPFound("/")
+    user = web_auth.get_current_user(request)
+    welcome = None
+    if user:
+        session = web_auth.SERVER_SESSIONS.get(request.cookies.get(web_auth.COOKIE_NAME), {})
+        if request.query.get("welcome") != "1" or not session.get("dashboard_entry"):
+            raise web.HTTPFound("/")
+        welcome = web_auth.welcome_profile(user["id"], user.get("photo_url"))
 
     if web_auth.BOT_USERNAME_CACHE is None:
         try:
@@ -1549,9 +1778,16 @@ async def handle_login_page(request: web.Request) -> web.StreamResponse:
         "reset_success_title",
         "reset_success_desc",
         "login_error_user_not_found",
+        "login_password_label",
+        "login_invalid_id",
+        "login_missing_password",
+        "login_invalid_credentials",
+        "login_rate_limited",
+        "login_telegram_only",
+        "login_unavailable",
         "web_default_pass_alert",
         "web_brand_name",
-        "login_secure_gateway",
+        "login_insecure_gateway",
         "login_telegram_id_label",
         "login_via_telegram_btn",
         "login_or_id_link",
@@ -1617,6 +1853,7 @@ async def handle_login_page(request: web.Request) -> web.StreamResponse:
         "web_toggle_a11y_mode": _("web_toggle_a11y_mode", lang),
     }
 
+    context["welcome"] = welcome
     template = JINJA_ENV.get_template("login.html")
     response = web.Response(text=template.render(**context), content_type="text/html")
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"

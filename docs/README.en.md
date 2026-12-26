@@ -7,8 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/jatixs/tgbotvpscp/releases/latest"><img src="https://img.shields.io/badge/version-v1.28.2-blue?style=for-the-badge" alt="Version 1.28.2"/></a>
-  <a href="https://github.com/jatixs/tgbotvpscp/releases/latest"><img src="https://img.shields.io/badge/build-101-purple?style=for-the-badge" alt="Build 101"/></a>
+  <a href="CHANGELOG.en.md"><img src="https://img.shields.io/badge/version-v1.29.0-blue?style=for-the-badge" alt="Version 1.29.0"/></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-%233670A0.svg?style=for-the-badge&logo=python&logoColor=ffdd54" alt="Python"/></a>
   <a href="https://github.com/jatixs/tgbotvpscp/stargazers"><img src="https://img.shields.io/github/stars/jatixs/tgbotvpscp?style=for-the-badge&logo=github&color=gold" alt="GitHub Stars"/></a>
   <a href="https://github.com/jatixs/tgbotvpscp/releases"><img src="https://img.shields.io/github/downloads/jatixs/tgbotvpscp/total?style=for-the-badge&logo=github&color=blue" alt="Downloads"/></a>
@@ -20,7 +19,7 @@
 </p>
 
 <p align="center">
-  <b>v1.28.2</b> — a professional ecosystem for monitoring and managing server infrastructure<br>
+  <b>v1.29.0</b> — a professional ecosystem for monitoring and managing server infrastructure<br>
   (Systemd / Docker / API / WebUI / PWA / Multi-Node / Remote SSH / Backup Manager)
 </p>
 
@@ -37,10 +36,11 @@
 3. [Architecture](#-architecture)
 4. [Quick Start](#-quick-start)
 5. [Web Interface](#-web-interface)
-6. [Security](#-security)
-7. [Project Structure](#-project-structure)
-8. [Documentation](#-documentation)
-9. [License](#-license)
+6. [API](#-api-endpoints)
+7. [Security](#-security)
+8. [Project Structure](#-project-structure)
+9. [Documentation](#-documentation)
+10. [License](#-license)
 
 ---
 
@@ -112,9 +112,9 @@
 - **Detailed Info** — logs, uptime, PID
 
 ### 📦 Backups & Updates Manager
-- **Automated Backups** — scheduled backups for traffic and configurations
-- **Smart Update** — automated bot and system updates directly from Telegram
-- **Auto DB Migrations** — via \ erich\, ensuring zero data loss
+- **Scheduled backups** include traffic counters, settings, logs and the node database.
+- **Agent updates** use the installer for Docker and Systemd. Systemd also supports updates from Telegram and the WebUI.
+- **Database migrations** use Aerich to update the schema during installation and upgrades.
 
 ### 🔔 Smart Notifications
 - **Web Push Notifications (PWA & Desktop)** — background Push notifications (VAPID / RFC 8291) on mobile (Android, iOS 16.4+ PWA) and PC even when app is closed
@@ -162,7 +162,7 @@
 ```
 
 **Technology Stack:**
-- **Backend:** Python 3.10+, Aiogram 3.x, Aiohttp, Tortoise ORM
+- **Backend:** Python 3.11+, Aiogram 3.x, Aiohttp, Tortoise ORM
 - **Database:** SQLite (aiosqlite)
 - **Frontend:** Tailwind CSS, Vanilla JavaScript, Chart.js
 - **Real-time:** Server-Sent Events (SSE)
@@ -179,7 +179,7 @@
 
 **Minimum:**
 - Ubuntu 20.04+ / Debian 11+
-- Python 3.10+
+- Python 3.11+
 - 1 GB RAM
 - 10 GB Disk
 
@@ -214,7 +214,7 @@ bash <(wget -qO- https://raw.githubusercontent.com/jatixs/tgbotvpscp/main/deploy
 - `1) Systemd - Secure` — recommended, runs under a dedicated limited user
 - `2) Systemd - Root` — full host access
 - `3) Docker - Secure` — containerized secure profile
-- `4) Docker - Root` — full host access through the root profile
+- `4) Docker - Root` — root inside the container with access to the host Docker API limited by the proxy configuration
 
 The installer asks for the Telegram token, administrator ID, and WebUI settings. The panel is published at the HTTPS origin in `WEB_PUBLIC_URL`; do not expose its internal port directly to the Internet.
 
@@ -228,7 +228,15 @@ Managed TLS accepts a domain or globally routable public IPv4. Let's Encrypt IP 
 
 For existing agents, update the master first, then update each node. The agent validates a same-host HTTPS endpoint and persists its new URL; the temporary HTTP bridge only accepts discovery/bootstrap and HMAC-protected heartbeats. Check progress with `sudo tgcp-bot tls status`; after all nodes confirm, close the bridge with `sudo tgcp-bot tls finalize`.
 
-**Updating node clients.** When updating the agent through Telegram, the WebUI, or the interactive installer, the main administrator can confirm an update for the listed nodes. Check for updates again in the WebUI to see the results. Older clients need a one-time installer update on each node to enable remote updates.
+**Node modes.** Choose Systemd Root, Systemd Secure, Docker Root or Docker Secure. For unattended installation append `--node-deploy=systemd` or `--node-deploy=docker` and `--node-mode=secure` or `--node-mode=root` to the generated command. New installations default to Systemd Root.
+
+The Docker client reads host network counters, CPU, memory and uptime from read-only files in `/proc`. Disk usage reflects the container filesystem. Host services, reboot, process lists and OS updates are unavailable. Use Systemd for these operations, subject to service account permissions.
+
+**Upgrading from 1.28.2.** Take a backup. Update the agent first through `deploy_en.sh`, then use the installer once on each older node. Verify that each client receives a signed response from the agent. If the legacy database is still named `nodes.db`, migration saves a verified copy in `config/nodes.db.pre-migration.bak`.
+
+**Updating node clients.** The main administrator confirms the list of nodes. Each client checks the selected revision and rolls back if startup remains unconfirmed for 120 seconds. Check for updates again in the WebUI to see the results. Use the host installer for client dependency changes and mode switches. Update Docker agents via the host installer. Systemd agents also support Telegram and WebUI updates.
+
+**Removal.** Enter preserves a copy in `/opt/tgbot-backup.*/app`. Type `DELETE` to remove the current installation without retaining a new copy. Older archives and certificates remain on the host. Keep all backups private.
 
 ### 🔑 WebUI Access
 
@@ -263,6 +271,7 @@ Agent routes: `GET /api/agent/https` advertises the HTTPS origin without a token
 - Real-time CPU/RAM/Disk charts
 - List of all nodes with statuses
 - Network traffic (current and historical)
+- Node cards show transfer rates. Select ⓘ next to a node name to see totals. Node details show both totals on one line. Select Traffic to see current rates. ↓ means inbound and ↑ means outbound.
 - Chart period from 3 minutes to 7 days (agent and node windows); history is kept in the database as a sliding window
 - Quick actions (reboot, update)
 - Drag & Drop node sorting 
@@ -271,6 +280,7 @@ Agent routes: `GET /api/agent/https` advertises the HTTPS origin without a token
 #### ⚙️ Settings
 - **Alerts Config** — notification thresholds (CPU 80%, RAM 90%, Disk 85%)
 - **Keyboard Config** — button visibility in Telegram
+- **Plugin Management** — synchronized runtime enable/disable for `custom/` extensions in WebUI and Telegram without restart
 - **User Management** — add/remove users
 - **Language** — change interface language
 
@@ -286,7 +296,7 @@ Agent routes: `GET /api/agent/https` advertises the HTTPS origin without a token
 - Node logs (separate for each node)
 - Audit logs (security events)
 
-### API Endpoints
+### 🔌 API Endpoints
 
 **Important:**
 - `GET /api` and `GET /api/` return a JSON index with route groups and do not expose metrics.
@@ -295,8 +305,10 @@ Agent routes: `GET /api/agent/https` advertises the HTTPS origin without a token
 - `GET /api/terminal/ws` is an internal WebSocket endpoint and returns `426 Upgrade Required` for a regular HTTP request.
 
 **Auth API:**
+- `GET /api/me/avatar` — Telegram thumbnail for the welcome screen when the session has no photo
 - `POST /api/login/request` — request a magic link via Telegram
-- `POST /api/login/password` — login with username and password
+- `POST /api/login/password` — sign in as the main administrator with a Telegram ID and password
+- `POST /logout` — end the current session
 - `GET /api/login/magic` — login via magic link
 - `POST /api/auth/telegram` — login via Telegram widget
 - `POST /api/auth/webapp` — WebApp authorization
@@ -326,12 +338,15 @@ Agent routes: `GET /api/agent/https` advertises the HTTPS origin without a token
 - `POST /api/nodes/monitor/service_action` — perform node service action
 
 **System API:**
+- `GET /api/health` — public panel health and restart status check
 - `GET /api/logs` — bot log tail
 - `GET /api/logs/system` — system logs
 - `POST /api/logs/clear` — clear logs
 - `POST /api/settings/save` — save alert settings
 - `POST /api/settings/system` — save system thresholds
 - `POST /api/settings/keyboard` — save keyboard configuration
+- `GET /api/settings/plugins` — list `custom/` plugins, states, and WebUI assets (admin/root)
+- `POST /api/settings/plugins` — toggle `custom/` plugins at runtime (admin/root)
 - `POST /api/settings/metadata` — save web metadata
 - `POST /api/settings/language` — switch WebUI language
 - `POST /api/users/action` — manage users
@@ -377,10 +392,10 @@ Agent routes: `GET /api/agent/https` advertises the HTTPS origin without a token
 3. Use as native app
 
 **PWA Benefits:**
-- Works offline (caching)
+- Only cached public assets are available offline. Managing servers requires a network connection.
 - Icon on desktop
 - Fullscreen mode
-- Push notifications (in development)
+- Web Push on supported devices. Subscribe and send a test notification in Settings.
 
 ---
 
@@ -486,7 +501,7 @@ Set `WEB_PUBLIC_URL` to an `https://` origin. With an external reverse proxy, th
 │   └── endpoint_migration.py # Same-host HTTPS migration validation
 ├── scripts/                 # Host-side installer and CLI helpers
 │   └── tls_finalize.py      # Close the legacy bridge, including Docker
-└── tests/                   # TLS and agent-migration unit tests
+└── tests/test_all.py        # Python, integration and JavaScript tests
 ```
 
 📖 Detailed documentation: [ARCHITECTURE.en.md](ARCHITECTURE.en.md)
@@ -500,13 +515,16 @@ Set `WEB_PUBLIC_URL` to an `https://` origin. With an external reverse proxy, th
 - 📖 [**ARCHITECTURE.en.md**](ARCHITECTURE.en.md) — Complete project architecture
 - 🛡️ [**SECURITY.en.md**](SECURITY.en.md) — Secure deployment, HTTPS, and agent migration
 - 🛠️ [**CONTRIBUTING.en.md**](CONTRIBUTING.en.md) — Development and testing
-- 🧩 [**custom_module_en.md**](custom_module_en.md) — Creating your own module
-- 💻 [**web_module_en.md**](web_module_en.md) — Creating a web module (WebUI + Bot)
+- 🧩 [**custom_module_en.md**](custom_module_en.md) — Creating a bot plugin (`custom/`) and core module
+- 💻 [**web_module_en.md**](web_module_en.md) — Creating a web plugin (`custom/web/`) and WebUI + Bot sync
+- 🕘 [Operations Center](OPERATIONS.en.md) — command history, statuses and recovery
 - 📝 [**CHANGELOG.en.md**](CHANGELOG.en.md) — Change history
 
 ### Useful Commands
 
 #### Bot Management (Docker)
+
+The examples use the Secure profile. For Root, replace `bot-secure` with `bot-root`.
 
 ```bash
 # Status
@@ -543,64 +561,37 @@ sudo systemctl stop tg-bot
 
 #### Backup
 
+For a complete snapshot, stop the bot and any other processes writing to the database. Run these commands with read access to the installation and write access to a private backup directory. Restart the bot after verifying the archive.
+
+The archive contains `.env` and the `config/` directory. The node database is named `node.db` in 1.29.0 and `nodes.db` before migration. Restrict access to the archive because `.env` contains tokens and the encryption key.
+
 ```bash
-# Database
-cp /opt/tg-bot/config/nodes.db /backup/nodes.db.$(date +%F)
-
-# Configurations
-tar -czf /backup/tg-bot-config-$(date +%F).tar.gz /opt/tg-bot/config/
-
-# Logs
-tar -czf /backup/tg-bot-logs-$(date +%F).tar.gz /opt/tg-bot/logs/
+(
+  set -eu
+  umask 077
+  cd /opt/tg-bot
+  mkdir -p /backup
+  archive="/backup/tg-bot-$(date +%Y%m%d-%H%M%S).tar.gz"
+  tar -czf "$archive" .env config/
+  tar -tzf "$archive"
+  if [ -d logs ]; then tar -czf "${archive%.tar.gz}-logs.tar.gz" logs/; fi
+)
 ```
+
+To back up just the node database while the bot is running, use the backup menu in Telegram. The archive includes committed changes from the SQLite WAL. Keep the original `DATA_ENCRYPTION_KEY` for recovery.
 
 #### Update
 
-```bash
-# Automatic (via bot)
-# Telegram → 🔧 Utilities → 🔄 Update VPS → Update Bot
+For Docker and Systemd, run `deploy_en.sh` and select the agent update option. The installer preserves `.env` and application data. Systemd also supports updates through Telegram and the WebUI.
 
-# Manual
-# Use the installer's update flow; it preserves .env and runtime state.
-# Useful commands:
+Use the CLI to check the agent status or restart it.
+
+```bash
 sudo tgcp-bot status
 sudo tgcp-bot restart
-sudo tgcp-bot tls status
-sudo tgcp-bot tls check
-sudo tgcp-bot tls finalize
 ```
 
----
-
-## 🔌 API Endpoints
-
-### Public Endpoints
-
-- `GET /` — Dashboard (authentication required)
-- `POST /api/login` — Login
-- `POST /api/logout` — Logout
-
-### Monitoring
-
-- `GET /api/dashboard_data` — Dashboard data
-- `GET /api/events` — SSE stream (notifications)
-- `GET /api/events/services` — SSE stream (services)
-
-### Node Management
-
-- `GET /api/nodes` — List all nodes
-- `POST /api/nodes/register` — Register node
-- `POST /api/nodes/{token}/metrics` — Submit metrics
-- `POST /api/nodes/{id}/delete` — Delete node
-
-### System
-
-- `GET /api/health` — Health check
-- `GET /api/logs/{type}` — Get logs
-- `POST /api/system_config` — Save configuration
-- `POST /api/alerts_config` — Alert settings
-
-📖 Full API documentation: [ARCHITECTURE.en.md#api](ARCHITECTURE.en.md)
+During HTTPS migration, check the nodes with `sudo tgcp-bot tls status` and `sudo tgcp-bot tls check`. Run `sudo tgcp-bot tls finalize` to close the temporary HTTP bridge only after all nodes have switched to HTTPS.
 
 ---
 
@@ -630,13 +621,11 @@ source venv/bin/activate
 # Install dependencies
 pip install -r requirements.txt
 
-# Configure .env
-cp .env.example .env
-nano .env
-
-# Run
-python bot.py
+# Run checks in a clean checkout (Node.js 18+ and Bash)
+python -m unittest discover -s tests -v
 ```
+
+See [development setup](CONTRIBUTING.en.md) to run the bot with test data.
 
 ---
 
@@ -667,10 +656,8 @@ If you find this project useful, support it:
 ---
 
 <p align="center">
-  <b>Version:</b> 1.28.2 (Build 101)<br>
-  <b>Release Date:</b> December 7, 2026<br>
+  <b>Version:</b> v1.29.0<br>
   <b>License:</b> GPL-3.0 license<br>
-  <b>Status:</b> Release<br>
   <br>
   Made with ❤️ for the DevOps community
 </p>

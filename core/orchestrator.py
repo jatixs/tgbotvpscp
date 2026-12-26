@@ -29,6 +29,8 @@ from pathlib import Path
 import psutil
 
 from .i18n import log_text
+from .plugins import is_plugin_enabled as _is_plugin_enabled
+from .plugins import plugin_id_for_bot_module
 
 
 def _filter_kwargs(func, kwargs: dict) -> dict:
@@ -54,6 +56,7 @@ class ModuleState(Enum):
     UNLOADED = "unloaded"
     LOADING = "loading"
     LOADED = "loaded"
+    DISABLED = "disabled"
 
 
 @dataclass
@@ -62,6 +65,8 @@ class ModuleInfo:
     name: str
     tier: ModuleTier
     state: ModuleState = ModuleState.UNLOADED
+    enabled: bool = True
+    handlers_registered: bool = False
     last_used: float = 0.0
     load_count: int = 0
     last_load_time_ms: float = 0.0
@@ -70,6 +75,105 @@ class ModuleInfo:
     background_tasks: list = field(default_factory=list)
     # Snapshot of sys.modules keys BEFORE loading this module
     _pre_load_modules: set = field(default_factory=set, repr=False)
+
+
+def _make_plugin_enabled_filter(plugin_id: str):
+    """Create a lightweight aiogram-compatible filter checking live plugin state."""
+    def _plugin_enabled_filter(*_args, **_kwargs) -> bool:
+        return _is_plugin_enabled(plugin_id)
+
+    _plugin_enabled_filter.__name__ = f"plugin_enabled_{plugin_id}"
+    return _plugin_enabled_filter
+
+
+def _wrap_keyboard_hook(plugin_id: str, plugin_fn, fallback_fn):
+    """Guard a keyboard monkey-patch installed by a custom plugin."""
+    def _guarded_keyboard_fn(*args, **kwargs):
+        if _is_plugin_enabled(plugin_id):
+            return plugin_fn(*args, **kwargs)
+        return fallback_fn(*args, **kwargs)
+
+    _guarded_keyboard_fn.__name__ = getattr(plugin_fn, "__name__", "guarded_keyboard_hook")
+    return _guarded_keyboard_fn
+
+
+def _attach_filter_to_router(router, enabled_filter) -> None:
+    """Attach a live plugin-enabled filter to a router and any nested sub-routers."""
+    for observer_name in ("message", "callback_query"):
+        observer = getattr(router, observer_name, None)
+        if observer is not None and hasattr(observer, "filter"):
+            observer.filter(enabled_filter)
+    for sub_router in getattr(router, "sub_routers", ()) or ():
+        _attach_filter_to_router(sub_router, enabled_filter)
+
+
+class _CustomEventObserverProxy:
+    """Wraps dp.message or dp.callback_query to prepend a live plugin-enabled filter."""
+
+    def __init__(self, observer, enabled_filter, *, insert_before_fallback: bool = False):
+        self._observer = observer
+        self._enabled_filter = enabled_filter
+        self._insert_before_fallback = insert_before_fallback
+
+    def _move_before_fallback(self, before_count: int) -> None:
+        if not self._insert_before_fallback:
+            return
+        handlers = getattr(self._observer, "handlers", None)
+        if not isinstance(handlers, list) or len(handlers) <= before_count:
+            return
+        fallback_idx = None
+        for idx, handler_obj in enumerate(handlers[:before_count]):
+            cb = getattr(handler_obj, "callback", None)
+            if getattr(cb, "__name__", "") == "unrecognized_message_handler":
+                fallback_idx = idx
+                break
+        if fallback_idx is not None:
+            added = handlers[before_count:]
+            del handlers[before_count:]
+            for offset, handler_obj in enumerate(added):
+                handlers.insert(fallback_idx + offset, handler_obj)
+
+    def __call__(self, *filters):
+        def decorator(func):
+            handlers = getattr(self._observer, "handlers", None)
+            before_count = len(handlers) if isinstance(handlers, list) else 0
+            result = self._observer(self._enabled_filter, *filters)(func)
+            self._move_before_fallback(before_count)
+            return result
+
+        return decorator
+
+    def register(self, callback, *filters):
+        handlers = getattr(self._observer, "handlers", None)
+        before_count = len(handlers) if isinstance(handlers, list) else 0
+        result = self._observer.register(callback, self._enabled_filter, *filters)
+        self._move_before_fallback(before_count)
+        return result
+
+    def __getattr__(self, attr):
+        return getattr(self._observer, attr)
+
+
+class _CustomPluginDispatcher:
+    """Dispatcher wrapper that guards every handler/router of a custom plugin."""
+
+    def __init__(self, real_dp, plugin_id: str):
+        self._dp = real_dp
+        self._plugin_id = plugin_id
+        self._enabled_filter = _make_plugin_enabled_filter(plugin_id)
+        self.message = _CustomEventObserverProxy(
+            real_dp.message, self._enabled_filter, insert_before_fallback=True
+        )
+        self.callback_query = _CustomEventObserverProxy(
+            real_dp.callback_query, self._enabled_filter, insert_before_fallback=False
+        )
+
+    def include_router(self, router):
+        _attach_filter_to_router(router, self._enabled_filter)
+        return self._dp.include_router(router)
+
+    def __getattr__(self, attr):
+        return getattr(self._dp, attr)
 
 
 class HandlerCollector:
@@ -197,18 +301,27 @@ class ModuleOrchestrator:
     async def setup(self):
         """
         Initialize the orchestrator:
-          1. For ALWAYS_ON modules: import, register handlers, start tasks.
-          2. For ON_DEMAND modules: collect handlers via proxy, register proxies.
+          1. For custom plugins in custom/modules/: load with live enable/disable guards when enabled.
+          2. For ALWAYS_ON core modules: import, register handlers, start tasks.
+          3. For ON_DEMAND core modules: collect handlers via proxy, register proxies.
         """
         logging.info(log_text("orchestrator_setup_start"))
 
         for module_name, mod_config in self._config.items():
             tier = mod_config["tier"]
-            info = ModuleInfo(name=module_name, tier=tier)
+            plugin_id = plugin_id_for_bot_module(module_name)
+            is_enabled = _is_plugin_enabled(plugin_id) if plugin_id else True
+            info = ModuleInfo(name=module_name, tier=tier, enabled=is_enabled)
             self._modules[module_name] = info
             self._locks[module_name] = asyncio.Lock()
 
-            if tier == ModuleTier.ALWAYS_ON:
+            if plugin_id is not None:
+                if is_enabled:
+                    await self._load_custom_module(module_name, info, plugin_id)
+                else:
+                    info.state = ModuleState.DISABLED
+                    logging.info("🧩 Custom plugin %s is disabled; skipped at startup.", module_name)
+            elif tier == ModuleTier.ALWAYS_ON:
                 await self._load_always_on(module_name, info)
             else:
                 self._register_lazy_handlers(module_name, info)
@@ -217,6 +330,134 @@ class ModuleOrchestrator:
         loaded = sum(1 for m in self._modules.values() if m.state == ModuleState.LOADED)
         total = len(self._modules)
         logging.info(log_text("orchestrator_setup_complete", loaded=loaded, total=total))
+
+    def _ensure_custom_module_import_registered(self, module_name: str) -> bool:
+        """Dynamically bind a newly added custom/modules/<stem>.py file if safe."""
+        if module_name in self._module_imports:
+            return True
+        plugin_id = plugin_id_for_bot_module(module_name)
+        if not plugin_id:
+            return False
+        stem = module_name.split(".", 2)[2]
+        root = Path(__file__).resolve().parent.parent
+        custom_dir = root / "custom" / "modules"
+        source = custom_dir / f"{stem}.py"
+        if (
+            custom_dir.resolve() != custom_dir
+            or not custom_dir.is_dir()
+            or source.is_symlink()
+            or not source.is_file()
+            or source.resolve() != source
+        ):
+            return False
+        for pkg_dir in (root / "custom", custom_dir):
+            init_file = pkg_dir / "__init__.py"
+            if not init_file.exists() and not init_file.is_symlink():
+                try:
+                    init_file.write_text("# Auto-generated package marker\n", encoding="utf-8")
+                except OSError:
+                    pass
+        self._module_imports[module_name] = (source, partial(importlib.import_module, module_name))
+        return True
+
+    def _start_module_background_tasks(self, module, info: ModuleInfo) -> None:
+        if not hasattr(module, "start_background_tasks"):
+            return
+        info.has_background_tasks = True
+        if any(task and not task.done() for task in info.background_tasks):
+            return
+        info.background_tasks.clear()
+        tasks = module.start_background_tasks(self._bot)
+        if tasks:
+            for task in tasks:
+                self._background_tasks.add(task)
+                task.add_done_callback(self._background_tasks.discard)
+                info.background_tasks.append(task)
+
+    async def _stop_module_background_tasks(self, info: ModuleInfo) -> None:
+        for task in info.background_tasks:
+            if task and not task.done():
+                task.cancel()
+                try:
+                    await asyncio.wait_for(asyncio.shield(task), timeout=2.0)
+                except (asyncio.CancelledError, asyncio.TimeoutError):
+                    pass
+            self._background_tasks.discard(task)
+        info.background_tasks.clear()
+
+    async def _load_custom_module(self, module_name: str, info: ModuleInfo, plugin_id: str) -> None:
+        """Load a custom plugin module with live handler and keyboard hook guards."""
+        from . import keyboards as core_keyboards
+
+        kb_attrs = (
+            "get_main_reply_keyboard",
+            "get_subcategory_keyboard",
+            "_category_has_visible_buttons",
+        )
+        prev_kb_hooks = {attr: getattr(core_keyboards, attr, None) for attr in kb_attrs}
+        start_time = time.time()
+        rss_before = self._get_process_rss()
+        try:
+            module = self._import_configured_module(module_name)
+            if not info.handlers_registered:
+                if hasattr(module, "register_handlers"):
+                    guarded_dp = _CustomPluginDispatcher(self._dp, plugin_id)
+                    module.register_handlers(guarded_dp)
+                info.handlers_registered = True
+
+            for attr, prev_fn in prev_kb_hooks.items():
+                current_fn = getattr(core_keyboards, attr, None)
+                if prev_fn is not None and current_fn is not None and current_fn is not prev_fn:
+                    setattr(core_keyboards, attr, _wrap_keyboard_hook(plugin_id, current_fn, prev_fn))
+
+            self._start_module_background_tasks(module, info)
+            info.state = ModuleState.LOADED
+            info.enabled = True
+            info.last_used = time.time()
+            info.load_count += 1
+            info.last_load_time_ms = (time.time() - start_time) * 1000
+            info.rss_delta_bytes = self._get_process_rss() - rss_before
+            logging.info("🧩 Custom plugin %s loaded and enabled.", module_name)
+        except Exception as e:
+            info.state = ModuleState.UNLOADED
+            logging.error(f"  ❌ Failed to load custom plugin {module_name}: {e}", exc_info=True)
+
+    async def set_module_enabled(self, module_name: str, enabled: bool) -> bool:
+        """Enable or disable a custom bot module at runtime without restarting."""
+        plugin_id = plugin_id_for_bot_module(module_name)
+        if not plugin_id:
+            return False
+
+        if module_name not in self._modules:
+            if not self._ensure_custom_module_import_registered(module_name):
+                return False
+            self._modules[module_name] = ModuleInfo(
+                name=module_name,
+                tier=ModuleTier.ON_DEMAND,
+                state=ModuleState.DISABLED if not enabled else ModuleState.UNLOADED,
+                enabled=bool(enabled),
+            )
+            self._locks[module_name] = asyncio.Lock()
+
+        info = self._modules[module_name]
+        async with self._locks[module_name]:
+            info.enabled = bool(enabled)
+            if enabled:
+                if not info.handlers_registered:
+                    await self._load_custom_module(module_name, info, plugin_id)
+                else:
+                    module = sys.modules.get(module_name)
+                    if module is None:
+                        module = self._import_configured_module(module_name)
+                    self._start_module_background_tasks(module, info)
+                    info.state = ModuleState.LOADED
+                    info.last_used = time.time()
+                logging.info("🧩 Custom plugin %s enabled.", module_name)
+            else:
+                await self._stop_module_background_tasks(info)
+                info.state = ModuleState.DISABLED
+                logging.info("🧩 Custom plugin %s disabled.", module_name)
+        return True
 
     def _import_configured_module(self, module_name):
         if module_name not in self._module_imports:
@@ -474,6 +715,8 @@ class ModuleOrchestrator:
                 await asyncio.sleep(60)  # Check every 60 seconds
                 now = time.time()
                 for module_name, info in self._modules.items():
+                    if plugin_id_for_bot_module(module_name) is not None:
+                        continue
                     if (
                         info.tier == ModuleTier.ON_DEMAND
                         and info.state == ModuleState.LOADED
@@ -536,7 +779,9 @@ class ModuleOrchestrator:
 
         for mod in stats["modules"]:
             name_short = mod["name"].replace("modules.", "")
-            if mod["state"] == "loaded":
+            if mod["state"] == "disabled":
+                lines.append(f"  ⛔ {name_short} (disabled)")
+            elif mod["state"] == "loaded":
                 if mod["tier"] == "always_on":
                     icon = "🟢"
                     tier_label = "always-on"

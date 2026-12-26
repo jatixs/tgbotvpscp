@@ -1,6 +1,7 @@
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from datetime import datetime, timezone
 from typing import Any
 
 from aiogram import BaseMiddleware, Bot
@@ -20,7 +21,10 @@ _last_throttle_cleanup = 0.0
 
 def _cleanup_throttle_state(now: float) -> None:
     global _last_throttle_cleanup
-    if now - _last_throttle_cleanup < THROTTLE_CLEANUP_INTERVAL and len(user_last_action_info) < MAX_TRACKED_THROTTLE_USERS:
+    if (
+        now - _last_throttle_cleanup < THROTTLE_CLEANUP_INTERVAL
+        and len(user_last_action_info) < MAX_TRACKED_THROTTLE_USERS
+    ):
         return
     _last_throttle_cleanup = now
     stale_users = [
@@ -70,7 +74,8 @@ class SpamThrottleMiddleware(BaseMiddleware):
         )
         if is_throttled:
             logging.info(
-                f"Throttling active for {user_log_str}. Action: '{current_action_key}'. Diff: {current_time - last_timestamp:.2f}s"
+                f"Throttling active for {user_log_str}. Action: '{current_action_key}'. Diff: "
+                f"{current_time - last_timestamp:.2f}s"
             )
             lang = get_user_lang(user_id)
             if last_warning_time <= last_timestamp:
@@ -101,8 +106,6 @@ class SpamThrottleMiddleware(BaseMiddleware):
         user_last_action_info[user_id] = (current_time, current_action_key)
         return await handler(event, data)
 
-from datetime import datetime, timezone
-
 
 class AutoDeleteMessageMiddleware(BaseMiddleware):
     async def __call__(
@@ -118,6 +121,7 @@ class AutoDeleteMessageMiddleware(BaseMiddleware):
             logging.debug("Unable to delete handled message", exc_info=True)
         return response
 
+
 class CallbackTTLMiddleware(BaseMiddleware):
     async def __call__(
         self,
@@ -130,17 +134,17 @@ class CallbackTTLMiddleware(BaseMiddleware):
         if str(event.data).startswith(("do_bot_update_agent:", "do_bot_update_nodes:")):
             # The one-use update plan enforces its own expiry.
             return await handler(event, data)
-            
+
         if event.message and event.message.date:
             now = datetime.now(timezone.utc)
             # Use edit_date if available so the timer resets on every menu update!
             msg_date = event.message.edit_date or event.message.date
-            
+
             if isinstance(msg_date, int) or isinstance(msg_date, float):
                 msg_date = datetime.fromtimestamp(msg_date, tz=timezone.utc)
             elif msg_date.tzinfo is None:
                 msg_date = msg_date.replace(tzinfo=timezone.utc)
-                
+
             if (now - msg_date).total_seconds() > 30:
                 lang = get_user_lang(event.from_user.id)
                 try:

@@ -30,6 +30,59 @@ def register_handlers(dp: Dispatcher):
     dp.message(I18nFilter(BUTTON_KEY))(sshlog_handler)
 
 
+async def _read_ssh_logs(lang):
+    log_file = None
+    if os.path.exists(get_host_path("/var/log/secure")):
+        log_file = get_host_path("/var/log/secure")
+    elif os.path.exists(get_host_path("/var/log/auth.log")):
+        log_file = get_host_path("/var/log/auth.log")
+    lines = []
+    src_txt = ""
+    if log_file:
+        src_txt = _("selftest_ssh_source", lang, source=os.path.basename(log_file))
+        proc = await asyncio.create_subprocess_exec(
+            "grep", "-E", "--", r"Accepted .* for .* from |Failed .* for .* from ", log_file,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        out, stderr_dummy = await proc.communicate()
+        if proc.returncode not in (0, 1):
+            raise RuntimeError(
+                f"SSH log read failed ({proc.returncode}): {stderr_dummy.decode('utf-8', 'replace').strip()}"
+            )
+        lines = out.decode("utf-8", "ignore").splitlines()[-200:]
+    else:
+        src_txt = _("selftest_ssh_source_journal", lang)
+        proc = await asyncio.create_subprocess_exec(
+            "journalctl", "-n", "200", "--no-pager", "-o", "short-iso", "_COMM=sshd", "+", "_COMM=sshd-session",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        out, stderr_dummy = await proc.communicate()
+        if proc.returncode != 0:
+            raise RuntimeError(
+                f"SSH journal read failed ({proc.returncode}): {stderr_dummy.decode('utf-8', 'replace').strip()}"
+            )
+        lines = out.decode("utf-8", "ignore").split("\n")
+    return lines, src_txt
+
+
+def _parse_ssh_time(line):
+    dt = None
+    match_iso = re.search("(\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}:\\d{2})", line)
+    match_sys = re.search("(\\w{3}\\s+\\d{1,2}\\s+\\d{2}:\\d{2}:\\d{2})", line)
+    try:
+        if match_iso:
+            dt = datetime.fromisoformat(match_iso.group(1))
+        elif match_sys:
+            dt = datetime.strptime(match_sys.group(1), "%b %d %H:%M:%S")
+            dt = dt.replace(year=datetime.now().year)
+    except Exception as e:
+        logging.debug(f"SSH log date parse error: {e}")
+        return None
+    return dt
+
+
 async def sshlog_handler(message: types.Message):
     user_id = message.from_user.id
     chat_id = message.chat.id
@@ -42,35 +95,7 @@ async def sshlog_handler(message: types.Message):
     sent = await message.answer(_("sshlog_searching", lang))
     LAST_MESSAGE_IDS.setdefault(user_id, {})[command] = sent.message_id
     try:
-        log_file = None
-        if os.path.exists(get_host_path("/var/log/secure")):
-            log_file = get_host_path("/var/log/secure")
-        elif os.path.exists(get_host_path("/var/log/auth.log")):
-            log_file = get_host_path("/var/log/auth.log")
-        lines = []
-        src_txt = ""
-        if log_file:
-            src_txt = _("selftest_ssh_source", lang, source=os.path.basename(log_file))
-            proc = await asyncio.create_subprocess_exec(
-                "grep", "-E", "--", r"Accepted .* for .* from |Failed .* for .* from ", log_file,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            out, stderr_dummy = await proc.communicate()
-            if proc.returncode not in (0, 1):
-                raise RuntimeError(f"SSH log read failed ({proc.returncode}): {stderr_dummy.decode('utf-8', 'replace').strip()}")
-            lines = out.decode("utf-8", "ignore").splitlines()[-200:]
-        else:
-            src_txt = _("selftest_ssh_source_journal", lang)
-            proc = await asyncio.create_subprocess_exec(
-                "journalctl", "-n", "200", "--no-pager", "-o", "short-iso", "_COMM=sshd", "+", "_COMM=sshd-session",
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            out, stderr_dummy = await proc.communicate()
-            if proc.returncode != 0:
-                raise RuntimeError(f"SSH journal read failed ({proc.returncode}): {stderr_dummy.decode('utf-8', 'replace').strip()}")
-            lines = out.decode("utf-8", "ignore").split("\n")
+        lines, src_txt = await _read_ssh_logs(lang)
         entries = []
         count = 0
         tz = get_server_timezone_label()
@@ -79,18 +104,7 @@ async def sshlog_handler(message: types.Message):
                 break
             if "sshd" not in line:
                 continue
-            dt = None
-            match_iso = re.search("(\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}:\\d{2})", line)
-            match_sys = re.search("(\\w{3}\\s+\\d{1,2}\\s+\\d{2}:\\d{2}:\\d{2})", line)
-            try:
-                if match_iso:
-                    dt = datetime.fromisoformat(match_iso.group(1))
-                elif match_sys:
-                    dt = datetime.strptime(match_sys.group(1), "%b %d %H:%M:%S")
-                    dt = dt.replace(year=datetime.now().year)
-            except Exception as e:
-                logging.debug(f"SSH log date parse error: {e}")
-                continue
+            dt = _parse_ssh_time(line)
             if not dt:
                 continue
             key = None

@@ -1,4 +1,7 @@
 import asyncio
+import json
+import time
+from pathlib import Path
 import logging
 import os
 import re
@@ -162,9 +165,16 @@ async def run_command(*args):
                 "sudo", "/opt/tg-bot/scripts/update_os.sh",
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             )
-        elif program == "sudo" and len(args) in (4, 5) and args[1] == "DEBIAN_FRONTEND=noninteractive" and args[2] == "apt":
+        elif (
+            program == "sudo"
+            and len(args) in (4, 5)
+            and args[1] == "DEBIAN_FRONTEND=noninteractive"
+            and args[2] == "apt"
+        ):
             proc = await _run_apt(False, args[3])
-        elif program == "nsenter" and len(args) in (13, 14) and args[10:12] == ("DEBIAN_FRONTEND=noninteractive", "apt"):
+        elif (
+            program == "nsenter" and len(args) in (13, 14) and args[10:12] == ("DEBIAN_FRONTEND=noninteractive", "apt")
+        ):
             proc = await _run_apt(True, args[12])
         else:
             raise ValueError(f"Unsupported command: {args!r}")
@@ -277,6 +287,48 @@ async def get_update_info():
         return ("Error", "Error", "main", False)
 
 
+async def _backup_before_update(branch):
+    # A fetch must not turn upstream changes into local edits.
+    try:
+        from core.integrity import backup_modified_files
+        success, backup_dir, backed_up = await asyncio.to_thread(
+            backup_modified_files, repo_root=config.BASE_DIR, branch=branch,
+        )
+        if not success:
+            raise RuntimeError("Could not back up modified files")
+        if backed_up:
+            logging.info(f"Created pre-update backup of {len(backed_up)} modified files in {backup_dir}")
+    except Exception as be:
+        raise RuntimeError(f"Pre-update backup failed; update cancelled: {be}") from be
+
+
+def docker_update_notice(lang):
+    if lang == "en":
+        return "Run deploy_en.sh on the Docker host and select Update agent."
+    return "На сервере Docker запустите deploy.sh и выберите «Обновить агента»."
+
+
+async def _legacy_update(commit, previous_commit):
+    """Compatibility for old units until the host installer registers the guard."""
+    code, _, err = await run_command("git", "reset", "--hard", commit)
+    if code != 0:
+        raise RuntimeError(f"Git reset failed: {err}")
+    code, _, err = await run_command(
+        sys.executable, "-m", "pip", "install", "--upgrade", "-r", "requirements.txt"
+    )
+    failure = "Dependency installation failed"
+    if code == 0:
+        failure = "Failed to record installed revision"
+        code, _, err = await run_command("git", "update-ref", "refs/tgbot/installed", commit)
+    if code != 0:
+        if previous_commit:
+            rollback, _, rollback_error = await run_command("git", "reset", "--hard", previous_commit)
+            if rollback != 0:
+                logging.error("Could not restore the agent revision: %s", rollback_error)
+        raise RuntimeError(f"{failure}: {err}")
+
+
+
 async def execute_bot_update(
     branch: str,
     restart_source: str = "unknown",
@@ -284,6 +336,8 @@ async def execute_bot_update(
     node_ids: tuple[int, ...] = (),
     user_id: int = config.ADMIN_USER_ID,
 ) -> int:
+    if DEPLOY_MODE == "docker":
+        raise RuntimeError(docker_update_notice(getattr(config, "DEFAULT_LANGUAGE", "ru")))
     if node_ids and user_id != config.ADMIN_USER_ID:
         raise PermissionError("Only the main administrator can update node clients")
     if node_updates.agent_update_lock.locked() or shared_state.IS_RESTARTING:
@@ -303,35 +357,25 @@ async def execute_bot_update(
         if code != 0:
             raise RuntimeError(f"Git fetch failed: {err}")
 
-        # Back up local changes against the fetched target before any reset.
-        try:
-            from core.integrity import backup_modified_files
-            success, backup_dir, backed_up = await asyncio.to_thread(
-                backup_modified_files, repo_root=config.BASE_DIR, branch=branch,
-            )
-            if not success:
-                raise RuntimeError("Could not back up modified files")
-            if backed_up:
-                logging.info(f"Created pre-update backup of {len(backed_up)} modified files in {backup_dir}")
-        except Exception as be:
-            raise RuntimeError(f"Pre-update backup failed; update cancelled: {be}") from be
+        await _backup_before_update(branch)
 
-        code, commit, err = await run_command("git", "rev-parse", "--verify", f"refs/remotes/origin/{branch}^{{commit}}")
+        code, commit, err = await run_command(
+            "git", "rev-parse", "--verify", f"refs/remotes/origin/{branch}^{{commit}}"
+        )
         if code != 0 or not node_updates.COMMIT.fullmatch(commit):
             raise RuntimeError(f"Could not resolve the update revision: {err}")
         previous_commit = await node_updates.read_agent_commit()
-        code, _, err = await run_command("git", "reset", "--hard", commit)
-        if code != 0:
-            raise RuntimeError(f"Git reset failed: {err}")
-        code, _, err = await run_command(
-            sys.executable, "-m", "pip", "install", "--upgrade", "-r", "requirements.txt"
-        )
-        if code != 0:
-            if previous_commit:
-                rollback, _, rollback_error = await run_command("git", "reset", "--hard", previous_commit)
-                if rollback != 0:
-                    logging.error("Could not restore the agent revision: %s", rollback_error)
-            raise RuntimeError(f"Dependency installation failed: {err}")
+        if os.environ.get("TGBOT_GUARD") == "agent":
+            if not previous_commit or not node_updates.COMMIT.fullmatch(previous_commit):
+                raise RuntimeError("Cannot determine installed revision")
+            request = Path(config.BASE_DIR) / ".next-release"
+            temporary = request.with_suffix(".tmp")
+            temporary.write_text(json.dumps({
+                "previous": previous_commit, "commit": commit, "expires": time.time() + 600,
+            }), encoding="ascii")
+            temporary.replace(request)
+        else:
+            await _legacy_update(commit, previous_commit)
         os.makedirs(os.path.dirname(RESTART_FLAG_FILE), exist_ok=True)
         with open(RESTART_FLAG_FILE, "w", encoding="utf-8") as f:
             f.write(restart_source)
@@ -367,8 +411,8 @@ async def auto_update_checker(bot: Bot):
                 log_ru = await get_changelog_entry(branch, "ru")
                 log_en = await get_changelog_entry(branch, "en")
 
-                def get_log_for_lang(l):
-                    return log_en if l == "en" else log_ru
+                def get_log_for_lang(lang):
+                    return log_en if lang == "en" else log_ru
 
                 warning = (
                     _("bot_update_docker_warning", config.DEFAULT_LANGUAGE)
@@ -554,6 +598,9 @@ async def run_bot_update(callback: types.CallbackQuery):
         return
     action, _separator, value = callback.data.partition(":")
     node_ids = ()
+    if DEPLOY_MODE == "docker":
+        await callback.answer(docker_update_notice(lang), show_alert=True)
+        return
     if action in {"do_bot_update_agent", "do_bot_update_nodes"}:
         plan = node_updates.consume(value, user_id)
         if not plan:
@@ -578,11 +625,27 @@ async def run_bot_update(callback: types.CallbackQuery):
             token = plan["token"]
             await callback.message.edit_text(
                 prompt,
-                reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                    [InlineKeyboardButton(text=_("btn_update_agent_and_nodes", lang), callback_data=f"do_bot_update_nodes:{token}", style="success")],
-                    [InlineKeyboardButton(text=_("btn_update_agent_only", lang), callback_data=f"do_bot_update_agent:{token}")],
-                    [InlineKeyboardButton(text=_("btn_cancel", lang), callback_data="back_to_menu", style="danger")],
-                ]),
+                reply_markup=InlineKeyboardMarkup(
+                    inline_keyboard=[
+                        [
+                            InlineKeyboardButton(
+                                text=_("btn_update_agent_and_nodes", lang),
+                                callback_data=f"do_bot_update_nodes:{token}",
+                                style="success",
+                            )
+                        ],
+                        [
+                            InlineKeyboardButton(
+                                text=_("btn_update_agent_only", lang), callback_data=f"do_bot_update_agent:{token}"
+                            )
+                        ],
+                        [
+                            InlineKeyboardButton(
+                                text=_("btn_cancel", lang), callback_data="back_to_menu", style="danger"
+                            )
+                        ],
+                    ]
+                ),
                 parse_mode="HTML",
             )
             await callback.answer()
@@ -599,7 +662,7 @@ async def run_bot_update(callback: types.CallbackQuery):
         queued = await execute_bot_update(
             branch, restart_source=restart_token, node_ids=node_ids, user_id=user_id,
         )
-        message = _("bot_update_success", lang)
+        message = _("bot_update_start" if os.environ.get("TGBOT_GUARD") else "bot_update_success", lang)
         if node_ids:
             message += "\n" + _("node_client_update_queued", lang, count=queued, total=len(node_ids))
         await callback.message.edit_text(message, parse_mode="HTML")

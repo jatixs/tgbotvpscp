@@ -1,5 +1,7 @@
 # 📘 Архитектура проекта: VPS Manager Telegram Bot
 
+[English](ARCHITECTURE.en.md) · [История изменений](CHANGELOG.md) · [Центр операций](OPERATIONS.md)
+
 ## 🎯 Обзор системы
 
 **VPS Manager Telegram Bot** — это профессиональная система управления инфраструктурой, построенная на современной асинхронной архитектуре. Проект реализует паттерн **Агент-Клиент**, где центральный бот управляет сетью удаленных серверов через унифицированный API.
@@ -100,7 +102,8 @@ core/
 ├── nodes_db.py             # База данных нод (Tortoise ORM)
 ├── metrics_history.py      # История метрик для графиков (3 мин … 7 дней)
 ├── models.py               # ORM модели
-├── orchestrator.py         # Memory Orchestrator (Lazy Loading / GC)
+├── orchestrator.py         # Memory Orchestrator (Lazy Loading / GC / горячие плагины)
+├── plugins.py              # Реестр плагинов custom/ и синхронное переключение
 ├── shared_state.py         # Глобальное состояние (in-memory)
 ├── tasks.py                # Фоновые задачи (мониторинг, очистка)
 ├── web/                    # 🌐 Веб-сервер (подробнее ниже)
@@ -157,6 +160,7 @@ core/
 - `save_encrypted_json()` — Сохранение с Fernet шифрованием
 - `save_system_config()` — Запись системных настроек
 - `save_keyboard_config()` — Конфигурация клавиатуры
+- `save_plugins_config()` / `is_plugin_enabled()` — Состояние кастомных плагинов (`plugins_config` в `bot.db`)
 - `setup_logging()` — Настройка логирования (Debug/Release)
 
 ---
@@ -219,6 +223,7 @@ STRINGS = {
 - `get_subcategory_keyboard(category, user_id)` — Подменю категории
 - `get_manage_users_keyboard()` — Управление пользователями
 - `get_keyboard_settings_inline()` — Настройка видимости кнопок
+- `get_plugins_settings_inline()` — Включение/отключение плагинов из `custom/` (admin/root)
 
 **Адаптивность:** Кнопки автоматически скрываются/показываются в зависимости от:
 - Роли пользователя (Root/Admin/User)
@@ -302,7 +307,9 @@ STRINGS = {
 #### **nodes_db.py** — База данных нод
 **Назначение:** Управление удаленными серверами через Tortoise ORM
 
-**ORM:** Tortoise ORM + SQLite (`config/nodes.db`)
+**ORM:** Tortoise ORM + SQLite (`config/node.db`).
+
+При первом запуске с прежней базой `config/nodes.db` функция `migrate_nodes_database()` переносит записи из WAL в основной файл, проверяет целостность и создаёт `config/nodes.db.pre-migration.bak`. Затем она переименовывает базу в `node.db`. Ошибка миграции прерывает запуск.
 
 **Основные функции:**
 - `init_db()` — Инициализация базы и схемы
@@ -359,6 +366,7 @@ STRINGS = {
 - Выгрузка модулей из памяти после 5 минут неактивности (Garbage Collection)
 - Защита от перегрузки оперативной памяти на слабых VPS
 - Управление зависимостями и регистрацией обработчиков (aiogram)
+- Горячее включение и отключение плагинов `custom/modules/` (`set_module_enabled`), живой фильтр хендлеров и хуков клавиатуры, остановка и перезапуск фоновых задач без перезапуска бота
 
 ---
 
@@ -460,9 +468,9 @@ streaming_routes → SSE потоки
 - `POST /api/login/password` — Вход по паролю (только ADMIN)
 - `POST /api/login/request` — Запрос magic link (отправка в Telegram)
 - `GET /api/login/magic?token=...` — Активация magic link
-- `POST /api/logout` — Выход и удаление сессии
-- `POST /api/request_reset` — Запрос сброса пароля
-- `POST /api/reset_password` — Сброс пароля по токену
+- `POST /logout` — Выход и удаление сессии
+- `POST /api/login/reset` — Запрос сброса пароля
+- `POST /api/reset/confirm` — Сброс пароля по токену
 - `GET /api/security/telegram_only_mode` — Текущее состояние режима Telegram-only
 - `POST /api/security/telegram_only_mode` — Включение/выключение режима Telegram-only
 
@@ -563,6 +571,8 @@ POST /api/logs/clear           — Очистить логи
 POST /api/settings/save        — Сохранить уведомления (алерты)
 POST /api/settings/system      — Глобальные пороги ресурсов и системные интервалы
 POST /api/settings/keyboard    — Видимость кнопок бота
+GET  /api/settings/plugins     — Список плагинов custom/, состояния и WebUI-ассеты (admin/root)
+POST /api/settings/plugins     — Включение/отключение плагинов custom/ без перезапуска (admin/root)
 POST /api/settings/metadata    — Favicon, Title, Description (SEO)
 POST /api/settings/language    — Смена языка WebUI
 
@@ -626,7 +636,7 @@ GET  /login           → login.html
 GET  /nodes           → nodes_monitor.html
 GET  /settings        → settings.html
 GET  /terminal        → terminal.html (веб-терминал)
-GET  /reset-password  → reset_password.html
+GET  /reset_password  → reset_password.html
 GET  /site.webmanifest → PWA manifest (JSON)
 ```
 
@@ -771,13 +781,20 @@ def has_subcategory() -> bool:
 - Ротация: хранение 5 последних копий, автоудаление старых
 - Восстановление и массовое удаление
 
+Модуль `core/backup_storage.py` создаёт снимки открытых баз через SQLite Backup API. При восстановлении нод принимаются `node.db` и прежнее имя `nodes.db`. Целевой файл — `config/node.db`. Пустые архивы и архивы только с `nodes.json` не восстанавливаются. Если в снимке нет таблиц или столбцов действующей схемы, сначала нужна миграция копии.
+
 ---
 
 ### 🔹 Директория `node/` — Клиент для удаленных серверов
 
 ```
 node/
-└── node.py                 # Агент для отправки метрик
+├── node.py                 # Метрики и обмен с агентом
+├── operation_journal.py    # Локальный журнал команд
+├── software_update.py      # Обновление клиента
+├── endpoint_migration.py   # Переход на HTTPS
+├── Dockerfile              # Образ клиента
+└── compose.yml             # Запуск клиента в Docker
 ```
 
 #### **node.py** — Агент ноды
@@ -791,8 +808,8 @@ node/
 - Управление сервисами на ноде (по запросу из WebUI)
 
 **Требования:**
-- Python 3.10+
-- Библиотеки: requests, psutil; PyYAML для дополнительных YAML-based checks
+- Python 3.10+ для клиента ноды. Для основного агента требуется Python 3.11+.
+- Библиотеки `requests` и `psutil`. Для проверок YAML используется `PyYAML`.
 - Доступный публичный HTTPS origin master; managed TLS дополнительно требует inbound TCP/80
 
 ---
@@ -964,12 +981,16 @@ decrypt() → AES-256-CBC + Base64
 - **xterm.js** — браузерный SSH-терминал
 ### Ключевые файлы
 
+#### **login.js**
+- Форма отправляет `user_id` и `password` на `POST /api/login/password`. С заголовком `Accept: application/json` сервер возвращает статус в JSON при успешном входе или ошибке учётных данных. Обычная HTML-форма сохраняет перенаправление.
+- После создания сессии `consume_dashboard_entry()` один раз разрешает анимацию дашборда в течение минуты. Облегчённый режим и системное ограничение движения отключают переход.
+
 #### **dashboard.js**
-- `initSSE()` — Подключение к главному SSE потоку
+- `handleSSENodesList(event)` — Подключение к главному SSE потоку
 - `initServicesSSE()` — SSE для менеджера сервисов
 - `updateAgentStatsUI()` — Обновление карточек CPU/RAM/Disk и мини-графиков
 - `renderAgentChart(series)` / `renderNodeResChart(series)` / `renderNodeNetChart(series)` — Графики по данным контроллера периода
-- `fetchNodesList()` — Рендеринг списка нод
+- `updateNodesListUI(data)` — Рендеринг списка нод
 
 #### **chart_range.js**
 - `createChartRangeController({ key, mount, canvasId, getSource, render })` — кнопка-дропдаун периода (Минуты / Часы / Дни) рядом с графиком
@@ -977,8 +998,10 @@ decrypt() → AES-256-CBC + Base64
 - Передаёт в `render` нормализованный `series` (`labels`, `cpu`, `ram`, `disk`, `rx`/`tx` в Kbps, `null` на разрывах)
 - Запоминает выбор в `localStorage` (`chartRange:<key>`), показывает индикатор «Live» для периодов ≤ 1 ч, сбрасывает зум при смене периода, останавливается при закрытии модалки или SPA-переходе
 
+Выбор интерфейса сохраняется для каждой ноды в `localStorage` по ключу `chartInterface:node_<id>`. Карточка и график используют общий выбор. Событие `storage` синхронизирует вкладки одного источника. Если замер выбранного интерфейса отсутствует, `renderNodeNetwork()` показывает «—». Выберите «Все интерфейсы», чтобы вернуться к общим счётчикам.
+
 #### **nodes_monitor.js**
-- `loadNodes()` — Загрузка нод через API
+- `connectNodesMonitorStream()` — Загрузка нод через API
 - Фильтрация: по статусу (online/offline), по CPU нагрузке
 - Поиск по имени и IP
 - Сортировка (имя, CPU, RAM, ping)
@@ -992,8 +1015,10 @@ decrypt() → AES-256-CBC + Base64
 - Смена пароля с валидацией
 - Загрузка favicon (resize → 512x512 → base64 PNG)
 - Управление пользователями, сессиями, обновлениями
+- Управление плагинами `custom/` (модалка, синхронизация с ботом, мгновенное монтирование/снятие веб-плагинов через `panel:custom-plugin-toggle`)
 
 #### **common.js**
+- Виброотклик для нажатий, переключателей и ползунков использует Telegram HapticFeedback в Mini App с API 6.1+ или `navigator.vibrate` в браузере. Уровни хранятся в `localStorage`.
 - `encrypt()` / `decrypt()` — AES-256-CBC шифрование/дешифровка
 - `animateModalOpen()` / `animateModalClose()` — Анимации модалок
 - `showNotification()` — Toast уведомления
@@ -1100,19 +1125,19 @@ CREATE INDEX idx_metric_samples_source_res_t ON metric_samples (source, res, t);
 - `core/log_maintenance.py` обслуживает непосредственно файлы `logs/bot/bot.log.*`, `logs/watchdog/watchdog.log.*` и `logs/node/node.log.*`. Поддерживаются суффиксы `YYYY-MM-DD` и положительный номер ротации, в том числе с `.gz`. Возраст определяется по `mtime`: строго старше `LOG_RETENTION_DAYS` (7 суток). Активные файлы, симлинки, вложенные каталоги, audit и каталоги бэкапов не обходятся. Это очистка истории, а не ограничение размера активного файла.
 - Задача `LogMaintenance` запускается из `bot.py` и учитывается при остановке вместе с остальными фоновыми задачами. Обход выполняется через `asyncio.to_thread`; нормальный интервал — 6 часов, после ошибки — 5 минут. GC оркестратора отвечает только за выгрузку модулей.
 - `core/telegram_runtime.py` сначала удаляет webhook, затем заполняет кэш `bot.me()`. Для каждой операции предусмотрено до 5 попыток с таймаутом 30 секунд. Повторяются сетевые ошибки, timeout, ответы 5xx и `RetryAfter`; постоянные ошибки и исчерпание попыток завершают запуск. Dispatcher запускается один раз, последующие повторы `getUpdates` выполняет aiogram. Общий SIGINT/SIGTERM отменяет главную задачу, включая подготовку; отмена polling сначала останавливает dispatcher. Сессию закрывает владелец бота.
+- При обновлении через `scripts/runtime_guard.py` агент записывает свой PID в `.release-ready` после первого успешного ответа `getUpdates`. Перед подтверждением версии скрипт наблюдает за процессом ещё пять секунд. Клиент ноды записывает PID после проверки подписанного ответа агента и сообщает `busy=true`, пока существует `.release-rollback/pending`. На подтверждение запуска отводится 120 секунд.
 - `.backups/pre_update_*` содержит копии локальных правок, а не временные файлы установки. Эти копии и legacy `.backup` автоматически не удаляются; старые копии администратор удаляет вручную после проверки нужных изменений. Они сохраняются при переустановке и исключены из Git и Docker build context. Флаг обычного рестарта не подтверждает успешное обновление и не разрешает очистку бэкапов.
 
 ## 📚 Зависимости
 
 ### Python Packages (Core)
-- `aiogram==3.x` — Telegram Bot API
+- `aiogram 3.x` — Telegram Bot API
 - `aiohttp` — Async HTTP сервер
 - `tortoise-orm` — ORM для SQLite
 - `cryptography` — Fernet шифрование
 - `argon2-cffi` — Хеширование паролей (OWASP)
 - `psutil` — Системные метрики
 - `aiosqlite` — Async SQLite
-- `python-dotenv` — Загрузка .env
 - `jinja2` — HTML шаблонизатор
 - `sentry-sdk` — Мониторинг ошибок (опционально)
 - `aerich` — Миграции БД

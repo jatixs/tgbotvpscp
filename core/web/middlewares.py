@@ -44,7 +44,11 @@ WAF_ATTACK_PATTERNS: Final[tuple[tuple[str, str], ...]] = (
     (r"\.\.\\", "PATH_TRAVERSAL"),
     (r"%2e%2e/", "PATH_TRAVERSAL"),
     (r"%2e%2e\\", "PATH_TRAVERSAL"),
-    (r"(?i)[;|]\s*(?:ls|cat|id|whoami|wget|curl|bash|sh|cmd|python3?|perl|ruby|php|nc|netcat|chmod|chown|sudo|su|rm|mv|cp|echo|tee|awk|sed|find)\b", "COMMAND_INJECTION"),
+    (
+        r"(?i)[;|]\s*(?:ls|cat|id|whoami|wget|curl|bash|sh|cmd|python3?|perl|ruby|php|nc|netcat|chmod|chown|sudo|su|"
+        r"rm|mv|cp|echo|tee|awk|sed|find)\b",
+        "COMMAND_INJECTION",
+    ),
     (r"(?i)\b(wget|curl)\s+https?://", "COMMAND_INJECTION"),
 )
 
@@ -320,7 +324,6 @@ async def waf_middleware(request: web.Request, handler: Handler) -> web.StreamRe
             if not validate_input_length(body):
                 logging.warning("WAF rejected large decoded body from IP %s", mask_sensitive_data(client_ip))
                 return web.json_response({"error": "Request too large"}, status=413)
-
 
     return await handler(request)
 

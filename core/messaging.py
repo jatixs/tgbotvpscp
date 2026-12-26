@@ -57,32 +57,7 @@ async def send_support_message(bot: Bot, user_id: int, lang: str):
         )
 
 
-async def send_alert(
-    bot: Bot,
-    message_or_func: str | Callable[[str], str],
-    alert_type: str,
-    node_token: str = None,
-    **kwargs,
-):
-    if not alert_type:
-        logging.warning("send_alert called without alert_type")
-        return
-
-    users_to_alert = []
-    for uid, cfg in ALERTS_CONFIG.items():
-        is_enabled = cfg.get(alert_type, False)
-
-        if node_token:
-            override_key = f"node_{node_token}_{alert_type}"
-            if override_key in cfg:
-                is_enabled = cfg[override_key]
-
-        if is_enabled:
-            users_to_alert.append(uid)
-
-    if not users_to_alert:
-        return
-
+def _record_web_alert(message_or_func, kwargs, node_token, alert_type):
     try:
         web_text_default = ""
         text_map = {}
@@ -118,6 +93,35 @@ async def send_alert(
             )
     except Exception as e:
         logging.error(f"Error saving web notification: {e}")
+
+
+async def send_alert(
+    bot: Bot,
+    message_or_func: str | Callable[[str], str],
+    alert_type: str,
+    node_token: str = None,
+    **kwargs,
+):
+    if not alert_type:
+        logging.warning("send_alert called without alert_type")
+        return
+
+    users_to_alert = []
+    for uid, cfg in ALERTS_CONFIG.items():
+        is_enabled = cfg.get(alert_type, False)
+
+        if node_token:
+            override_key = f"node_{node_token}_{alert_type}"
+            if override_key in cfg:
+                is_enabled = cfg[override_key]
+
+        if is_enabled:
+            users_to_alert.append(uid)
+
+    if not users_to_alert:
+        return
+
+    _record_web_alert(message_or_func, kwargs, node_token, alert_type)
     for user_id in users_to_alert:
         try:
             lang = get_user_lang(user_id)

@@ -43,7 +43,8 @@ SSE_ACCEPT_HEADER: Final[str] = "text/event-stream"
 def _build_plain_api_notice(path: str, stream_kind: str = "SSE") -> web.Response:
     message = (
         f"Это обычный HTTP/HTTPS-запрос.\n"
-        f"Маршрут {path} является внутренним {stream_kind}-endpoint и не предназначен для прямого открытия в браузере.\n"
+        f"Маршрут {path} является внутренним {stream_kind}-endpoint и не предназначен для прямого открытия в "
+        "браузере.\n"
         f"Используйте WebUI или специализированный клиент ({SSE_ACCEPT_HEADER})."
     )
     return web.Response(text=message, content_type="text/plain", status=406)
@@ -286,22 +287,25 @@ _SAVED_AUTH_PH = "*** SAVED " + "PASSWORD ***"
 _SAVED_PASSPHRASE_PLACEHOLDER = "*** SAVED " + "PASSPHRASE ***"
 _SAVED_KEY_PLACEHOLDER = "*** SAVED SECURE KEY ***"
 
+
 async def _get_top_folders() -> list[str]:
     global _cached_top_folders, _last_folder_check
     import sys
 
     import psutil
-    
-    if sys.platform == 'win32': return []
-    
+
+    if sys.platform == 'win32':
+        return []
+
     now = time.time()
-    if now - _last_folder_check < 300: # cache for 5 mins
+    if now - _last_folder_check < 300:  # cache for 5 mins
         return _cached_top_folders
-        
+
     try:
         total_disk_mb = float(psutil.disk_usage(get_host_path("/")).total) / (1024 * 1024)
-        if total_disk_mb <= 0: total_disk_mb = 1.0
-        
+        if total_disk_mb <= 0:
+            total_disk_mb = 1.0
+
         paths = sorted(
             entry.path for entry in os.scandir("/")
             if not entry.name.startswith(".") and entry.name not in {"proc", "sys", "dev", "run"}
@@ -341,8 +345,74 @@ async def _get_top_folders() -> list[str]:
     except Exception as e:
         import logging
         logging.error(f"Error getting top folders: {e}")
-        
+
     return _cached_top_folders
+
+
+def _top_disk_usage(psutil, sizeof_fmt):
+    partitions = psutil.disk_partitions(all=False)
+    disk_info = []
+    for part in partitions:
+        if part.fstype and part.fstype not in (
+            "squashfs",
+            "tmpfs",
+            "devtmpfs",
+            "overlay",
+            "shm",
+            "sysfs",
+            "proc",
+            "devpts",
+            "cgroup",
+            "cgroup2",
+        ):
+            try:
+                usage = psutil.disk_usage(get_host_path(part.mountpoint))
+                disk_info.append({
+                    "name": part.mountpoint[:15] if len(part.mountpoint) > 1 else "/",
+                    "used": usage.used,
+                    "percent": usage.percent
+                })
+            except OSError as exc:
+                logging.debug("Could not read disk usage for %s: %s", part.mountpoint, exc)
+
+    if not disk_info:
+        try:
+            usage = psutil.disk_usage(get_host_path("/"))
+            disk_info.append({"name": "/", "used": usage.used, "percent": usage.percent})
+        except OSError as exc:
+            logging.debug("Could not read disk usage for host root: %s", exc)
+
+    sorted_disks = sorted(disk_info, key=lambda d: d["used"], reverse=True)[:5]
+    return [
+        f"{d['name']} ({sizeof_fmt(d['used'])}|{d['percent']:.2f}%)"
+        for d in sorted_disks
+    ]
+
+
+def _list_processes(psutil):
+    attrs = ["pid", "name", "cmdline", "cpu_percent", "memory_percent", "memory_info"]
+
+    processes: list[dict[str, Any]] = []
+    for proc in psutil.process_iter(attrs):
+        try:
+            info = proc.info
+            name = str(info.get("name", ""))
+
+            if "python" in name.lower():
+                cmdline = info.get("cmdline", [])
+                if cmdline:
+                    cmd_str = " ".join(cmdline).lower()
+                    if "watchdog.py" in cmd_str:
+                        name = "tg-watchdog"
+                    elif "bot.py" in cmd_str or "main.py" in cmd_str:
+                        name = "tg-bot"
+
+            info["name"] = name[:15]
+            processes.append(info)
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            continue
+    return processes
+
 
 def _get_top_processes(metric: str) -> list[str]:
     import psutil
@@ -355,28 +425,7 @@ def _get_top_processes(metric: str) -> list[str]:
         return f"{num:.1f} PB"
 
     try:
-        attrs = ["pid", "name", "cmdline", "cpu_percent", "memory_percent", "memory_info"]
-
-
-        processes: list[dict[str, Any]] = []
-        for proc in psutil.process_iter(attrs):
-            try:
-                info = proc.info
-                name = str(info.get("name", ""))
-                
-                if "python" in name.lower():
-                    cmdline = info.get("cmdline", [])
-                    if cmdline:
-                        cmd_str = " ".join(cmdline).lower()
-                        if "watchdog.py" in cmd_str:
-                            name = "tg-watchdog"
-                        elif "bot.py" in cmd_str or "main.py" in cmd_str:
-                            name = "tg-bot"
-                
-                info["name"] = name[:15]
-                processes.append(info)
-            except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
-                continue
+        processes = _list_processes(psutil)
 
         def get_rss(proc: dict[str, Any]) -> str:
             mem = proc.get("memory_info")
@@ -393,7 +442,9 @@ def _get_top_processes(metric: str) -> list[str]:
             mhz = freq.current if freq else 0
             sorted_processes = sorted(processes, key=lambda p: p.get("cpu_percent", 0), reverse=True)[:5]
             return [
-                f"{p['name']} ({p.get('cpu_percent', 0) / cpu_count:.1f}%" + (f"|{get_cpu_freq(p, mhz)}" if mhz else "") + ")"
+                f"{p['name']} ({p.get('cpu_percent', 0) / cpu_count:.1f}%"
+                + (f"|{get_cpu_freq(p, mhz)}" if mhz else "")
+                + ")"
                 for p in sorted_processes
             ]
 
@@ -402,32 +453,7 @@ def _get_top_processes(metric: str) -> list[str]:
             return [f"{p['name']} ({p.get('memory_percent', 0):.1f}%|{get_rss(p)})" for p in sorted_processes]
 
         if metric == "disk":
-            partitions = psutil.disk_partitions(all=False)
-            disk_info = []
-            for part in partitions:
-                if part.fstype and part.fstype not in ('squashfs', 'tmpfs', 'devtmpfs', 'overlay', 'shm', 'sysfs', 'proc', 'devpts', 'cgroup', 'cgroup2'):
-                    try:
-                        usage = psutil.disk_usage(get_host_path(part.mountpoint))
-                        disk_info.append({
-                            "name": part.mountpoint[:15] if len(part.mountpoint) > 1 else "/",
-                            "used": usage.used,
-                            "percent": usage.percent
-                        })
-                    except OSError as exc:
-                        logging.debug("Could not read disk usage for %s: %s", part.mountpoint, exc)
-            
-            if not disk_info:
-                try:
-                    usage = psutil.disk_usage(get_host_path("/"))
-                    disk_info.append({"name": "/", "used": usage.used, "percent": usage.percent})
-                except OSError as exc:
-                    logging.debug("Could not read disk usage for host root: %s", exc)
-
-            sorted_disks = sorted(disk_info, key=lambda d: d["used"], reverse=True)[:5]
-            return [
-                f"{d['name']} ({sizeof_fmt(d['used'])}|{d['percent']:.2f}%)"
-                for d in sorted_disks
-            ]
+            return _top_disk_usage(psutil, sizeof_fmt)
 
         return []
     except Exception:
@@ -438,6 +464,104 @@ def _get_top_processes(metric: str) -> list[str]:
 async def _write_sse(response: web.StreamResponse, event: str, data: Any) -> None:
     payload = json.dumps(data)
     await response.write(f"event: {event}\ndata: {payload}\n\n".encode())
+
+
+async def _stream_agent_snapshot(response, psutil):
+    from core.utils import get_cached_agent_availability_pills
+    cached_pills, rolling_pct = get_cached_agent_availability_pills()
+
+    current_stats: dict[str, Any] = {
+        "cpu": 0,
+        "ram": 0,
+        "disk": 0,
+        "ip": encrypt_for_web(_safe_agent_ip()),
+        "ping": encrypt_for_web(_safe_agent_ping()),
+        "net_sent": 0,
+        "net_recv": 0,
+        "boot_time": 0,
+        "bot_start_time": shared_state.AGENT_BOT_START_TIME,
+        "agent_availability": {
+            "current_uptime_since": shared_state.AGENT_AVAILABILITY.get(
+                "status_since", shared_state.AGENT_BOT_START_TIME
+            ),
+            "last_downtime_at": shared_state.AGENT_AVAILABILITY.get("last_downtime_at", 0),
+            "last_reboot_at": shared_state.AGENT_AVAILABILITY.get("last_reboot_at", 0),
+            "total_online_secs": shared_state.AGENT_AVAILABILITY.get("total_online_seconds", 0),
+            "total_downtime_secs": shared_state.AGENT_AVAILABILITY.get("total_downtime_seconds", 0),
+            "internet_downtime_secs": shared_state.AGENT_AVAILABILITY.get("total_internet_downtime_seconds", 0),
+            "physical_downtime_secs": max(
+                0.0,
+                float(shared_state.AGENT_AVAILABILITY.get("total_downtime_seconds", 0))
+                - float(shared_state.AGENT_AVAILABILITY.get("total_internet_downtime_seconds", 0)),
+            ),
+            "pills": cached_pills,
+            "rolling_uptime_pct": rolling_pct,
+        },
+    }
+
+    try:
+        from modules import traffic as traffic_module
+        rx_total, tx_total = traffic_module.get_current_traffic_total()
+        net_if = psutil.net_io_counters(pernic=True)
+        network_sample_time = time.time()
+        mem = psutil.virtual_memory()
+        disk = psutil.disk_usage(get_host_path("/"))
+        freq = psutil.cpu_freq()
+        try:
+            disk_io = psutil.disk_io_counters()
+        except Exception:
+            disk_io = None
+        proc_cpu = await asyncio.to_thread(_get_top_processes, "cpu")
+        proc_ram = await asyncio.to_thread(_get_top_processes, "ram")
+        proc_disk = await _get_top_folders() or await asyncio.to_thread(_get_top_processes, "disk")
+        current_stats.update(
+            {
+                "net_sent": tx_total,
+                "net_recv": rx_total,
+                "boot_time": psutil.boot_time(),
+                "ram_total": mem.total,
+                "ram_used": mem.total - mem.available,
+                "disk_total": disk.total,
+                "disk_free": disk.free,
+                "disk_read": disk_io.read_bytes if disk_io else None,
+                "disk_write": disk_io.write_bytes if disk_io else None,
+                "disk_sample_time": time.time(),
+                "cpu_freq": freq.current if freq else 0,
+                "process_cpu": proc_cpu,
+                "process_ram": proc_ram,
+                "process_disk": proc_disk,
+                "interfaces": {key: value._asdict() for key, value in net_if.items()},
+                "network_sample_time": network_sample_time,
+            }
+        )
+    except Exception:
+        logging.debug("Agent stats collection skipped", exc_info=True)
+
+    if shared_state.AGENT_HISTORY:
+        latest = shared_state.AGENT_HISTORY[-1]
+        current_stats.update({"cpu": latest["c"], "ram": latest["r"], "swap": latest.get("swap")})
+        try:
+            current_stats["disk"] = psutil.disk_usage(get_host_path("/")).percent
+        except OSError:
+            logging.debug("Unable to refresh agent disk usage", exc_info=True)
+
+    await _write_sse(
+        response,
+        "agent_stats",
+        {"stats": current_stats, "history": list(shared_state.AGENT_HISTORY)},
+    )
+
+
+async def _wait_for_shutdown(shutdown_event, interval):
+    if not shutdown_event:
+        await asyncio.sleep(interval)
+    elif not shared_state.IS_RESTARTING:
+        try:
+            await asyncio.wait_for(shutdown_event.wait(), timeout=interval)
+            return True
+        except asyncio.TimeoutError:
+            pass
+    return False
 
 
 @routes.get("/api/events")
@@ -466,97 +590,10 @@ async def handle_sse_stream(request: web.Request) -> web.StreamResponse:
 
     try:
         while True:
-            if shared_state.IS_RESTARTING:
-                try:
-                    await response.write(b"event: shutdown\ndata: restarting\n\n")
-                except Exception:
-                    logging.debug("Unable to send shutdown event", exc_info=True)
+            if await _sse_should_stop(request, response, current_token):
                 break
 
-            try:
-                if request.transport is None or request.transport.is_closing():
-                    break
-            except Exception:
-                break
-
-            if _session_expired(current_token):
-                try:
-                    await response.write(b"event: session_status\ndata: expired\n\n")
-                    await response.drain()
-                except Exception:
-                    logging.debug("Unable to send session expiry event", exc_info=True)
-                break
-
-            from core.utils import get_cached_agent_availability_pills
-            cached_pills, rolling_pct = get_cached_agent_availability_pills()
-
-            current_stats: dict[str, Any] = {
-                "cpu": 0,
-                "ram": 0,
-                "disk": 0,
-                "ip": encrypt_for_web(_safe_agent_ip()),
-                "ping": encrypt_for_web(_safe_agent_ping()),
-                "net_sent": 0,
-                "net_recv": 0,
-                "boot_time": 0,
-                "bot_start_time": shared_state.AGENT_BOT_START_TIME,
-                "agent_availability": {
-                    "current_uptime_since": shared_state.AGENT_AVAILABILITY.get("status_since", shared_state.AGENT_BOT_START_TIME),
-                    "last_downtime_at": shared_state.AGENT_AVAILABILITY.get("last_downtime_at", 0),
-                    "last_reboot_at": shared_state.AGENT_AVAILABILITY.get("last_reboot_at", 0),
-                    "total_online_secs": shared_state.AGENT_AVAILABILITY.get("total_online_seconds", 0),
-                    "total_downtime_secs": shared_state.AGENT_AVAILABILITY.get("total_downtime_seconds", 0),
-                    "internet_downtime_secs": shared_state.AGENT_AVAILABILITY.get("total_internet_downtime_seconds", 0),
-                    "physical_downtime_secs": max(0.0, float(shared_state.AGENT_AVAILABILITY.get("total_downtime_seconds", 0)) - float(shared_state.AGENT_AVAILABILITY.get("total_internet_downtime_seconds", 0))),
-                    "pills": cached_pills,
-                    "rolling_uptime_pct": rolling_pct,
-                },
-            }
-
-            try:
-                from modules import traffic as traffic_module
-                rx_total, tx_total = traffic_module.get_current_traffic_total()
-                net_if = psutil.net_io_counters(pernic=True)
-                network_sample_time = time.time()
-                mem = psutil.virtual_memory()
-                disk = psutil.disk_usage(get_host_path("/"))
-                freq = psutil.cpu_freq()
-                proc_cpu = await asyncio.to_thread(_get_top_processes, "cpu")
-                proc_ram = await asyncio.to_thread(_get_top_processes, "ram")
-                proc_disk = await _get_top_folders() or await asyncio.to_thread(_get_top_processes, "disk")
-                current_stats.update(
-                    {
-                        "net_sent": tx_total,
-                        "net_recv": rx_total,
-                        "boot_time": psutil.boot_time(),
-                        "ram_total": mem.total,
-                        "ram_used": mem.total - mem.available,
-                        "disk_total": disk.total,
-                        "disk_free": disk.free,
-                        "cpu_freq": freq.current if freq else 0,
-                        "process_cpu": proc_cpu,
-                        "process_ram": proc_ram,
-                        "process_disk": proc_disk,
-                        "interfaces": {key: value._asdict() for key, value in net_if.items()},
-                        "network_sample_time": network_sample_time,
-                    }
-                )
-            except Exception:
-                logging.debug("Agent stats collection skipped", exc_info=True)
-
-            if shared_state.AGENT_HISTORY:
-                latest = shared_state.AGENT_HISTORY[-1]
-                current_stats.update({"cpu": latest["c"], "ram": latest["r"]})
-                try:
-                    current_stats["disk"] = psutil.disk_usage(get_host_path("/")).percent
-                except OSError:
-                    logging.debug("Unable to refresh agent disk usage", exc_info=True)
-
-            await _write_sse(
-                response,
-                "agent_stats",
-                {"stats": current_stats, "history": list(shared_state.AGENT_HISTORY)},
-            )
+            await _stream_agent_snapshot(response, psutil)
 
             all_nodes = await nodes_db.get_all_nodes()
             nodes_data: list[dict[str, Any]] = []
@@ -564,7 +601,13 @@ async def handle_sse_stream(request: web.Request) -> web.StreamResponse:
             for token, node in all_nodes.items():
                 last_seen = node.get("last_seen", 0)
                 is_restarting = node.get("is_restarting", False)
-                status = "restarting" if is_restarting else "online" if now - last_seen < current_config.NODE_OFFLINE_TIMEOUT else "offline"
+                status = (
+                    "restarting"
+                    if is_restarting
+                    else "online"
+                    if now - last_seen < current_config.NODE_OFFLINE_TIMEOUT
+                    else "offline"
+                )
                 stats = node.get("stats", {})
                 nodes_data.append(
                     {
@@ -578,8 +621,7 @@ async def handle_sse_stream(request: web.Request) -> web.StreamResponse:
                         "ram": stats.get("ram", 0),
                         "disk": stats.get("disk", 0),
                         "ping": encrypt_for_web(stats.get("ping", "")),
-                        "net_rx_speed": stats.get("net_rx_speed", 0),
-                        "net_tx_speed": stats.get("net_tx_speed", 0),
+                        **nodes_db.node_network_summary(stats),
                     }
                 )
             await _write_sse(response, "nodes_list", {"nodes": nodes_data})
@@ -590,15 +632,8 @@ async def handle_sse_stream(request: web.Request) -> web.StreamResponse:
                 get_user_notifications(user_id, get_user_lang(user_id), DEFAULT_LANGUAGE),
             )
 
-            if shutdown_event:
-                try:
-                    if not shared_state.IS_RESTARTING:
-                        await asyncio.wait_for(shutdown_event.wait(), timeout=3.0)
-                        break
-                except asyncio.TimeoutError:
-                    pass
-            else:
-                await asyncio.sleep(3)
+            if await _wait_for_shutdown(shutdown_event, 3.0):
+                break
     except asyncio.CancelledError:
         pass
     except Exception as exc:
@@ -606,6 +641,288 @@ async def handle_sse_stream(request: web.Request) -> web.StreamResponse:
             logging.error("SSE stream error: %s", exc)
 
     return response
+
+
+async def _spawn_journalctl(
+    unit_name: str | None,
+    range_flag: str,
+    range_value: str,
+):
+    host_journalctl: str | None = None
+    if DEPLOY_MODE == "docker" and current_config.INSTALL_MODE == "root":
+        if os.path.exists("/host/usr/bin/journalctl"):
+            host_journalctl = "/usr/bin/journalctl"
+        elif os.path.exists("/host/bin/journalctl"):
+            host_journalctl = "/bin/journalctl"
+    if host_journalctl and unit_name:
+        return await asyncio.create_subprocess_exec(
+            "chroot",
+            "/host",
+            host_journalctl,
+            "--no-pager",
+            "--show-cursor",
+            "-u",
+            unit_name,
+            range_flag,
+            range_value,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+    if host_journalctl:
+        return await asyncio.create_subprocess_exec(
+            "chroot",
+            "/host",
+            host_journalctl,
+            "--no-pager",
+            "--show-cursor",
+            range_flag,
+            range_value,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+    if unit_name:
+        return await asyncio.create_subprocess_exec(
+            "journalctl",
+            "--no-pager",
+            "--show-cursor",
+            "-u",
+            unit_name,
+            range_flag,
+            range_value,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+    return await asyncio.create_subprocess_exec(
+        "journalctl",
+        "--no-pager",
+        "--show-cursor",
+        range_flag,
+        range_value,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+
+
+async def _fetch_sys_logs(
+    cursor: str | None = None,
+    lines: int | None = None,
+    unit: str | None = None,
+) -> tuple[list[str], str | None]:
+    unit_name = f"{unit}.service" if unit else None
+    if cursor:
+        range_flag, range_value = "--after-cursor", cursor
+    elif lines:
+        range_flag, range_value = "-n", str(lines)
+    else:
+        range_flag, range_value = "-n", "300"
+
+    try:
+        proc = await _spawn_journalctl(unit_name, range_flag, range_value)
+        stdout, stderr = await proc.communicate()
+        if proc.returncode != 0:
+            logging.error("Journalctl error: %s", stderr.decode("utf-8", errors="ignore"))
+            return (["Error: Failed to fetch system logs"], cursor)
+
+        raw_output = stdout.decode("utf-8", errors="ignore").strip().split("\n")
+        log_lines: list[str] = []
+        new_cursor = cursor
+        for line in raw_output:
+            if line.startswith("__CURSOR="):
+                new_cursor = line.split("=", 1)[1]
+            elif line.strip().startswith("-- cursor:"):
+                continue
+            elif line:
+                log_lines.append(line)
+        return (log_lines, new_cursor)
+    except Exception as exc:
+        logging.error("Exception in _fetch_sys_logs: %s", exc)
+        return (["Error: Failed to execute log retrieval"], cursor)
+
+
+def _bot_log_history(bot_log_path) -> tuple[list[str], int]:
+    with open(bot_log_path, "r", encoding="utf-8", errors="ignore") as handle:
+        lines = list(deque(handle, 300))
+        handle.seek(0, 2)
+        return (lines, handle.tell())
+
+
+def _bot_log_updates(bot_log_path, cursor: int) -> tuple[list[str], int]:
+    new_data: list[str] = []
+    new_cursor = cursor
+    try:
+        current_size = os.path.getsize(bot_log_path)
+        if current_size < cursor:
+            cursor = 0
+        if current_size > cursor:
+            with open(bot_log_path, "r", encoding="utf-8", errors="ignore") as handle:
+                handle.seek(cursor)
+                new_data = handle.readlines()
+                new_cursor = handle.tell()
+    except Exception as exc:
+        logging.debug(f"Failed to read bot log updates: {exc}")
+    return (new_data, new_cursor)
+
+
+class _DockerLogReader:
+    def __init__(self, container):
+        self.container = container
+        self.since = 0
+        self.seen = set()
+        self.order = deque()
+
+    def read(self, *, tail: int | None = None, since: int | None = None) -> list[str]:
+        kwargs: dict[str, Any] = {"timestamps": True, "stdout": True, "stderr": True}
+        if tail is not None:
+            kwargs["tail"] = tail
+        if since is not None:
+            kwargs["since"] = since
+        output = self.container.logs(**kwargs)
+        if isinstance(output, bytes):
+            output = output.decode("utf-8", errors="replace")
+        return [line for line in output.splitlines() if line]
+
+    def new_lines(self, lines: list[str]) -> list[str]:
+        previously_seen = set(self.seen)
+        new_lines: list[str] = []
+        for line in lines:
+            if line not in previously_seen:
+                new_lines.append(line)
+                if line not in self.seen:
+                    self.seen.add(line)
+                    self.order.append(line)
+                    if len(self.order) > 1000:
+                        self.seen.discard(self.order.popleft())
+            timestamp_text = line.split(" ", 1)[0].replace("Z", "+00:00")
+            try:
+                timestamp = datetime.fromisoformat(timestamp_text).timestamp()
+                self.since = max(self.since, int(timestamp))
+            except ValueError:
+                pass
+        return new_lines
+
+    async def poll(self, history=False):
+        try:
+            opts = {"tail": 300} if history else {"since": max(0, self.since - 1)}
+            return self.new_lines(await asyncio.to_thread(self.read, **opts))
+        except Exception as exc:
+            logging.error("Error reading Docker service logs: %s", exc)
+            if history:
+                return ["Error: Docker service logs are unavailable"]
+            return ["Error: Connection to Docker service logs lost"]
+
+
+class _JournalLogReader:
+    def __init__(self, unit):
+        self.unit = unit
+        self.cursor = None
+        self.last_hash = None
+
+    async def poll(self, history=False):
+        try:
+            count = 300 if history else 10
+            lines, self.cursor = await _fetch_sys_logs(cursor=self.cursor, lines=count, unit=self.unit)
+        except Exception as exc:
+            logging.error("Error fetching system logs: %s", exc)
+            if history:
+                return ["Error: System logs temporarily unavailable"]
+            return ["Error: Connection to system logs lost"]
+        if not history and not self.cursor and lines and "Error:" not in lines[0]:
+            current_hash = hash(tuple(lines))
+            if current_hash == self.last_hash:
+                return []
+            self.last_hash = current_hash
+        return lines or []
+
+
+class _BotLogReader:
+    def __init__(self):
+        self.path = os.path.join(BASE_DIR, "logs", "bot", "bot.log")
+        self.position = 0
+
+    async def poll(self, history=False):
+        if not os.path.exists(self.path):
+            return []
+        if history:
+            try:
+                lines, self.position = await asyncio.to_thread(_bot_log_history, self.path)
+            except Exception as exc:
+                logging.error("Error reading bot history: %s", exc)
+                return []
+        else:
+            lines, self.position = await asyncio.to_thread(_bot_log_updates, self.path, self.position)
+        return [line.rstrip() for line in lines]
+
+
+async def _stream_log_updates(request, response, reader):
+    shutdown_event = request.app.get("shutdown_event")
+    current_token = request.cookies.get(COOKIE_NAME)
+    try:
+        history = await reader.poll(history=True)
+        await _write_sse(response, "logs", {"logs": history})
+        await response.drain()
+        last_activity = time.time()
+        while not await _sse_should_stop(request, response, current_token):
+            lines = await reader.poll()
+            if lines:
+                await _write_sse(response, "logs", {"logs": lines})
+                await response.drain()
+                last_activity = time.time()
+            elif time.time() - last_activity > KEEPALIVE_INTERVAL:
+                await response.write(b": keepalive\n\n")
+                await response.drain()
+                last_activity = time.time()
+            if await _wait_for_shutdown(shutdown_event, 1.0):
+                break
+    except (asyncio.CancelledError, ConnectionError):
+        pass
+    except Exception as exc:
+        if "closing transport" not in str(exc) and "'NoneType' object" not in str(exc):
+            logging.error("SSE logs error: %s", exc)
+            try:
+                await _write_sse(response, "error", {"error": "Internal Server Error"})
+            except Exception as write_exc:
+                logging.debug("Failed to write SSE logs error event: %s", write_exc)
+
+
+async def _open_log_reader(log_type, service_name, service_type):
+    docker_client = None
+    docker_container = None
+    if log_type == "service":
+        if not service_name or len(service_name) > 256 or service_type not in {"systemd", "docker"}:
+            return None, web.Response(status=400, text="Invalid service")
+        try:
+            from modules.services import get_all_available_services
+
+            available_services = await asyncio.to_thread(get_all_available_services)
+        except Exception:
+            logging.exception("Failed to load services for log stream")
+            return None, web.Response(status=500)
+        if not any(
+            service.get("type") == service_type and service.get("name") == service_name
+            for service in available_services
+        ):
+            return None, web.Response(status=404, text="Service not found")
+        if service_type == "docker":
+            try:
+                import docker
+
+                docker_client = docker.from_env()
+                docker_container = await asyncio.to_thread(
+                    docker_client.containers.get,
+                    service_name,
+                )
+            except Exception:
+                logging.exception("Failed to connect to Docker service log stream")
+                if docker_client:
+                    docker_client.close()
+                return None, web.Response(status=503, text="Docker logs unavailable")
+    elif log_type not in {"bot", "sys"}:
+        return None, web.Response(status=400, text="Invalid log type")
+    if log_type == "bot":
+        return None, _BotLogReader()
+    if docker_container is not None:
+        return docker_client, _DockerLogReader(docker_container)
+    return None, _JournalLogReader(service_name if log_type == "service" else None)
 
 
 @routes.get("/api/events/logs")
@@ -620,39 +937,9 @@ async def handle_sse_logs(request: web.Request) -> web.StreamResponse:
     log_type = request.query.get("type", "bot")
     service_name = request.query.get("service", "").strip()
     service_type = request.query.get("service_type", "systemd").strip()
-    docker_client = None
-    docker_container = None
-    if log_type == "service":
-        if not service_name or len(service_name) > 256 or service_type not in {"systemd", "docker"}:
-            return web.Response(status=400, text="Invalid service")
-        try:
-            from modules.services import get_all_available_services
-
-            available_services = await asyncio.to_thread(get_all_available_services)
-        except Exception:
-            logging.exception("Failed to load services for log stream")
-            return web.Response(status=500)
-        if not any(
-            service.get("type") == service_type and service.get("name") == service_name
-            for service in available_services
-        ):
-            return web.Response(status=404, text="Service not found")
-        if service_type == "docker":
-            try:
-                import docker
-
-                docker_client = docker.from_env()
-                docker_container = await asyncio.to_thread(
-                    docker_client.containers.get,
-                    service_name,
-                )
-            except Exception:
-                logging.exception("Failed to connect to Docker service log stream")
-                if docker_client:
-                    docker_client.close()
-                return web.Response(status=503, text="Docker logs unavailable")
-    elif log_type not in {"bot", "sys"}:
-        return web.Response(status=400, text="Invalid log type")
+    docker_client, reader = await _open_log_reader(log_type, service_name, service_type)
+    if isinstance(reader, web.Response):
+        return reader
 
     response = web.StreamResponse(status=200, reason="OK")
     response.headers["Content-Type"] = "text/event-stream"
@@ -660,326 +947,12 @@ async def handle_sse_logs(request: web.Request) -> web.StreamResponse:
     response.headers["Connection"] = "keep-alive"
     response.headers["X-Accel-Buffering"] = "no"
     response.enable_compression(False)
-    if not await _prepare_sse(response, request):
-        if docker_client:
-            docker_client.close()
-        return response
-
-    shutdown_event = request.app.get("shutdown_event")
-    host_journalctl: str | None = None
-    if DEPLOY_MODE == "docker" and current_config.INSTALL_MODE == "root":
-        if os.path.exists("/host/usr/bin/journalctl"):
-            host_journalctl = "/usr/bin/journalctl"
-        elif os.path.exists("/host/bin/journalctl"):
-            host_journalctl = "/bin/journalctl"
-
-    async def _spawn_journalctl(
-        unit_name: str | None,
-        range_flag: str,
-        range_value: str,
-    ):
-        if host_journalctl and unit_name:
-            return await asyncio.create_subprocess_exec(
-                "chroot",
-                "/host",
-                host_journalctl,
-                "--no-pager",
-                "--show-cursor",
-                "-u",
-                unit_name,
-                range_flag,
-                range_value,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-        if host_journalctl:
-            return await asyncio.create_subprocess_exec(
-                "chroot",
-                "/host",
-                host_journalctl,
-                "--no-pager",
-                "--show-cursor",
-                range_flag,
-                range_value,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-        if unit_name:
-            return await asyncio.create_subprocess_exec(
-                "journalctl",
-                "--no-pager",
-                "--show-cursor",
-                "-u",
-                unit_name,
-                range_flag,
-                range_value,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-        return await asyncio.create_subprocess_exec(
-            "journalctl",
-            "--no-pager",
-            "--show-cursor",
-            range_flag,
-            range_value,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
-
-    async def fetch_sys_logs(
-        cursor: str | None = None,
-        lines: int | None = None,
-        unit: str | None = None,
-    ) -> tuple[list[str], str | None]:
-        unit_name = f"{unit}.service" if unit else None
-        if cursor:
-            range_flag, range_value = "--after-cursor", cursor
-        elif lines:
-            range_flag, range_value = "-n", str(lines)
-        else:
-            range_flag, range_value = "-n", "300"
-
-        try:
-            proc = await _spawn_journalctl(unit_name, range_flag, range_value)
-            stdout, stderr = await proc.communicate()
-            if proc.returncode != 0:
-                logging.error("Journalctl error: %s", stderr.decode("utf-8", errors="ignore"))
-                return (["Error: Failed to fetch system logs"], cursor)
-
-            raw_output = stdout.decode("utf-8", errors="ignore").strip().split("\n")
-            log_lines: list[str] = []
-            new_cursor = cursor
-            for line in raw_output:
-                if line.startswith("__CURSOR="):
-                    new_cursor = line.split("=", 1)[1]
-                elif line.strip().startswith("-- cursor:"):
-                    continue
-                elif line:
-                    log_lines.append(line)
-            return (log_lines, new_cursor)
-        except Exception as exc:
-            logging.error("Exception in fetch_sys_logs: %s", exc)
-            return (["Error: Failed to execute log retrieval"], cursor)
-
-    def read_docker_log_lines(*, tail: int | None = None, since: int | None = None) -> list[str]:
-        kwargs: dict[str, Any] = {"timestamps": True, "stdout": True, "stderr": True}
-        if tail is not None:
-            kwargs["tail"] = tail
-        if since is not None:
-            kwargs["since"] = since
-        output = docker_container.logs(**kwargs)
-        if isinstance(output, bytes):
-            output = output.decode("utf-8", errors="replace")
-        return [line for line in output.splitlines() if line]
-
-    def add_new_docker_log_lines(lines: list[str]) -> list[str]:
-        nonlocal docker_log_since
-        previously_seen = set(docker_seen_log_lines)
-        new_lines: list[str] = []
-        for line in lines:
-            if line not in previously_seen:
-                new_lines.append(line)
-                if line not in docker_seen_log_lines:
-                    docker_seen_log_lines.add(line)
-                    docker_seen_log_order.append(line)
-                    if len(docker_seen_log_order) > 1000:
-                        docker_seen_log_lines.discard(docker_seen_log_order.popleft())
-            timestamp_text = line.split(" ", 1)[0].replace("Z", "+00:00")
-            try:
-                timestamp = datetime.fromisoformat(timestamp_text).timestamp()
-                docker_log_since = max(docker_log_since, int(timestamp))
-            except ValueError:
-                pass
-        return new_lines
-
-    bot_log_path = os.path.join(BASE_DIR, "logs", "bot", "bot.log")
-    last_pos = 0
-    sys_cursor: str | None = None
-    last_sent_lines_hash: int | None = None
-    last_activity = time.time()
-    docker_log_since = 0
-    docker_seen_log_lines: set[str] = set()
-    docker_seen_log_order: deque[str] = deque()
-
-    if log_type == "bot":
-        clean_lines: list[str] = []
-        if os.path.exists(bot_log_path):
-            try:
-                def read_history() -> tuple[list[str], int]:
-                    with open(bot_log_path, "r", encoding="utf-8", errors="ignore") as handle:
-                        lines = list(deque(handle, 300))
-                        handle.seek(0, 2)
-                        return (lines, handle.tell())
-
-                history_lines, last_pos = await asyncio.to_thread(read_history)
-                clean_lines = [line.rstrip() for line in history_lines] if history_lines else []
-            except Exception as exc:
-                logging.error("Error reading bot history: %s", exc)
-
-        try:
-            await _write_sse(response, "logs", {"logs": clean_lines})
-            await response.drain()
-            last_activity = time.time()
-        except Exception as exc:
-            if "closing transport" in str(exc):
-                return response
-            raise
-
-    elif log_type == "service" and service_type == "docker":
-        try:
-            history_lines = await asyncio.to_thread(read_docker_log_lines, tail=300)
-            history_lines = add_new_docker_log_lines(history_lines)
-        except Exception as exc:
-            logging.error("Error reading Docker service logs: %s", exc)
-            history_lines = ["Error: Docker service logs are unavailable"]
-
-        try:
-            await _write_sse(response, "logs", {"logs": history_lines})
-            await response.drain()
-            last_activity = time.time()
-        except Exception as exc:
-            if "closing transport" in str(exc):
-                docker_client.close()
-                return response
-            raise
-
-    elif log_type == "sys" or (log_type == "service" and service_type == "systemd"):
-        try:
-            history_lines, sys_cursor = await fetch_sys_logs(
-                lines=300,
-                unit=service_name if log_type == "service" and service_type == "systemd" else None,
-            )
-        except Exception as exc:
-            logging.error("Error fetching sys logs: %s", exc)
-            history_lines = ["Error: System logs temporarily unavailable"]
-
-        try:
-            await _write_sse(response, "logs", {"logs": history_lines or []})
-            await response.drain()
-            last_activity = time.time()
-        except Exception as exc:
-            if "closing transport" in str(exc):
-                return response
-            raise
-
     try:
-        while True:
-            if shared_state.IS_RESTARTING:
-                await response.write(b"event: shutdown\ndata: restarting\n\n")
-                await response.drain()
-                break
-
-            if request.transport is None or request.transport.is_closing():
-                break
-
-            current_token = request.cookies.get(COOKIE_NAME)
-            if _session_expired(current_token):
-                try:
-                    await response.write(b"event: session_status\ndata: expired\n\n")
-                    await response.drain()
-                except Exception as exc:
-                    logging.debug(f"SSE session expired write aborted: {exc}")
-                break
-
-            data_sent = False
-            if log_type == "bot" and os.path.exists(bot_log_path):
-                def read_updates(cursor: int) -> tuple[list[str], int]:
-                    new_data: list[str] = []
-                    new_cursor = cursor
-                    try:
-                        current_size = os.path.getsize(bot_log_path)
-                        if current_size < cursor:
-                            cursor = 0
-                        if current_size > cursor:
-                            with open(bot_log_path, "r", encoding="utf-8", errors="ignore") as handle:
-                                handle.seek(cursor)
-                                new_data = handle.readlines()
-                                new_cursor = handle.tell()
-                    except Exception as exc:
-                        logging.debug(f"Failed to read bot log updates: {exc}")
-                    return (new_data, new_cursor)
-
-                new_lines, last_pos = await asyncio.to_thread(read_updates, last_pos)
-                if new_lines:
-                    await _write_sse(response, "logs", {"logs": [line.rstrip() for line in new_lines]})
-                    await response.drain()
-                    data_sent = True
-
-            elif log_type == "sys" or (log_type == "service" and service_type == "systemd"):
-                try:
-                    if sys_cursor:
-                        new_lines, sys_cursor = await fetch_sys_logs(
-                            cursor=sys_cursor,
-                            unit=service_name if log_type == "service" and service_type == "systemd" else None,
-                        )
-                    else:
-                        new_lines, sys_cursor = await fetch_sys_logs(
-                            lines=10,
-                            unit=service_name if log_type == "service" and service_type == "systemd" else None,
-                        )
-                except Exception as exc:
-                    logging.error("Error streaming sys logs: %s", exc)
-                    new_lines = ["Error: Connection to system logs lost"]
-
-                if not sys_cursor and new_lines and "Error:" not in new_lines[0]:
-                    current_hash = hash(tuple(new_lines))
-                    if current_hash == last_sent_lines_hash:
-                        new_lines = []
-                    else:
-                        last_sent_lines_hash = current_hash
-
-                if new_lines:
-                    await _write_sse(response, "logs", {"logs": new_lines})
-                    await response.drain()
-                    data_sent = True
-
-            elif log_type == "service" and service_type == "docker":
-                try:
-                    new_lines = await asyncio.to_thread(
-                        read_docker_log_lines,
-                        since=max(0, docker_log_since - 1),
-                    )
-                    new_lines = add_new_docker_log_lines(new_lines)
-                except Exception as exc:
-                    logging.error("Error streaming Docker service logs: %s", exc)
-                    new_lines = ["Error: Connection to Docker service logs lost"]
-
-                if new_lines:
-                    await _write_sse(response, "logs", {"logs": new_lines})
-                    await response.drain()
-                    data_sent = True
-
-            if data_sent:
-                last_activity = time.time()
-            elif time.time() - last_activity > KEEPALIVE_INTERVAL:
-                try:
-                    await response.write(b": keepalive\n\n")
-                    await response.drain()
-                    last_activity = time.time()
-                except Exception:
-                    break
-
-            if shutdown_event:
-                try:
-                    if not shared_state.IS_RESTARTING:
-                        await asyncio.wait_for(shutdown_event.wait(), timeout=1.0)
-                        break
-                except asyncio.TimeoutError:
-                    pass
-            else:
-                await asyncio.sleep(1.0)
-    except asyncio.CancelledError:
-        pass
-    except Exception as exc:
-        if "closing transport" not in str(exc) and "'NoneType' object" not in str(exc):
-            logging.error("SSE logs error: %s", exc)
-            try:
-                await _write_sse(response, "error", {"error": "Internal Server Error"})
-            except Exception as write_exc:
-                logging.debug("Failed to write SSE logs error event: %s", write_exc)
-
-    if docker_client:
-        await asyncio.to_thread(docker_client.close)
+        if await _prepare_sse(response, request):
+            await _stream_log_updates(request, response, reader)
+    finally:
+        if docker_client:
+            await asyncio.to_thread(docker_client.close)
     return response
 
 
@@ -1034,7 +1007,13 @@ async def handle_sse_node_details(request: web.Request) -> web.StreamResponse:
             return False
         last_seen = latest.get("last_seen", 0)
         is_restarting = latest.get("is_restarting", False)
-        status = "restarting" if is_restarting else "online" if time.time() - last_seen < current_config.NODE_OFFLINE_TIMEOUT else "offline"
+        status = (
+            "restarting"
+            if is_restarting
+            else "online"
+            if time.time() - last_seen < current_config.NODE_OFFLINE_TIMEOUT
+            else "offline"
+        )
         payload = {
             "name": encrypt_for_web(latest.get("name")),
             "ip": encrypt_for_web(latest.get("ip")),
@@ -1049,7 +1028,11 @@ async def handle_sse_node_details(request: web.Request) -> web.StreamResponse:
             "availability": get_node_uptime_snapshot(latest, lang, current_config.NODE_OFFLINE_TIMEOUT, time.time()),
             "billing_amount": latest.get("billing_amount"),
             "currency": latest.get("currency", "$"),
-            "next_payment_date": latest.get("next_payment_date").isoformat() if hasattr(latest.get("next_payment_date"), "isoformat") else str(latest.get("next_payment_date")) if latest.get("next_payment_date") else None,
+            "next_payment_date": latest.get("next_payment_date").isoformat()
+            if hasattr(latest.get("next_payment_date"), "isoformat")
+            else str(latest.get("next_payment_date"))
+            if latest.get("next_payment_date")
+            else None,
         }
         try:
             await _write_sse(response, "node_details", payload)
@@ -1300,13 +1283,7 @@ async def handle_terminal_stats(request: web.Request) -> web.StreamResponse:
         return web.json_response({"error": "Internal Server Error"}, status=500)
 
 
-@routes.get("/api/terminal/ws")
-async def handle_terminal_ws(request: web.Request) -> web.StreamResponse:
-    ws_probe = web.WebSocketResponse()
-    ws_ready = ws_probe.can_prepare(request)
-    if not ws_ready.ok:
-        return _build_websocket_notice(request.path)
-
+def _terminal_origin_error(request):
     origin = request.headers.get("Origin", "")
     if origin:
         try:
@@ -1327,6 +1304,123 @@ async def handle_terminal_ws(request: web.Request) -> web.StreamResponse:
         if request_origin.netloc.lower() not in allowed_netlocs:
             logging.warning("Terminal WS origin mismatch: %s not in %s", request_origin.netloc, allowed_netlocs)
             return web.Response(status=403, text="Invalid Origin")
+    return None
+
+
+async def _terminal_parameters(message, user):
+    host = str(message.get("host", "")).strip()
+    username = str(message.get("user", "")).strip()
+    port = int(message.get("port", 22))
+    use_saved = bool(message.get("use_saved", False))
+    auth_type = str(message.get("auth_type", "password")).strip()
+    password = str(message.get("password", ""))
+    passphrase = str(message.get("passphrase", "")).strip() or (password if auth_type == "key" else "")
+    private_key = str(message.get("private_key", ""))
+    cols = int(message.get("cols", 80))
+    rows = int(message.get("rows", 24))
+
+    if use_saved and host:
+        creds = await current_config.get_bot_config("terminal_creds", {})
+        uid_str = str(user["id"])
+        if isinstance(creds, dict) and uid_str in creds and host in creds[uid_str]:
+            saved_cred = creds[uid_str][host]
+            username = username or str(saved_cred.get("user", "root"))
+            port = int(saved_cred.get("port", port))
+            auth_type = str(saved_cred.get("type", auth_type))
+            if auth_type == "password":
+                if not password or password == _SAVED_AUTH_PH:
+                    password = decrypt_data(str(saved_cred.get("password", "")))
+            else:
+                if not private_key or private_key == _SAVED_KEY_PLACEHOLDER:
+                    private_key = decrypt_data(str(saved_cred.get("private_key", "")))
+                if not passphrase or passphrase == _SAVED_PASSPHRASE_PLACEHOLDER:  # nosec B105
+                    saved_passphrase = decrypt_data(str(saved_cred.get("passphrase", "")))
+                    if saved_passphrase:
+                        passphrase = saved_passphrase
+    return host, username, port, auth_type, password, passphrase, private_key, cols, rows
+
+
+async def _configure_terminal_auth(connect_kwargs, auth_type, private_key, passphrase, password, ws_client, lang):
+    import asyncssh
+
+    if auth_type == "key" and private_key:
+        try:
+            key = asyncssh.import_private_key(private_key, passphrase=passphrase if passphrase else None)
+            connect_kwargs["client_keys"] = [key]
+        except Exception as exc:
+            exc_str = str(exc)
+            if "bcrypt" in exc_str.lower():
+                await ws_client.send_json({
+                    "type": "error",
+                    "message": _("web_terminal_err_bcrypt_required", lang)
+                })
+            else:
+                is_passphrase_needed = (
+                    "passphrase" in exc_str.lower()
+                    or "encrypted" in exc_str.lower()
+                    or "encryption" in exc_str.lower()
+                    or "cipher" in exc_str.lower()
+                )
+                if is_passphrase_needed:
+                    await ws_client.send_json({
+                        "type": "error",
+                        "code": "passphrase_required",
+                        "message": _("web_terminal_err_passphrase_required", lang)
+                    })
+                else:
+                    await ws_client.send_json(
+                        {"type": "error", "message": f"{_('web_terminal_err_invalid_key', lang)}: {exc}"}
+                    )
+            await ws_client.close()
+            return False
+    else:
+        connect_kwargs["password"] = password
+    return True
+
+
+async def _relay_terminal_input(ws_client, process):
+    async for ws_msg in ws_client:
+        if ws_msg.type == aiohttp.WSMsgType.TEXT:
+            try:
+                payload = json.loads(ws_msg.data)
+            except json.JSONDecodeError as exc:
+                logging.debug("Ignoring malformed terminal websocket message: %s", exc)
+                continue
+
+            if payload.get("type") == "data":
+                process.stdin.write(str(payload.get("data", "")))
+            elif payload.get("type") == "resize":
+                process.change_terminal_size(int(payload.get("cols", 80)), int(payload.get("rows", 24)))
+        elif ws_msg.type in {aiohttp.WSMsgType.ERROR, aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED}:
+            break
+
+
+async def _report_terminal_error(ws_client, exc, lang):
+    if not ws_client.closed:
+        try:
+            exc_str = str(exc)
+            if any(k in exc_str.lower() for k in ("passphrase", "encrypted", "cipher", "bad decrypt")):
+                await ws_client.send_json({
+                    "type": "error",
+                    "code": "passphrase_required",
+                    "message": _("web_terminal_err_passphrase_required", lang)
+                })
+            else:
+                await ws_client.send_json({"type": "error", "message": str(exc)})
+        except Exception as send_exc:
+            logging.debug("Failed to send WebSocket error message: %s", send_exc)
+
+
+@routes.get("/api/terminal/ws")
+async def handle_terminal_ws(request: web.Request) -> web.StreamResponse:
+    ws_probe = web.WebSocketResponse()
+    ws_ready = ws_probe.can_prepare(request)
+    if not ws_ready.ok:
+        return _build_websocket_notice(request.path)
+
+    error = _terminal_origin_error(request)
+    if error is not None:
+        return error
 
     user = get_current_user(request)
     if not user or not _is_admin(user):
@@ -1351,35 +1445,9 @@ async def handle_terminal_ws(request: web.Request) -> web.StreamResponse:
             await ws_client.close()
             return ws_client
 
-        host = str(message.get("host", "")).strip()
-        username = str(message.get("user", "")).strip()
-        port = int(message.get("port", 22))
-        use_saved = bool(message.get("use_saved", False))
-        auth_type = str(message.get("auth_type", "password")).strip()
-        password = str(message.get("password", ""))
-        passphrase = str(message.get("passphrase", "")).strip() or (password if auth_type == "key" else "")
-        private_key = str(message.get("private_key", ""))
-        cols = int(message.get("cols", 80))
-        rows = int(message.get("rows", 24))
-
-        if use_saved and host:
-            creds = await current_config.get_bot_config("terminal_creds", {})
-            uid_str = str(user["id"])
-            if isinstance(creds, dict) and uid_str in creds and host in creds[uid_str]:
-                saved_cred = creds[uid_str][host]
-                username = username or str(saved_cred.get("user", "root"))
-                port = int(saved_cred.get("port", port))
-                auth_type = str(saved_cred.get("type", auth_type))
-                if auth_type == "password":
-                    if not password or password == _SAVED_AUTH_PH:
-                        password = decrypt_data(str(saved_cred.get("password", "")))
-                else:
-                    if not private_key or private_key == _SAVED_KEY_PLACEHOLDER:
-                        private_key = decrypt_data(str(saved_cred.get("private_key", "")))
-                    if not passphrase or passphrase == _SAVED_PASSPHRASE_PLACEHOLDER:  # nosec B105
-                        saved_passphrase = decrypt_data(str(saved_cred.get("passphrase", "")))
-                        if saved_passphrase:
-                            passphrase = saved_passphrase
+        host, username, port, auth_type, password, passphrase, private_key, cols, rows = await _terminal_parameters(
+            message, user
+        )
 
         lang = get_user_lang(int(user["id"]))
 
@@ -1402,36 +1470,10 @@ async def handle_terminal_ws(request: web.Request) -> web.StreamResponse:
             "known_hosts": None,
         }
 
-        if auth_type == "key" and private_key:
-            try:
-                key = asyncssh.import_private_key(private_key, passphrase=passphrase if passphrase else None)
-                connect_kwargs["client_keys"] = [key]
-            except Exception as exc:
-                exc_str = str(exc)
-                if "bcrypt" in exc_str.lower():
-                    await ws_client.send_json({
-                        "type": "error",
-                        "message": _("web_terminal_err_bcrypt_required", lang)
-                    })
-                else:
-                    is_passphrase_needed = (
-                        "passphrase" in exc_str.lower()
-                        or "encrypted" in exc_str.lower()
-                        or "encryption" in exc_str.lower()
-                        or "cipher" in exc_str.lower()
-                    )
-                    if is_passphrase_needed:
-                        await ws_client.send_json({
-                            "type": "error",
-                            "code": "passphrase_required",
-                            "message": _("web_terminal_err_passphrase_required", lang)
-                        })
-                    else:
-                        await ws_client.send_json({"type": "error", "message": f"{_('web_terminal_err_invalid_key', lang)}: {exc}"})
-                await ws_client.close()
-                return ws_client
-        else:
-            connect_kwargs["password"] = password
+        if not await _configure_terminal_auth(
+            connect_kwargs, auth_type, private_key, passphrase, password, ws_client, lang
+        ):
+            return ws_client
 
         conn = await asyncssh.connect(**connect_kwargs)
         process = await conn.create_process(term_type="xterm", term_size=(cols, rows))
@@ -1442,35 +1484,10 @@ async def handle_terminal_ws(request: web.Request) -> web.StreamResponse:
             asyncio.create_task(_forward_ws_stream(process.stderr, ws_client)),
         ]
 
-        async for ws_msg in ws_client:
-            if ws_msg.type == aiohttp.WSMsgType.TEXT:
-                try:
-                    payload = json.loads(ws_msg.data)
-                except json.JSONDecodeError as exc:
-                    logging.debug("Ignoring malformed terminal websocket message: %s", exc)
-                    continue
-
-                if payload.get("type") == "data":
-                    process.stdin.write(str(payload.get("data", "")))
-                elif payload.get("type") == "resize":
-                    process.change_terminal_size(int(payload.get("cols", 80)), int(payload.get("rows", 24)))
-            elif ws_msg.type in {aiohttp.WSMsgType.ERROR, aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED}:
-                break
+        await _relay_terminal_input(ws_client, process)
     except Exception as exc:
         logging.error("Terminal websocket error: %s", exc)
-        if not ws_client.closed:
-            try:
-                exc_str = str(exc)
-                if any(k in exc_str.lower() for k in ("passphrase", "encrypted", "cipher", "bad decrypt")):
-                    await ws_client.send_json({
-                        "type": "error",
-                        "code": "passphrase_required",
-                        "message": _("web_terminal_err_passphrase_required", lang)
-                    })
-                else:
-                    await ws_client.send_json({"type": "error", "message": str(exc)})
-            except Exception as send_exc:
-                logging.debug("Failed to send WebSocket error message: %s", send_exc)
+        await _report_terminal_error(ws_client, exc, lang)
     finally:
         for task in forward_tasks:
             task.cancel()
@@ -1490,26 +1507,35 @@ async def handle_terminal_ws(request: web.Request) -> web.StreamResponse:
     return ws_client
 
 
-@routes.get("/api/events/metrics")
-async def handle_sse_metrics(request: web.Request) -> web.StreamResponse:
-    """Chart history for one source/range: a full snapshot first, then incremental points."""
-    if not _is_sse_request(request):
-        return _build_plain_api_notice(request.path)
+async def _metrics_frame(network, source, source_kind, range_key, interface, last_t):
+    await metrics_history.flush_pending()
+    if network:
+        # Revisit the previous bucket in case a late sample changed its peak.
+        tier = metrics_history.RANGES[range_key][1]
+        since = last_t - tier if last_t is not None else None
+        series = await metrics_history.query_network_series(source, range_key, interface, since)
+    else:
+        series = await metrics_history.query_series(source, range_key, last_t)
+    points = series["points"]
+    data = {"points": points, "interfaces": series["interfaces"]} if network else points
+    payload = {
+        "source": source_kind,
+        "range": series["range"],
+        "step": series["step"],
+        "span": series["span"],
+        "now": series["now"],
+        "full": last_t is None,
+        # The last bucket is re-sent on the next tick because it may still be filling up.
+        "data": encrypt_for_web(json.dumps(data, separators=(",", ":"))),
+    }
+    if points:
+        last_t = int(points[-1]["t"])
+    elif last_t is None:
+        last_t = series["now"] - series["span"]
+    return payload, last_t
 
-    user = get_current_user(request)
-    if not user:
-        return web.Response(status=401)
 
-    range_key = request.query.get("range", metrics_history.DEFAULT_RANGE)
-    if range_key not in metrics_history.RANGES:
-        return web.Response(status=400)
-
-    network = request.query.get("metric") == "network"
-    interface = request.query.get("interface", "")
-    if network and (len(interface) > 128 or "\0" in interface):
-        return web.Response(status=400)
-
-    source_kind = request.query.get("source", "agent")
+async def _resolve_metrics_source(request, source_kind):
     if source_kind == "agent":
         source = metrics_history.AGENT_SOURCE
     elif source_kind == "node":
@@ -1524,6 +1550,46 @@ async def handle_sse_metrics(request: web.Request) -> web.StreamResponse:
         source = metrics_history.node_source(node_id)
     else:
         return web.Response(status=400)
+    return source
+
+
+async def _write_metrics_frame(response, payload):
+    try:
+        await _write_sse(response, "metrics_history", payload)
+    except (ConnectionResetError, BrokenPipeError, ConnectionError):
+        return False
+    return True
+
+
+@routes.get("/api/events/metrics")
+async def handle_sse_metrics(request: web.Request) -> web.StreamResponse:
+    """Send independent snapshots and updates for up to two agent resource periods."""
+    if not _is_sse_request(request):
+        return _build_plain_api_notice(request.path)
+
+    user = get_current_user(request)
+    if not user:
+        return web.Response(status=401)
+
+    range_key = request.query.get("range", metrics_history.DEFAULT_RANGE)
+    if range_key not in metrics_history.RANGES:
+        return web.Response(status=400)
+
+    network = request.query.get("metric") == "network"
+    extra_range = request.query.get("extra_range")
+    if extra_range is not None and (
+        network or request.query.get("source", "agent") != "agent"
+        or extra_range not in metrics_history.RANGES
+    ):
+        return web.Response(status=400)
+    interface = request.query.get("interface", "")
+    if network and (len(interface) > 128 or "\0" in interface):
+        return web.Response(status=400)
+
+    source_kind = request.query.get("source", "agent")
+    source = await _resolve_metrics_source(request, source_kind)
+    if isinstance(source, web.Response):
+        return source
 
     current_token = request.cookies.get(COOKIE_NAME)
     response, prepared = await _open_sse_stream(request)
@@ -1531,52 +1597,28 @@ async def handle_sse_metrics(request: web.Request) -> web.StreamResponse:
         return response
 
     shutdown_event = request.app.get("shutdown_event")
-    interval = metrics_history.STREAM_INTERVALS.get(range_key, 10)
-    last_t: int | None = None
+    periods = [range_key]
+    if extra_range and extra_range != range_key:
+        periods.append(extra_range)
+    last_t: dict[str, int | None] = dict.fromkeys(periods)
+    due = dict.fromkeys(periods, 0.0)
     try:
         while True:
             if await _sse_should_stop(request, response, current_token):
                 break
 
-            await metrics_history.flush_pending()
-            if network:
-                # Revisit the previous bucket in case a late sample changed its peak.
-                tier = metrics_history.RANGES[range_key][1]
-                since = last_t - tier if last_t is not None else None
-                series = await metrics_history.query_network_series(source, range_key, interface, since)
-            else:
-                series = await metrics_history.query_series(source, range_key, last_t)
-            points = series["points"]
-            data = {"points": points, "interfaces": series["interfaces"]} if network else points
-            payload = {
-                "source": source_kind,
-                "range": series["range"],
-                "step": series["step"],
-                "span": series["span"],
-                "now": series["now"],
-                "full": last_t is None,
-                # The last bucket is re-sent on the next tick because it may still be filling up.
-                "data": encrypt_for_web(json.dumps(data, separators=(",", ":"))),
-            }
-            if points:
-                last_t = int(points[-1]["t"])
-            elif last_t is None:
-                last_t = series["now"] - series["span"]
+            for period in periods:
+                if time.monotonic() < due[period]:
+                    continue
+                payload, last_t[period] = await _metrics_frame(
+                    network, source, source_kind, period, interface, last_t[period]
+                )
+                if not await _write_metrics_frame(response, payload):
+                    return response
+                due[period] = time.monotonic() + metrics_history.STREAM_INTERVALS.get(period, 10)
 
-            try:
-                await _write_sse(response, "metrics_history", payload)
-            except (ConnectionResetError, BrokenPipeError, ConnectionError):
+            if await _wait_for_shutdown(shutdown_event, max(0.0, min(due.values()) - time.monotonic())):
                 break
-
-            if shutdown_event:
-                try:
-                    if not shared_state.IS_RESTARTING:
-                        await asyncio.wait_for(shutdown_event.wait(), timeout=interval)
-                        break
-                except asyncio.TimeoutError:
-                    pass
-            else:
-                await asyncio.sleep(interval)
     except asyncio.CancelledError:
         pass
     except Exception as exc:

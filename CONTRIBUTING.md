@@ -27,7 +27,7 @@
 
 ## Настройка среды разработки
 
-1. **Требования**: Python 3.10 или новее.
+1. **Требования**: Python 3.11 или новее.
 2. **Клонирование репозитория**:
    ```bash
    git clone https://github.com/jatixs/tgbotvpscp.git
@@ -43,9 +43,17 @@
    pip install -r requirements.txt
    ```
 5. **Конфигурация**:
-   Не храните production secrets в dev checkout. Для локального запуска создайте собственный `.env` по переменным, которые читает `core/config.py`; файл `.env.example` в репозитории не поставляется. Используйте тестового Telegram-бота и отдельные тестовые данные.
+   Используйте отдельную копию проекта и тестового бота. Скопируйте `.env.example` в `.env`, укажите `TG_BOT_TOKEN` и числовой `TG_ADMIN_ID`. Для новой базы один раз добавьте ключ командой ниже. Для существующей базы сохраните исходный ключ. Файл содержит секреты, ограничьте к нему доступ.
+   ```bash
+   chmod 600 .env
+   python -c 'from cryptography.fernet import Fernet; print("\nDATA_ENCRYPTION_KEY=" + Fernet.generate_key().decode())' >> .env
+   ```
+   При ручном запуске передайте переменные в окружение процесса. В примере для Bash используйте только собственный проверенный файл с корректным синтаксисом оболочки. Значения с пробелами заключайте в кавычки.
 6. **Запуск бота**:
    ```bash
+   set -a
+   source .env
+   set +a
    python bot.py
    ```
 
@@ -53,9 +61,10 @@
 
 ### Стиль кода
 - Мы следуем стандартам **PEP 8**.
-- Для линтинга используется **Ruff**. Перед отправкой кода убедитесь, что он проходит проверки:
+- В CI Flake8 проверяет синтаксис и неопределённые имена.
   ```bash
-   ruff check .
+  python -m pip install flake8
+  python -m flake8 . --extend-exclude=venv,.venv --count --select=E9,F63,F7,F82 --show-source --statistics
   ```
 - Используйте аннотации типов везде, где это возможно (например: `def handler(message: types.Message) -> None:`).
 
@@ -69,8 +78,8 @@
 ### Pull Requests
 1. Сделайте Fork репозитория и создайте свою ветку от `main`.
 2. Называйте ветку логично: `feature/ваша-функция` или `bugfix/номер-issue`.
-3. Проверьте изменения: `python -m unittest discover -s tests`; для графиков — `node --test tests/test_chart_range.cjs` (Node.js 18+); для установщиков выполните `bash -n deploy.sh` и `bash -n deploy_en.sh` в Linux/macOS или Git Bash. Python-тест жизненного цикла Telegram использует установленный aiogram из `requirements.txt`, без запросов к Telegram.
-4. Обновите `docs/CHANGELOG.md`; для изменений auth, node protocol или деплоя синхронизируйте RU/EN документацию и security guidance.
+3. Запустите `python -m unittest discover -s tests -v` из корня чистой копии проекта с установленными зависимостями, Node.js 18+ и Bash. Для проверки JavaScript отдельно добавьте `-k test_02_javascript_and_spa`. Файл `tests/test_all.py` создаёт временные тесты и удаляет их после прогона. Одновременные запуски требуют отдельных копий проекта. Проверьте установщики командой `bash -n deploy.sh && bash -n deploy_en.sh`.
+4. Синхронизируйте `docs/CHANGELOG.md` и `docs/CHANGELOG.en.md`. Бот читает первый раздел вида `## [X.Y.Z]` и выводит до 3000 символов. Перед выпуском сверьте версию с обоими README. При изменениях авторизации, протокола нод или установки обновите руководства и правила безопасности на обоих языках.
 5. Откройте Pull Request!
 
 ## Переводы и локализация (i18n)

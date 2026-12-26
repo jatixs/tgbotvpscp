@@ -75,7 +75,300 @@ function createStatusSvg(state) {
     return svg;
 }
 
+let settingsEditor;
+
+function createSettingsEditor(root) {
+    const key = 'settingsLayout';
+    const ru = document.documentElement.lang === 'ru';
+    const cards = new Map();
+    const grid = document.createElement('div');
+    grid.className = 'settings-layout';
+    const toolbar = document.createElement('div');
+    toolbar.className = 'settings-layout-actions edit-panel-actions';
+    let sortable;
+    let dirty = false;
+    let custom = false;
+
+    function button(label, path, action, cls = '') {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = cls;
+        btn.title = label;
+        btn.setAttribute('aria-label', label);
+        btn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+        btn.addEventListener('click', action);
+        return btn;
+    }
+
+    for (const card of root.querySelectorAll('[data-setting]')) {
+        const id = card.dataset.setting;
+        const anchor = document.createComment(id);
+        card.before(anchor);
+        const slot = document.createElement('div');
+        slot.dataset.slot = id;
+        const title = card.querySelector('h2')?.textContent.trim().replace(/\s+/g, ' ') || id;
+        cards.set(id, {card, anchor, slot, title});
+    }
+
+    const hiddenList = document.createElement('div');
+    hiddenList.className = 'settings-hidden-list';
+    toolbar.append(hiddenList);
+    const spans = { small: 3, medium: 4, standard: 6, wide: 8, large: 12 };
+
+    // Small sections have a useful maximum width even on ultrawide displays.
+    const compact = new Set(['keyboard', 'plugins', 'sessions', 'updates', 'logs']);
+    const tall = new Set(['thresholds', 'intervals', 'notifications']);
+    function syncRows() {
+        const width = grid.clientWidth;
+        if (!width) return;
+        const minimum = 292 + parseFloat(getComputedStyle(grid).rowGap);
+        const capacity = Math.max(1, Math.floor(width / minimum));
+        const items = Array.from(grid.children)
+            .filter(slot => slot.matches('[data-slot]:not(.hidden-block, .sortable-fallback)'))
+            .map(slot => {
+                const {slot: id, currentSize: size} = slot.dataset;
+                const preferred = width * spans[size] / 12;
+                const limit = size === 'small' ? 340 : size === 'medium' ? 470 :
+                    size === 'standard' && compact.has(id) ? 540 : width;
+                return {slot, id, size, target: Math.max(minimum, Math.min(preferred, limit))};
+            });
+
+        // Choose complete rows together so the last card never inherits all spare space.
+        const plans = [];
+        plans[items.length] = {cost: 0};
+        for (let i = items.length - 1; i >= 0; i--) {
+            function consider(columns, penalty = 0) {
+                const next = i + columns.flat().length;
+                const weights = columns.map(col => Math.max(...col.map(item => item.target)));
+                const total = weights.reduce((sum, w) => sum + w, 0);
+                // Reserve a usable minimum before distributing the rest proportionally.
+                const space = Math.max(0, width - minimum * columns.length);
+                const excess = total - minimum * columns.length;
+                const widths = weights.map(w => excess > space && excess > 0
+                    ? minimum + (w - minimum) * space / excess : width * w / total);
+                const cost = plans[next].cost + penalty + widths.reduce((sum, w, j) =>
+                    sum + Math.log(w / weights[j]) ** 2, 0);
+                if (!plans[i] || cost < plans[i].cost) plans[i] = {cost, columns, widths, next};
+            }
+
+            const row = [];
+            for (const item of items.slice(i, i + capacity)) {
+                if (row.length && item.size === 'large') break;
+                row.push([item]);
+                const mixed = row.some(([c]) => tall.has(c.id)) && row.some(([c]) => compact.has(c.id));
+                consider(row.slice(), mixed ? 0.18 : 0);
+                if (item.size === 'large') break;
+            }
+            if (capacity < 2) continue;
+            // Stack two or three neighbouring short cards against one tall section.
+            for (const count of [2, 3]) {
+                const group = items.slice(i, i + count + 1);
+                if (group.length !== count + 1) continue;
+                for (const first of [true, false]) {
+                    const high = first ? group[0] : group[count];
+                    const stack = first ? group.slice(1) : group.slice(0, count);
+                    if (!tall.has(high.id) || high.size === 'large' || high.size === 'small') continue;
+                    if (!stack.every(c => compact.has(c.id) && ['small', 'medium'].includes(c.size))) continue;
+                    consider(first ? [[high], stack] : [stack, [high]], count === 3 ? 0.06 : 0.02);
+                }
+            }
+        }
+
+        // All columns in a band share the same top and bottom grid lines.
+        let top = 1;
+        for (let i = 0; i < items.length;) {
+            const {columns, widths, next} = plans[i];
+            const depth = Math.max(...columns.map(col => col.length));
+            let x = 0, used = 0;
+            columns.forEach((col, j) => {
+                x += widths[j];
+                const end = j === columns.length - 1 ? 120 : Math.round(120 * x / width);
+                for (const [index, {slot}] of col.entries()) {
+                    slot.toggleAttribute('data-spanning', depth > col.length);
+                    slot.style.gridColumn = (used + 1) + ' / ' + (end + 1);
+                    slot.style.gridRow = (top + index) + ' / span ' + (depth / col.length);
+                }
+                used = end;
+            });
+            top += depth;
+            i = next;
+        }
+    }
+
+    function refreshHidden() {
+        hiddenList.replaceChildren();
+        for (const {slot, title} of cards.values()) {
+            if (!slot.classList.contains('hidden-block')) continue;
+            const restoreButton = document.createElement('button');
+            restoreButton.type = 'button';
+            restoreButton.textContent = '+ ' + title;
+            restoreButton.onclick = () => {
+                slot.classList.remove('hidden-block');
+                dirty = true;
+                refreshHidden();
+                syncRows();
+            };
+            hiddenList.append(restoreButton);
+        }
+    }
+
+    const editor = {
+        grid,
+        sizeLabel: ru ? 'Размер' : 'Size',
+        hideLabel: ru ? 'Скрыть' : 'Hide',
+        resize(slot, size) {
+            slot.dataset.currentSize = size;
+            dirty = true;
+            syncRows();
+        },
+        hide(slot) {
+            slot.querySelector('.size-picker')?.remove();
+            slot.classList.add('hidden-block');
+            dirty = true;
+            refreshHidden();
+            syncRows();
+        },
+        move(slot, direction) {
+            const next = direction < 0 ? slot.previousElementSibling : slot.nextElementSibling;
+            if (!next) return;
+            if (direction < 0) next.before(slot);
+            else next.after(slot);
+            dirty = true;
+            syncRows();
+            slot.querySelector('.size-btn-desktop')?.focus();
+        }
+    };
+    let lastWidth = 0;
+    const observer = new ResizeObserver(([entry]) => {
+        if (entry.contentRect.width === lastWidth) return;
+        lastWidth = entry.contentRect.width;
+        syncRows();
+    });
+
+    function arrange(layout) {
+        const pending = new Map(cards);
+        function place(id, size, hidden) {
+            const item = pending.get(id);
+            if (!item) return;
+            pending.delete(id);
+            const {slot, card} = item;
+            slot.dataset.currentSize = Object.hasOwn(spans, size) ? size : 'standard';
+            slot.classList.toggle('hidden-block', hidden);
+            slot.prepend(card);
+            grid.append(slot);
+        }
+        for (const item of layout) {
+            // Previous layouts always marked log controls as a full-width row.
+            const legacyLog = item?.id === 'logs' && (item.size === 'large' || item.wide) && !item.explicitSize;
+            place(item?.id, legacyLog ? 'small' : item?.size || (item?.wide ? 'large' : 'standard'), !!item?.hidden);
+        }
+        // Pair similarly sized sections before the full-width tables.
+        for (const id of ['thresholds', 'intervals', 'sessions', 'updates', 'notifications', 'security', 'keyboard', 'plugins']) {
+            place(id, 'standard', false);
+        }
+        place('logs', 'small', false);
+        for (const id of pending.keys()) place(id, 'large', false);
+        root.style.display = 'none';
+        root.after(grid);
+        syncRows();
+        observer.observe(grid);
+    }
+
+    function restore() {
+        for (const {anchor, card} of cards.values()) anchor.after(card);
+        observer.disconnect();
+        grid.remove();
+        root.style.removeProperty('display');
+        custom = false;
+    }
+
+    function finish(reset = false) {
+        if (reset) {
+            try { localStorage.removeItem(key); } catch { /* Reset the current view anyway. */ }
+        } else if (dirty) {
+            const layout = Array.from(grid.children, el => ({
+                id: el.dataset.slot, size: el.dataset.currentSize, explicitSize: true, hidden: el.classList.contains('hidden-block')
+            }));
+            try {
+                localStorage.setItem(key, JSON.stringify(layout));
+            } catch {
+                showToast(ru ? 'Макет применён только до перезагрузки страницы' : 'Layout applied until the page reloads');
+            }
+            custom = true;
+        }
+        sortable?.destroy();
+        sortable = null;
+        toolbar.remove();
+        grid.classList.remove('edit-mode');
+        grid.querySelectorAll('.size-picker').forEach(p => p.remove());
+        for (const {card, slot} of cards.values()) {
+            card.inert = false;
+            slot.classList.remove('dashboard-block');
+        }
+        if (reset || !custom) restore();
+        dirty = false;
+        markActive(false);
+    }
+
+    function markActive(active) {
+        for (const id of ['btnEditDashboard', 'mobileEditBtn']) {
+            const btn = document.getElementById(id);
+            btn?.classList.toggle('is-active', active);
+            btn?.setAttribute('aria-pressed', active);
+        }
+    }
+
+    toolbar.append(
+        button(ru ? 'Сбросить макет' : 'Reset layout', 'M3 12a9 9 0 1 1 3 6.7 M3 5v7h7', () => finish(true), 'edit-panel-btn-reset'),
+        button(ru ? 'Сохранить макет' : 'Save layout', 'M5 12l4 4L19 6', () => finish(), 'edit-panel-btn-save')
+    );
+    try {
+        const layout = JSON.parse(localStorage.getItem(key));
+        if (Array.isArray(layout) && layout.some(item => cards.has(item?.id))) {
+            arrange(layout);
+            custom = true;
+        }
+    } catch { /* Invalid preferences leave the original markup intact. */ }
+
+    return {
+        root,
+        toggle() {
+            if (toolbar.isConnected) return finish();
+            if (!custom) arrange([]);
+            for (const {card, slot} of cards.values()) {
+                card.inert = true;
+                slot.classList.add('dashboard-block');
+            }
+            initWidgetOverlays(grid.querySelectorAll('[data-slot]'), editor);
+            grid.classList.add('edit-mode');
+            refreshHidden();
+            document.body.append(toolbar);
+            markActive(true);
+            sortable = window.Sortable?.create(grid, {
+                animation: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 240,
+                draggable: '[data-slot]', handle: '.edit-overlay', filter: 'button, .size-picker',
+                preventOnFilter: false, ghostClass: 'opacity-50',
+                onChange: syncRows,
+                onEnd(event) {
+                    if (event.oldIndex !== event.newIndex) dirty = true;
+                    syncRows();
+                }
+            });
+        },
+        destroy() {
+            observer.disconnect();
+            sortable?.destroy();
+            toolbar.remove();
+            markActive(false);
+        }
+    };
+}
+
+window.toggleSettingsEditMode = () => settingsEditor?.toggle();
+
 window.initSettings = function () {
+    const root = document.getElementById('settingsBlocksContainer');
+    if (root && settingsEditor?.root !== root) settingsEditor = createSettingsEditor(root);
     window.initGlobalLazyLoad?.();
 
     renderUsers();
@@ -83,20 +376,12 @@ window.initSettings = function () {
     initSystemSettingsTracking();
     renderKeyboardConfig();
     updateBulkButtonsUI();
+    renderPluginsConfig();
+    updatePluginsBulkButtonsUI();
     fetchSessions();
     initPushNotificationsUI();
 
     // initInputScrollLogic(); 
-
-    const input = document.getElementById('newNodeNameDash');
-    if (input) {
-        input.addEventListener('input', window.validateNodeInput);
-        input.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' && !document.getElementById('btnAddNodeDash').disabled) {
-                window.addNodeDash();
-            }
-        });
-    }
 
     const btnCheckUpdate = document.getElementById('btn-check-update');
     let btnDoUpdate = document.getElementById('btn-do-update');
@@ -720,16 +1005,18 @@ window.setDefaultFavicon = function () {
     }
 };
 
-let activeCounterRafId = null;
+const activeCounterRafIds = new Map();
 
 function animateCounter(el, start, end, duration) {
+    const key = el.id || el;
+    const prevRafId = activeCounterRafIds.get(key);
+    if (prevRafId) {
+        cancelAnimationFrame(prevRafId);
+        activeCounterRafIds.delete(key);
+    }
     if (start === end) {
         el.innerText = end;
         return;
-    }
-    if (activeCounterRafId) {
-        cancelAnimationFrame(activeCounterRafId);
-        activeCounterRafId = null;
     }
 
     const range = end - start;
@@ -744,13 +1031,13 @@ function animateCounter(el, start, end, duration) {
         el.innerText = current;
 
         if (progress < 1) {
-            activeCounterRafId = window.requestAnimationFrame(step);
+            activeCounterRafIds.set(key, window.requestAnimationFrame(step));
         } else {
             el.innerText = end;
-            activeCounterRafId = null;
+            activeCounterRafIds.delete(key);
         }
-    };
-    activeCounterRafId = window.requestAnimationFrame(step);
+    }
+    activeCounterRafIds.set(key, window.requestAnimationFrame(step));
 }
 
 const initialConfig = {
@@ -1276,7 +1563,7 @@ function createNodeRow(n) {
 function renderNodes() {
     const tbody = document.getElementById('nodesTableBody');
     const section = document.getElementById('nodesSection');
-    if (window.NODES_DATA === null) return;
+    if (!section || !tbody || !Array.isArray(window.NODES_DATA)) return;
     section.classList.remove('hidden');
 
     if (window.NODES_DATA.length > 0) {
@@ -2156,7 +2443,7 @@ function renderKeyboardPreview() {
         startVal = parseInt(prevEl.innerText) || 0;
     }
 
-    window.setSafeHTML(container, `<span class="px-3 py-1 rounded-full bg-green-100 dark:bg-green-500/20 text-green-700 dark:text-green-300 text-xs font-bold border border-green-200 dark:border-green-500/20">${activeText} <span id="kbActiveCount">${startVal}</span> / ${totalAll}</span>`);
+    window.setSafeHTML(container, `<span class="px-3 py-1 rounded-full bg-green-100 dark:bg-green-500/20 text-green-700 dark:text-green-300 text-xs font-bold border border-green-200 dark:border-green-500/20 whitespace-nowrap">${activeText} <span id="kbActiveCount">${startVal}</span> / ${totalAll}</span>`);
 
     const countEl = document.getElementById('kbActiveCount');
     if (countEl) {
@@ -2551,6 +2838,627 @@ window.disableAllKeyboard = async function () {
     setTimeout(() => {
         animateBulkButton(btnId, 'default', originalText);
         updateBulkButtonsUI();
+    }, 1500);
+};
+
+const pluginCategories = {
+    bot_modules: {
+        titleKey: 'plugins_cat_bot_modules',
+        iconClass: 'icon-puzzle'
+    },
+    web_routes: {
+        titleKey: 'plugins_cat_web_routes',
+        iconClass: 'icon-globe'
+    },
+    web_templates: {
+        titleKey: 'plugins_cat_web_templates',
+        iconClass: 'icon-code'
+    }
+};
+
+const SAFE_PLUGIN_ICON_CLASS_RE = /^icon-[a-z0-9-]+$/;
+const SAFE_HEX_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+
+function resolvePluginIconClass(plugin, fallbackClass) {
+    const raw = plugin && typeof plugin.icon_class === 'string' ? plugin.icon_class.trim() : '';
+    const firstToken = raw.split(/\s+/)[0] || '';
+    return SAFE_PLUGIN_ICON_CLASS_RE.test(firstToken) ? firstToken : fallbackClass;
+}
+
+function applyPluginIconColors(iconEl, plugin) {
+    const light = plugin && typeof plugin.icon_color === 'string' ? plugin.icon_color.trim() : '';
+    const dark = plugin && typeof plugin.icon_color_dark === 'string' ? plugin.icon_color_dark.trim() : '';
+    if (SAFE_HEX_COLOR_RE.test(light)) {
+        iconEl.style.setProperty('--plugin-icon-color', light);
+    }
+    if (SAFE_HEX_COLOR_RE.test(dark)) {
+        iconEl.style.setProperty('--plugin-icon-color-dark', dark);
+    }
+}
+
+function stripEmojiPrefix(text) {
+    return String(text || '')
+        .replace(/[\u2600-\u27bf\u2b50\u2b55\u23e9-\u23f3\u23f8-\u23fa\u25b6\u25c0\u2328\ud83c-\ud83e][\udc00-\udfff]?/g, '')
+        .replace(/[\u2600-\u27BF]/g, '')
+        .trim();
+}
+
+function getDiscoveredPlugins() {
+    return Array.isArray(window.PLUGINS_LIST) ? window.PLUGINS_LIST : [];
+}
+
+function isPluginEnabledState(pluginId) {
+    if (window.PLUGINS_CONFIG && Object.hasOwn(window.PLUGINS_CONFIG, pluginId)) {
+        return Boolean(Reflect.get(window.PLUGINS_CONFIG, pluginId));
+    }
+    const found = getDiscoveredPlugins().find(p => p.id === pluginId);
+    return found ? Boolean(found.enabled) : true;
+}
+
+let lastSyncedWebPluginsState = null;
+
+function snapshotWebPluginsState() {
+    const snap = {};
+    getDiscoveredPlugins().forEach(plugin => {
+        if (plugin.category === 'web_routes') {
+            Reflect.set(snap, plugin.id, isPluginEnabledState(plugin.id));
+        }
+    });
+    return snap;
+}
+
+function escapeAttrSelector(value) {
+    return String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
+
+function applyCustomWebPluginsRuntime(nextConfig, webAssets) {
+    const prev = lastSyncedWebPluginsState || {};
+    const assetsMap = (webAssets && typeof webAssets === 'object') ? webAssets : {};
+    let needsFallbackReload = false;
+
+    getDiscoveredPlugins().forEach(plugin => {
+        if (plugin.category !== 'web_routes') return;
+        const pluginId = plugin.id;
+        const enabled = Object.hasOwn(nextConfig, pluginId)
+            ? Boolean(Reflect.get(nextConfig, pluginId))
+            : Boolean(plugin.enabled);
+        const wasEnabled = Object.hasOwn(prev, pluginId) ? Boolean(Reflect.get(prev, pluginId)) : enabled;
+        if (enabled === wasEnabled) return;
+
+        const selectorId = escapeAttrSelector(pluginId);
+        const assets = Object.hasOwn(assetsMap, pluginId) ? Reflect.get(assetsMap, pluginId) : null;
+        const toggleEvent = new CustomEvent('panel:custom-plugin-toggle', {
+            cancelable: true,
+            detail: { pluginId, name: plugin.name, enabled, assets }
+        });
+        const handled = !window.dispatchEvent(toggleEvent);
+
+        const taggedLinks = document.querySelectorAll(`link[data-custom-plugin="${selectorId}"]`);
+        const taggedScripts = document.querySelectorAll(`script[data-custom-plugin="${selectorId}"]`);
+
+        if (!enabled) {
+            taggedLinks.forEach(link => { link.disabled = true; });
+            document.querySelectorAll(`[data-custom-plugin="${selectorId}"]:not(link):not(script)`).forEach(el => {
+                el.remove();
+            });
+            if (!handled && taggedScripts.length > 0) {
+                needsFallbackReload = true;
+            }
+        } else {
+            taggedLinks.forEach(link => { link.disabled = false; });
+            if (assets && Array.isArray(assets.stylesheets)) {
+                assets.stylesheets.forEach(href => {
+                    if (typeof href !== 'string' || !href.startsWith('/static/')) return;
+                    const baseHref = href.split('?')[0];
+                    const existing = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).find(
+                        el => (el.getAttribute('href') || '').split('?')[0] === baseHref
+                    );
+                    if (existing) {
+                        existing.disabled = false;
+                        existing.setAttribute('data-custom-plugin', pluginId);
+                    } else {
+                        const link = document.createElement('link');
+                        link.rel = 'stylesheet';
+                        link.href = href;
+                        link.setAttribute('data-custom-plugin', pluginId);
+                        document.head.appendChild(link);
+                    }
+                });
+            }
+            if (!handled && assets && Array.isArray(assets.scripts)) {
+                assets.scripts.forEach(src => {
+                    if (typeof src !== 'string' || !src.startsWith('/static/')) return;
+                    const baseSrc = src.split('?')[0];
+                    const existing = Array.from(document.querySelectorAll('script[src]')).find(
+                        el => (el.getAttribute('src') || '').split('?')[0] === baseSrc
+                    );
+                    if (!existing) {
+                        const script = document.createElement('script');
+                        script.src = src;
+                        script.defer = true;
+                        script.setAttribute('data-custom-plugin', pluginId);
+                        document.body.appendChild(script);
+                    } else {
+                        needsFallbackReload = true;
+                    }
+                });
+            }
+        }
+    });
+
+    lastSyncedWebPluginsState = snapshotWebPluginsState();
+    if (needsFallbackReload) {
+        window.location.reload();
+    }
+}
+
+function renderPluginsConfig() {
+    if (lastSyncedWebPluginsState === null) {
+        lastSyncedWebPluginsState = snapshotWebPluginsState();
+    }
+    renderPluginsPreview();
+    renderPluginsModalContent();
+    updatePluginsDoneButtonState('default');
+}
+
+function renderPluginsPreview() {
+    const container = document.getElementById('pluginsPreview');
+    if (!container) return;
+
+    const plugins = getDiscoveredPlugins();
+    const totalAll = plugins.length;
+    const totalEnabled = plugins.filter(p => isPluginEnabledState(p.id)).length;
+    const activeText = (typeof window.I18N !== 'undefined' && window.I18N.web_plugins_active)
+        ? window.I18N.web_plugins_active
+        : 'Active:';
+    const prevEl = document.getElementById('pluginsActiveCount');
+    let startVal = 0;
+    if (prevEl) {
+        startVal = parseInt(prevEl.innerText, 10) || 0;
+    }
+
+    const badgeTone = totalAll === 0
+        ? 'bg-gray-100 dark:bg-white/10 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-white/10'
+        : totalEnabled === 0
+            ? 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400 border-red-200 dark:border-red-800'
+            : 'bg-green-100 dark:bg-green-500/20 text-green-700 dark:text-green-300 border-green-200 dark:border-green-500/20';
+
+    window.setSafeHTML(
+        container,
+        `<span class="px-3 py-1 rounded-full ${badgeTone} text-xs font-bold border whitespace-nowrap">${activeText} <span id="pluginsActiveCount">${startVal}</span> / ${totalAll}</span>`
+    );
+
+    const countEl = document.getElementById('pluginsActiveCount');
+    if (countEl) {
+        animateCounter(countEl, startVal, totalEnabled, 600);
+    }
+}
+
+function renderPluginsModalContent() {
+    const container = document.getElementById('pluginsModalContent');
+    if (!container) return;
+
+    const plugins = getDiscoveredPlugins();
+    if (plugins.length === 0) {
+        const emptyBox = document.createElement('div');
+        emptyBox.className = 'text-center py-8 px-4 rounded-xl bg-gray-50 dark:bg-black/20 border border-gray-200 dark:border-white/5';
+        const emptyText = document.createElement('p');
+        emptyText.className = 'text-sm text-gray-500 dark:text-gray-400';
+        emptyText.textContent = (typeof window.I18N !== 'undefined' && window.I18N.web_plugins_empty)
+            ? window.I18N.web_plugins_empty
+            : 'No custom plugins found in the custom/ directory.';
+        emptyBox.appendChild(emptyText);
+        container.replaceChildren(emptyBox);
+        return;
+    }
+
+    const sections = [];
+    let toggleIdx = 0;
+
+    for (const [catKey, catMeta] of Object.entries(pluginCategories)) {
+        const catPlugins = plugins.filter(p => p.category === catKey);
+        if (catPlugins.length === 0) continue;
+
+        const catTitleRaw = (typeof window.I18N !== 'undefined' && catMeta.titleKey)
+            ? Reflect.get(window.I18N, catMeta.titleKey)
+            : catKey;
+        const title = stripEmojiPrefix(catTitleRaw || catKey) || catKey;
+
+        const enabledCount = catPlugins.filter(p => isPluginEnabledState(p.id)).length;
+        const totalCount = catPlugins.length;
+        const allOn = enabledCount === totalCount;
+        const badgeColor = enabledCount === 0
+            ? 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400 hover:bg-red-200 dark:hover:bg-red-900/50'
+            : allOn
+                ? 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 hover:bg-green-200 dark:hover:bg-green-900/50'
+                : 'bg-yellow-100 dark:bg-yellow-900/30 text-yellow-700 dark:text-yellow-400 hover:bg-yellow-200 dark:hover:bg-yellow-900/50';
+
+        const catWrapper = document.createElement('div');
+        catWrapper.className = 'mb-2';
+
+        const catHeader = document.createElement('div');
+        catHeader.className = 'flex items-center justify-between mb-3';
+
+        const h4 = document.createElement('h4');
+        h4.className = 'text-sm font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider ml-1';
+        h4.textContent = title;
+        catHeader.appendChild(h4);
+
+        const toggleBtn = document.createElement('button');
+        toggleBtn.id = `plg-badge-${catKey}`;
+        toggleBtn.dataset.action = 'toggle-category-plugins';
+        toggleBtn.dataset.cat = catKey;
+        toggleBtn.className = `flex items-center justify-center gap-1.5 text-xs font-bold px-3 py-1 rounded-lg transition-all duration-200 cursor-pointer shadow-sm hover:shadow active:scale-95 select-none ${badgeColor}`;
+        toggleBtn.title = 'Toggle All';
+
+        const countSpan = document.createElement('span');
+        countSpan.textContent = `${enabledCount}/${totalCount}`;
+        toggleBtn.appendChild(countSpan);
+        toggleBtn.appendChild(createSwitchArrowsSvg());
+        catHeader.appendChild(toggleBtn);
+        catWrapper.appendChild(catHeader);
+
+        const grid = document.createElement('div');
+        grid.className = 'grid grid-cols-1 sm:grid-cols-2 gap-3';
+
+        catPlugins.forEach((plugin, idx) => {
+            const enabled = isPluginEnabledState(plugin.id);
+            const checkboxId = `plugin_toggle_${toggleIdx++}`;
+            const cleanTitle = stripEmojiPrefix(plugin.title || plugin.name) || plugin.name;
+            const isSoloRowItem = catPlugins.length % 2 === 1 && idx === catPlugins.length - 1;
+
+            const card = document.createElement('div');
+            card.className = `flex items-center justify-between bg-gray-50 dark:bg-black/20 p-3 rounded-xl hover:bg-gray-100 dark:hover:bg-black/30 transition border border-gray-200 dark:border-white/5 cursor-pointer select-none${isSoloRowItem ? ' plugin-card-full' : ''}`;
+            card.dataset.action = 'click-alert-toggle';
+            card.dataset.target = checkboxId;
+            if (plugin.rel_path || plugin.description) {
+                card.title = plugin.description ? `${plugin.description} (${plugin.rel_path})` : plugin.rel_path;
+            }
+
+            const iconLabelDiv = document.createElement('div');
+            iconLabelDiv.className = 'flex items-center gap-2 min-w-0 pr-2';
+
+            const iconEl = document.createElement('i');
+            iconEl.className = `icon plugin-icon ${resolvePluginIconClass(plugin, catMeta.iconClass)} icon-sm flex-shrink-0`;
+            applyPluginIconColors(iconEl, plugin);
+            iconLabelDiv.appendChild(iconEl);
+
+            const labelSpan = document.createElement('span');
+            labelSpan.className = 'text-sm font-medium text-gray-900 dark:text-white truncate';
+            labelSpan.title = plugin.rel_path || cleanTitle;
+            labelSpan.textContent = cleanTitle;
+            iconLabelDiv.appendChild(labelSpan);
+            card.appendChild(iconLabelDiv);
+
+            const labelEl = document.createElement('label');
+            labelEl.className = 'relative inline-flex items-center cursor-pointer flex-shrink-0';
+            labelEl.dataset.action = 'stop-propagation';
+
+            const input = document.createElement('input');
+            input.type = 'checkbox';
+            input.id = checkboxId;
+            input.className = 'sr-only peer plugin-toggle-input';
+            input.dataset.pluginId = plugin.id;
+            input.dataset.action = 'trigger-plugins-save';
+            input.checked = enabled;
+            labelEl.appendChild(input);
+
+            const slider = document.createElement('div');
+            slider.className = "w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-blue-600";
+            labelEl.appendChild(slider);
+            card.appendChild(labelEl);
+
+            grid.appendChild(card);
+        });
+
+        catWrapper.appendChild(grid);
+        sections.push(catWrapper);
+
+        const divider = document.createElement('div');
+        divider.className = 'h-px bg-gray-200 dark:bg-white/5 last:hidden';
+        sections.push(divider);
+    }
+
+    container.replaceChildren(...sections);
+}
+
+let pluginsRefreshTimer;
+let pluginsRevision = 0;
+let pluginsSaving = false;
+let pluginsQueue = Promise.resolve();
+
+async function refreshPluginsFromServer() {
+    if (pluginsSaving || document.hidden) return;
+    const revision = ++pluginsRevision;
+    try {
+        const res = await fetch('/api/settings/plugins');
+        if (!res.ok) return;
+        const payload = await res.json();
+        if (revision !== pluginsRevision || !document.getElementById('pluginsSection')) return;
+        if (JSON.stringify(payload.plugins) === JSON.stringify(window.PLUGINS_LIST) &&
+            JSON.stringify(payload.config) === JSON.stringify(window.PLUGINS_CONFIG)) return;
+        if (Array.isArray(payload.plugins)) {
+            window.PLUGINS_LIST = payload.plugins;
+        }
+        if (payload.config && typeof payload.config === 'object') {
+            window.PLUGINS_CONFIG = payload.config;
+            applyCustomWebPluginsRuntime(payload.config, payload.web_assets);
+        }
+        renderPluginsConfig();
+        updatePluginsBulkButtonsUI();
+    } catch {
+        // Ignore transient sync errors; cached SSR state remains usable.
+    }
+}
+
+window.openPluginsModal = function () {
+    const modal = document.getElementById('pluginsModal');
+    if (modal) {
+        renderPluginsModalContent();
+        updatePluginsDoneButtonState('default');
+        window.animateModalOpen(modal);
+        refreshPluginsFromServer();
+        clearInterval(pluginsRefreshTimer);
+        pluginsRefreshTimer = setInterval(refreshPluginsFromServer, 5000);
+    }
+};
+
+window.closePluginsModal = function () {
+    clearInterval(pluginsRefreshTimer);
+    const modal = document.getElementById('pluginsModal');
+    if (modal) {
+        window.animateModalClose(modal);
+    }
+};
+
+function updatePluginsDoneButtonState(state) {
+    const btn = document.getElementById('pluginsModalDoneBtn');
+    if (!btn) return;
+
+    const activeText = (typeof window.I18N !== 'undefined' && window.I18N.web_plugins_active)
+        ? window.I18N.web_plugins_active
+        : 'Active:';
+    const savingText = (typeof window.I18N !== 'undefined' && window.I18N.web_saving_btn)
+        ? window.I18N.web_saving_btn
+        : 'Saving...';
+    const savedText = (typeof window.I18N !== 'undefined' && window.I18N.web_saved_btn)
+        ? window.I18N.web_saved_btn
+        : 'Saved!';
+
+    const plugins = getDiscoveredPlugins();
+    const totalAll = plugins.length;
+    const totalEnabled = plugins.filter(p => isPluginEnabledState(p.id)).length;
+    const counterText = `${activeText} ${totalEnabled} / ${totalAll}`;
+
+    const defaultClasses = ['bg-blue-600', 'hover:bg-blue-500', 'text-white', 'shadow-blue-500/20'];
+    const savingClasses = ['bg-yellow-500', 'hover:bg-yellow-400', 'text-white', 'shadow-yellow-500/20', 'cursor-wait'];
+    const savedClasses = ['bg-green-600', 'hover:bg-green-500', 'text-white', 'shadow-green-500/20'];
+
+    btn.classList.remove(...defaultClasses, ...savingClasses, ...savedClasses);
+
+    if (state === 'saving') {
+        window.setSafeHTML(btn, `<svg class="animate-spin h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg> ${savingText}`);
+        btn.classList.add(...savingClasses);
+        btn.disabled = true;
+    } else if (state === 'saved') {
+        window.setSafeHTML(btn, `<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd" /></svg> ${savedText}`);
+        btn.classList.add(...savedClasses);
+        btn.disabled = false;
+    } else {
+        btn.innerText = counterText;
+        btn.classList.add(...defaultClasses);
+        btn.disabled = false;
+    }
+}
+
+function getPluginsBulkStatus() {
+    const plugins = getDiscoveredPlugins();
+    const total = plugins.length;
+    const enabled = plugins.filter(p => isPluginEnabledState(p.id)).length;
+    return {
+        empty: total === 0,
+        allEnabled: total > 0 && enabled === total,
+        allDisabled: total > 0 && enabled === 0
+    };
+}
+
+function updatePluginsCategoryBadges() {
+    const plugins = getDiscoveredPlugins();
+    for (const catKey of Object.keys(pluginCategories)) {
+        const badgeBtn = document.getElementById(`plg-badge-${catKey}`);
+        if (!badgeBtn) continue;
+
+        const catPlugins = plugins.filter(p => p.category === catKey);
+        if (catPlugins.length === 0) continue;
+
+        const enabledCount = catPlugins.filter(p => isPluginEnabledState(p.id)).length;
+        const totalCount = catPlugins.length;
+        const allOn = enabledCount === totalCount;
+
+        const colorClasses = [
+            'bg-red-100', 'dark:bg-red-900/30', 'text-red-700', 'dark:text-red-400', 'hover:bg-red-200', 'dark:hover:bg-red-900/50',
+            'bg-green-100', 'dark:bg-green-900/30', 'text-green-700', 'dark:text-green-400', 'hover:bg-green-200', 'dark:hover:bg-green-900/50',
+            'bg-yellow-100', 'dark:bg-yellow-900/30', 'text-yellow-700', 'dark:text-yellow-400', 'hover:bg-yellow-200', 'dark:hover:bg-yellow-900/50'
+        ];
+        badgeBtn.classList.remove(...colorClasses);
+
+        let newColorClasses = [];
+        if (enabledCount === 0) {
+            newColorClasses = ['bg-red-100', 'dark:bg-red-900/30', 'text-red-700', 'dark:text-red-400', 'hover:bg-red-200', 'dark:hover:bg-red-900/50'];
+        } else if (allOn) {
+            newColorClasses = ['bg-green-100', 'dark:bg-green-900/30', 'text-green-700', 'dark:text-green-400', 'hover:bg-green-200', 'dark:hover:bg-green-900/50'];
+        } else {
+            newColorClasses = ['bg-yellow-100', 'dark:bg-yellow-900/30', 'text-yellow-700', 'dark:text-yellow-400', 'hover:bg-yellow-200', 'dark:hover:bg-yellow-900/50'];
+        }
+        badgeBtn.classList.add(...newColorClasses);
+
+        const span = badgeBtn.querySelector('span');
+        if (span) {
+            span.innerText = `${enabledCount}/${totalCount}`;
+        }
+    }
+}
+
+function updatePluginsBulkButtonsUI() {
+    const status = getPluginsBulkStatus();
+    const btnEnable = document.getElementById('btnEnableAllPlugins');
+    const btnDisable = document.getElementById('btnDisableAllPlugins');
+
+    function setDeactivated(btn, isDeactivated) {
+        if (!btn) return;
+        if (isDeactivated) {
+            btn.classList.add('opacity-50', 'cursor-not-allowed');
+        } else {
+            btn.classList.remove('opacity-50', 'cursor-not-allowed');
+        }
+    }
+
+    setDeactivated(btnEnable, status.empty || status.allEnabled);
+    setDeactivated(btnDisable, status.empty || status.allDisabled);
+    updatePluginsCategoryBadges();
+}
+
+function triggerPluginsSave(changes) {
+    // Send only the requested keys so an older browser tab cannot undo Telegram changes.
+    const revision = ++pluginsRevision;
+    pluginsSaving = true;
+    Object.assign(window.PLUGINS_CONFIG, changes);
+    renderPluginsPreview();
+    updatePluginsBulkButtonsUI();
+    updatePluginsDoneButtonState('saving');
+
+    pluginsQueue = pluginsQueue.then(async () => {
+        try {
+            const res = await fetch('/api/settings/plugins', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(changes)
+            });
+            if (!res.ok) throw new Error('Plugin settings update failed');
+            const payload = await res.json();
+            if (revision !== pluginsRevision) return;
+            window.PLUGINS_LIST = payload.plugins;
+            window.PLUGINS_CONFIG = payload.config;
+            applyCustomWebPluginsRuntime(payload.config, payload.web_assets);
+            document.querySelectorAll('#pluginsModalContent input.plugin-toggle-input').forEach(input => {
+                input.checked = isPluginEnabledState(input.dataset.pluginId);
+            });
+            renderPluginsPreview();
+            updatePluginsBulkButtonsUI();
+            updatePluginsDoneButtonState('saved');
+            setTimeout(() => {
+                if (revision === pluginsRevision) updatePluginsDoneButtonState('default');
+            }, 1500);
+        } catch {
+            if (revision !== pluginsRevision) return;
+            pluginsSaving = false;
+            await refreshPluginsFromServer();
+            updatePluginsDoneButtonState('default');
+        } finally {
+            if (revision === pluginsRevision) pluginsSaving = false;
+        }
+    });
+    return pluginsQueue;
+}
+
+window.toggleCategoryPlugins = async function (catKey) {
+    const catPlugins = getDiscoveredPlugins().filter(p => p.category === catKey);
+    if (catPlugins.length === 0) return;
+
+    const allEnabled = catPlugins.every(p => isPluginEnabledState(p.id));
+    const newVal = !allEnabled;
+    if (!window.PLUGINS_CONFIG || typeof window.PLUGINS_CONFIG !== 'object') {
+        window.PLUGINS_CONFIG = {};
+    }
+    catPlugins.forEach(plugin => {
+        Reflect.set(window.PLUGINS_CONFIG, plugin.id, newVal);
+        plugin.enabled = newVal;
+    });
+    renderPluginsModalContent();
+    renderPluginsPreview();
+    updatePluginsBulkButtonsUI();
+    await triggerPluginsSave(Object.fromEntries(catPlugins.map(plugin => [plugin.id, newVal])));
+};
+
+window.enableAllPlugins = async function () {
+    const btnId = 'btnEnableAllPlugins';
+    const btn = document.getElementById(btnId);
+    if (btn && (btn.disabled || btn.querySelector('.animate-spin'))) return;
+
+    const status = getPluginsBulkStatus();
+    if (status.empty) {
+        window.showToast((typeof window.I18N !== 'undefined' && window.I18N.web_plugins_none_alert) ? window.I18N.web_plugins_none_alert : 'No custom plugins found.');
+        return;
+    }
+    if (status.allEnabled) {
+        window.showToast((typeof window.I18N !== 'undefined' && window.I18N.web_plugins_all_on_alert) ? window.I18N.web_plugins_all_on_alert : 'All plugins are already enabled!');
+        return;
+    }
+
+    const originalText = btn ? btn.innerText : ((typeof window.I18N !== 'undefined' && window.I18N.web_plugins_enable_all) ? window.I18N.web_plugins_enable_all : 'Enable All');
+    animateBulkButton(btnId, 'loading', originalText);
+
+    if (!window.PLUGINS_CONFIG || typeof window.PLUGINS_CONFIG !== 'object') {
+        window.PLUGINS_CONFIG = {};
+    }
+    let changed = false;
+    getDiscoveredPlugins().forEach(plugin => {
+        if (!isPluginEnabledState(plugin.id)) {
+            Reflect.set(window.PLUGINS_CONFIG, plugin.id, true);
+            plugin.enabled = true;
+            changed = true;
+        }
+    });
+    renderPluginsModalContent();
+
+    if (changed) {
+        await triggerPluginsSave(Object.fromEntries(getDiscoveredPlugins().map(plugin => [plugin.id, true])));
+    }
+    animateBulkButton(btnId, 'success', originalText);
+    setTimeout(() => {
+        animateBulkButton(btnId, 'default', originalText);
+        updatePluginsBulkButtonsUI();
+    }, 1500);
+};
+
+window.disableAllPlugins = async function () {
+    const btnId = 'btnDisableAllPlugins';
+    const btn = document.getElementById(btnId);
+    if (btn && (btn.disabled || btn.querySelector('.animate-spin'))) return;
+
+    const status = getPluginsBulkStatus();
+    if (status.empty) {
+        window.showToast((typeof window.I18N !== 'undefined' && window.I18N.web_plugins_none_alert) ? window.I18N.web_plugins_none_alert : 'No custom plugins found.');
+        return;
+    }
+    if (status.allDisabled) {
+        window.showToast((typeof window.I18N !== 'undefined' && window.I18N.web_plugins_all_off_alert) ? window.I18N.web_plugins_all_off_alert : 'All plugins are already disabled!');
+        return;
+    }
+
+    const originalText = btn ? btn.innerText : ((typeof window.I18N !== 'undefined' && window.I18N.web_plugins_disable_all) ? window.I18N.web_plugins_disable_all : 'Disable All');
+    animateBulkButton(btnId, 'loading', originalText);
+
+    if (!window.PLUGINS_CONFIG || typeof window.PLUGINS_CONFIG !== 'object') {
+        window.PLUGINS_CONFIG = {};
+    }
+    let changed = false;
+    getDiscoveredPlugins().forEach(plugin => {
+        if (isPluginEnabledState(plugin.id)) {
+            Reflect.set(window.PLUGINS_CONFIG, plugin.id, false);
+            plugin.enabled = false;
+            changed = true;
+        }
+    });
+    renderPluginsModalContent();
+
+    if (changed) {
+        await triggerPluginsSave(Object.fromEntries(getDiscoveredPlugins().map(plugin => [plugin.id, false])));
+    }
+    animateBulkButton(btnId, 'success', originalText);
+    setTimeout(() => {
+        animateBulkButton(btnId, 'default', originalText);
+        updatePluginsBulkButtonsUI();
     }, 1500);
 };
 
@@ -3047,6 +3955,9 @@ document.addEventListener('app:action:stop-propagation', e => {
 document.addEventListener('app:action:toggle-category-keyboard', e => {
     window.toggleCategoryKeyboard(e.detail.target.getAttribute('data-cat'));
 });
+document.addEventListener('app:action:toggle-category-plugins', e => {
+    window.toggleCategoryPlugins(e.detail.target.getAttribute('data-cat'));
+});
 document.addEventListener('app:action:revoke-session', e => {
     revokeSession(e.detail.target.getAttribute('data-id'));
 });
@@ -3057,6 +3968,10 @@ document.addEventListener('app:change:trigger-auto-save', e => {
 });
 document.addEventListener('app:change:trigger-keyboard-save', () => {
     triggerKeyboardSave();
+});
+document.addEventListener('app:change:trigger-plugins-save', e => {
+    const input = e.detail.target;
+    triggerPluginsSave({ [input.dataset.pluginId]: input.checked });
 });
 
 window.openPingTargetModal = function() {
@@ -3133,8 +4048,11 @@ window.savePingTargetModal = async function() {
 };
 
 window.destroySettings = function () {
+    settingsEditor?.destroy();
+    settingsEditor = null;
     if (typeof window.closeHintModal === 'function') window.closeHintModal();
     if (typeof window.closeKeyboardModal === 'function') window.closeKeyboardModal();
+    if (typeof window.closePluginsModal === 'function') window.closePluginsModal();
     if (typeof window.closePingTargetModal === 'function') window.closePingTargetModal();
     if (typeof window.closeNodeUpdatesModal === 'function') window.closeNodeUpdatesModal();
 };

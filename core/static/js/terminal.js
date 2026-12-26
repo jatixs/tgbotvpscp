@@ -15,10 +15,10 @@
     const term = new window.Terminal({
         cursorBlink: true,
         theme: {
-            background: '#09090b',
+            background: '#070812',
             foreground: '#f8fafc',
-            cursor: '#3b82f6',
-            selectionBackground: 'rgba(59, 130, 246, 0.3)',
+            cursor: '#38bdf8',
+            selectionBackground: 'rgba(56, 189, 248, 0.25)',
             black: '#000000',
             red: '#ef4444',
             green: '#22c55e',

@@ -79,30 +79,7 @@ function initUptimeTooltip() {
     }
 
     function positionAndShow() {
-        const rect = trigger.getBoundingClientRect();
-        const popW = 288;
-        const vpW = window.innerWidth;
-        const vpH = window.innerHeight;
-
-        popover.classList.remove('hidden');
-        popover.style.opacity = '0';
-
-        let left = rect.left;
-        if (left + popW > vpW - 16) left = vpW - popW - 16;
-        if (left < 8) left = 8;
-
-        const spaceBelow = vpH - rect.bottom - 8;
-        const spaceAbove = rect.top - 8;
-        let top;
-        if (spaceBelow >= 260 || spaceBelow >= spaceAbove) {
-            top = rect.bottom + 8;
-        } else {
-            top = rect.top - 260;
-        }
-        popover.style.top = top + 'px';
-        popover.style.left = left + 'px';
-
-        trigger.setAttribute('aria-expanded', 'true');
+        positionDashboardHint(trigger, popover);
         requestAnimationFrame(() => { popover.style.opacity = '1'; });
     }
 
@@ -388,6 +365,9 @@ function renderNodes() {
         // Fallback if structural changes occurred
         window.setSafeHTML(container, cardsMarkup);
     }
+    container.querySelectorAll('.node-network').forEach((row, i) => {
+        renderNodeNetwork(row, filtered[i].id, filtered[i]);
+    });
     window.initializeIpBadges(container);
     
     if (typeof window.parsePageEmojis === 'function') {
@@ -427,7 +407,7 @@ function createNodeCardHtml(node) {
     const ram = node.ram || 0;
     const disk = node.disk || 0;
     const uptime = formatUptime(node.uptime || 0);
-    const traffic = formatTraffic(node.traffic || {});
+
     const availability = node.availability || {};
     const lastOutage = availability.last_downtime || '-';
     const totalDowntime = availability.total_downtime || '-';
@@ -513,7 +493,7 @@ function createNodeCardHtml(node) {
                 <!-- Info Row -->
                 <div class="flex justify-between text-xs text-gray-500 dark:text-gray-400 pt-2 mt-2 border-t border-gray-100 dark:border-white/5">
                     <span class="flex items-center gap-1"><i class="icon icon-clock icon-sm bg-current"></i> ${uptime}</span>
-                    <span class="flex items-center gap-1"><i class="icon icon-chart-bar icon-sm bg-current"></i> ${traffic}</span>
+                    <div class="node-network"></div>
                 </div>
                 <div class="mt-2 pt-2 border-t border-gray-100 dark:border-white/5 text-[11px] text-gray-500 dark:text-gray-400 space-y-1">
                     <div class="flex justify-between gap-2">
@@ -754,8 +734,16 @@ window.quickReboot = async function(nodeId) {
 // Node detail modal
 window.openNodeDetail = async function(token) {
     window.currentNodeId = token;
+    renderNodeNetwork(document.getElementById('monitorNodeTraffic'), token, {});
     const modal = document.getElementById('nodeDetailModal');
-    
+    updateSwapReading('modalSwap', null);
+    for (const id of ['modalUptime', 'modalCpu', 'modalRam', 'modalDisk']) {
+        const placeholder = document.createElement('span');
+        placeholder.className = 'ui-skeleton';
+        placeholder.setAttribute('aria-hidden', 'true');
+        document.getElementById(id)?.replaceChildren(placeholder);
+    }
+
     if (typeof window.animateModalOpen === 'function') {
         window.animateModalOpen(modal, false);
     } else {
@@ -778,7 +766,7 @@ function startModalChartRanges() {
         mount: '[data-chart-range="modalResChart"]',
         canvasId: 'modalResChart',
         getSource,
-        getValues: point => [point.c, point.r],
+        getValues: point => [point.c, point.r, point.swap],
         render: (series, animate) => updateModalCharts(series, 'res', animate)
     }).start();
     modalNetRangeCtl = window.createChartRangeController({
@@ -946,10 +934,12 @@ function updateNodeModal(data) {
         statusText.textContent = t('web_node_status_offline', 'Не в сети', 'Offline');
     }
     
-    document.getElementById('modalUptime').textContent = formatUptime(stats.uptime || 0);
-    document.getElementById('modalCpu').textContent = (stats.cpu || 0) + '%';
-    document.getElementById('modalRam').textContent = (stats.ram || 0) + '%';
-    document.getElementById('modalDisk').textContent = (stats.disk || 0) + '%';
+    renderNodeNetwork(document.getElementById('monitorNodeTraffic'), data.id, stats);
+    document.getElementById('modalUptime').textContent = stats.uptime == null ? '—' : formatUptime(stats.uptime);
+    document.getElementById('modalCpu').textContent = stats.cpu == null ? '—' : stats.cpu + '%';
+    document.getElementById('modalRam').textContent = stats.ram == null ? '—' : stats.ram + '%';
+    updateSwapReading('modalSwap', stats.swap);
+    document.getElementById('modalDisk').textContent = stats.disk == null ? '—' : stats.disk + '%';
 
     const availability = data.availability || {};
     const titleEl = document.getElementById('availabilityPopoverTitle');
@@ -979,201 +969,11 @@ function updateNodeModal(data) {
     }
 }
 
-function getModalGradient(ctx, color) {
-    const gradient = ctx.createLinearGradient(0, 0, 0, 400);
-    gradient.addColorStop(0, color.replace('rgb', 'rgba').replace(')', ', 0.5)'));
-    gradient.addColorStop(1, color.replace('rgb', 'rgba').replace(')', ', 0.0)'));
-    return gradient;
-}
-
-function applyModalResChartData() {
-    if (!modalResChart || !modalResChart.__modalState) return;
-    const { labels, cpuData, ramData, series, resCtx, tickColor, gridColor } = modalResChart.__modalState;
-    modalResChart.data.labels = labels;
-    modalResChart.data.datasets[0].data = cpuData;
-    modalResChart.data.datasets[1].data = ramData;
-    modalResChart.__chartTimeWindow = { min: series.minIndex, max: series.maxIndex };
-
-    modalResChart.data.datasets[0].backgroundColor = getModalGradient(resCtx, 'rgb(59, 130, 246)');
-    modalResChart.data.datasets[1].backgroundColor = getModalGradient(resCtx, 'rgb(168, 85, 247)');
-
-    modalResChart.options.scales.x.ticks.color = tickColor;
-    modalResChart.options.scales.y.grid.color = gridColor;
-    modalResChart.options.scales.y.ticks.color = tickColor;
-    modalResChart.options.plugins.legend.labels.color = tickColor;
-}
-
-function applyModalNetChartData() {
-    if (!modalNetChart || !modalNetChart.__modalState) return;
-    const { labels, rxData, txData, series, netCtx, tickColor, gridColor } = modalNetChart.__modalState;
-    modalNetChart.data.labels = labels;
-    modalNetChart.data.datasets[0].data = rxData;
-    modalNetChart.data.datasets[1].data = txData;
-    modalNetChart.data.datasets[2].data = series.ping;
-    modalNetChart.__chartTimeWindow = { min: series.minIndex, max: series.maxIndex };
-
-    modalNetChart.data.datasets[0].backgroundColor = getModalGradient(netCtx, 'rgb(34, 197, 94)');
-    modalNetChart.data.datasets[1].backgroundColor = getModalGradient(netCtx, 'rgb(59, 130, 246)');
-
-    modalNetChart.options.scales.x.ticks.color = tickColor;
-    modalNetChart.options.scales.y.grid.color = gridColor;
-    modalNetChart.options.scales.y.ticks.color = tickColor;
-    modalNetChart.options.scales.ping.ticks.color = tickColor;
-}
-
 function updateModalCharts(series, which, animate = true) {
-    const canvas = document.getElementById(which === 'res' ? 'modalResChart' : 'modalNetChart');
-    if (!canvas) return;
-    if (!series || (which === 'net' ? !series.labels.length : series.points.length < 2)) {
-        const chart = which === 'res' ? modalResChart : modalNetChart;
-        if (chart) {
-            chart.data.labels = [];
-            chart.data.datasets.forEach(ds => { ds.data = []; });
-            chart.update(animate && !document.documentElement.classList.contains('perf-mode') ? undefined : 'none');
-        }
-        return;
-    }
-
-    const labels = series.labels;
-    const cpuData = series.cpu;
-    const ramData = series.ram;
-    const rxData = series.rx;
-    const txData = series.tx;
-    
-    const isDark = document.documentElement.classList.contains('dark');
-    const gridColor = isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.05)';
-    const tickColor = isDark ? '#9ca3af' : '#6b7280';
-    const isMobile = window.innerWidth < 640;
-
-    const resCtx = canvas.getContext('2d');
-    const netCtx = resCtx;
-
-    const interactiveOptions = window.buildInteractiveChartOptions ? window.buildInteractiveChartOptions({}) : {};
-
-    if (which !== 'res') {
-        // handled by the network branch below
-    } else if (modalResChart) {
-        modalResChart.__modalState = { labels, cpuData, ramData, series, resCtx, tickColor, gridColor };
-        if (window.updateChartWithLiveData) {
-            window.updateChartWithLiveData(modalResChart, applyModalResChartData, 'modalResChart', animate);
-        } else {
-            applyModalResChartData();
-            modalResChart.update(document.documentElement.classList.contains('perf-mode') ? 'none' : undefined);
-            if (window.attachChartInteractions) window.attachChartInteractions(modalResChart, 'modalResChart');
-        }
+    if (which === 'res') {
+        modalResChart = renderHistoryChart('modalResChart', modalResChart, series, animate, true);
     } else {
-        modalResChart = new window.Chart(resCtx, {
-            type: 'line',
-            data: {
-                labels,
-                datasets: [
-                    { label: 'CPU (%)', data: cpuData, borderColor: '#3b82f6', borderWidth: 2, backgroundColor: getModalGradient(resCtx, 'rgb(59, 130, 246)'), fill: true },
-                    { label: 'RAM (%)', data: ramData, borderColor: '#a855f7', borderWidth: 2, backgroundColor: getModalGradient(resCtx, 'rgb(168, 85, 247)'), fill: true }
-                ]
-            },
-            options: {
-                ...interactiveOptions,
-                responsive: true,
-                maintainAspectRatio: false,
-                interaction: { mode: 'index', intersect: false },
-                plugins: {
-                    ...(interactiveOptions.plugins || {}),
-                    legend: { 
-                        display: true, 
-                        position: 'top', 
-                        labels: { color: tickColor, boxWidth: 10, usePointStyle: true, font: { size: 10 } } 
-                    } 
-                },
-                scales: {
-                    x: { 
-                        min: series.minIndex,
-                        max: series.maxIndex,
-                        grid: { display: false },
-                        ticks: { display: !isMobile, maxTicksLimit: isMobile ? 3 : 6, color: tickColor }
-                    },
-                    y: { 
-                        beginAtZero: true, max: 100,
-                        grid: { color: gridColor },
-                        ticks: { color: tickColor, font: { size: 10 } }
-                    }
-                },
-                elements: { line: { tension: 0.4 }, point: { radius: 0, hitRadius: 10 } }
-            }
-        });
-        modalResChart.__chartTimeWindow = { min: series.minIndex, max: series.maxIndex };
-        window.__chartRegistry = window.__chartRegistry || {};
-        window.__chartRegistry['modalResChart'] = modalResChart;
-        if (window.attachChartInteractions) window.attachChartInteractions(modalResChart, 'modalResChart');
-    }
-    
-    if (which !== 'net') return;
-
-    if (modalNetChart) {
-        modalNetChart.__modalState = { labels, rxData, txData, series, netCtx, tickColor, gridColor };
-        if (window.updateChartWithLiveData) {
-            window.updateChartWithLiveData(modalNetChart, applyModalNetChartData, 'modalNetChart', animate);
-        } else {
-            applyModalNetChartData();
-            modalNetChart.update(animate && !document.documentElement.classList.contains('perf-mode') ? undefined : 'none');
-            if (window.attachChartInteractions) window.attachChartInteractions(modalNetChart, 'modalNetChart');
-        }
-    } else {
-        modalNetChart = new window.Chart(netCtx, {
-            type: 'line',
-            data: {
-                labels,
-                datasets: [
-                    { label: t('web_label_rx', 'ВХ', 'RX'), data: rxData, yAxisID: 'y', borderColor: '#22c55e', borderWidth: 2, backgroundColor: getModalGradient(netCtx, 'rgb(34, 197, 94)'), fill: true },
-                    { label: t('web_label_tx', 'ИСХ', 'TX'), data: txData, yAxisID: 'y', borderColor: '#3b82f6', borderWidth: 2, backgroundColor: getModalGradient(netCtx, 'rgb(59, 130, 246)'), fill: true },
-                    window.createPingDataset(series.ping)
-                ]
-            },
-            options: {
-                ...interactiveOptions,
-                responsive: true,
-                maintainAspectRatio: false,
-                interaction: { mode: 'index', intersect: false },
-                plugins: {
-                    ...(interactiveOptions.plugins || {}),
-                    legend: { 
-                        display: true, 
-                        position: 'top', 
-                        labels: { color: tickColor, boxWidth: 10, usePointStyle: true, font: { size: 10 } } 
-                    },
-                    tooltip: {
-                        mode: 'index',
-                        intersect: false,
-                        callbacks: {
-                            label: function(c) { return c.dataset.label + ': ' + (c.dataset.yAxisID === 'ping' ? c.raw + ' ms' : formatSpeed(c.raw)); }
-                        }
-                    }
-                },
-                scales: {
-                    ping: window.createPingScale(tickColor),
-                    x: { 
-                        min: series.minIndex,
-                        max: series.maxIndex,
-                        grid: { display: false },
-                        ticks: { display: !isMobile, maxTicksLimit: isMobile ? 3 : 6, color: tickColor }
-                    },
-                    y: {
-                        position: 'right',
-                        beginAtZero: true,
-                        grid: { color: gridColor },
-                        ticks: { 
-                            color: tickColor, 
-                            font: { size: 10 },
-                            callback: function(v) { return formatSpeed(v); }
-                        }
-                    }
-                },
-                elements: { line: { tension: 0.35 }, point: { radius: window.networkHistoryPointRadius, hitRadius: 10 } }
-            }
-        });
-        modalNetChart.__chartTimeWindow = { min: series.minIndex, max: series.maxIndex };
-        window.__chartRegistry = window.__chartRegistry || {};
-        window.__chartRegistry['modalNetChart'] = modalNetChart;
-        if (window.attachChartInteractions) window.attachChartInteractions(modalNetChart, 'modalNetChart');
+        modalNetChart = renderHistoryChart('modalNetChart', modalNetChart, series, animate);
     }
 }
 
@@ -1182,7 +982,7 @@ function connectNodeServicesStream(token) {
 
     const container = document.getElementById('modalServicesContainer');
     if (container) {
-        window.setSafeHTML(container, `<div class="text-center py-4 text-gray-400">${t('web_services_loading', 'Загрузка сервисов...', 'Loading services...')}</div>`);
+        window.setSafeHTML(container, loadingSkeleton(t('web_services_loading', 'Загрузка сервисов', 'Loading services')));
         _lastServicesCache = null; // force full re-render on next data event
     }
 
@@ -1262,23 +1062,29 @@ function renderNodeServices(token, services) {
                 const newTitle = isRunning
                     ? t('web_service_stop', 'Остановить', 'Stop')
                     : t('web_service_start', 'Запустить', 'Start');
-                const iconPaths = isRunning
-                    ? ['M21 12a9 9 0 11-18 0 9 9 0 0118 0z', 'M9 10a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z']
-                    : ['M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z', 'M21 12a9 9 0 11-18 0 9 9 0 0118 0z'];
 
                 toggleBtn.dataset.cmd = newCmd;
                 toggleBtn.title = newTitle;
-                toggleBtn.className = `p-1 ${isRunning ? 'text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-500/20' : 'text-green-600 dark:text-green-400 hover:bg-green-100 dark:hover:bg-green-500/20'} rounded`;
+                toggleBtn.setAttribute('aria-label', newTitle);
+                toggleBtn.className = `service-action-btn service-action-btn--sm ${isRunning ? 'service-action-btn--stop' : 'service-action-btn--start'}`;
                 const svg = toggleBtn.querySelector('svg');
                 if (svg) {
-                    svg.replaceChildren(...iconPaths.map(data => {
+                    svg.setAttribute('class', 'service-action-icon');
+                    svg.setAttribute('fill', 'currentColor');
+                    svg.setAttribute('stroke', 'none');
+                    if (isRunning) {
+                        const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+                        rect.setAttribute('x', '5.5');
+                        rect.setAttribute('y', '5.5');
+                        rect.setAttribute('width', '13');
+                        rect.setAttribute('height', '13');
+                        rect.setAttribute('rx', '3');
+                        svg.replaceChildren(rect);
+                    } else {
                         const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-                        path.setAttribute('stroke-linecap', 'round');
-                        path.setAttribute('stroke-linejoin', 'round');
-                        path.setAttribute('stroke-width', '2');
-                        path.setAttribute('d', data);
-                        return path;
-                    }));
+                        path.setAttribute('d', 'M8 6.82v10.36c0 .79.87 1.27 1.54.84l8.14-5.18a1 1 0 000-1.68L9.54 5.98A1 1 0 008 6.82z');
+                        svg.replaceChildren(path);
+                    }
                 }
             }
         });
@@ -1299,19 +1105,18 @@ function renderNodeServices(token, services) {
                     ${svc.type === 'docker' ? '<span class="text-xs text-blue-500">🐳</span>' : ''}
                 </div>
                 ${(window.USER_ROLE_LEVEL || 0) >= 1 ? `
-                <div class="flex gap-1">
-                    <button data-action="node-service-action" data-token="${escapeHtml(token)}" data-name="${escapeHtml(svc.name)}" data-cmd="restart" data-type="${escapeHtml(svc.type || 'systemd')}" class="p-1 text-yellow-600 dark:text-yellow-400 hover:bg-yellow-100 dark:hover:bg-yellow-500/20 rounded" title="Restart">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                        </svg>
+                <div class="service-action-group flex items-center gap-1.5 flex-shrink-0">
+                    <button type="button" data-action="node-service-action" data-token="${escapeHtml(token)}" data-name="${escapeHtml(svc.name)}" data-cmd="restart" data-type="${escapeHtml(svc.type || 'systemd')}" class="service-action-btn service-action-btn--sm service-action-btn--restart" title="${t('web_service_restart', 'Перезапустить', 'Restart')}" aria-label="${t('web_service_restart', 'Перезапустить', 'Restart')}">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="service-action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 00-9-9 9.75 9.75 0 00-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 009 9 9.75 9.75 0 006.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
                     </button>
-                    <button data-svc-toggle="true" data-action="node-service-action" data-token="${escapeHtml(token)}" data-name="${escapeHtml(svc.name)}" data-cmd="${svc.status === 'running' ? 'stop' : 'start'}" data-type="${escapeHtml(svc.type || 'systemd')}"
-                            class="p-1 ${svc.status === 'running' ? 'text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-500/20' : 'text-green-600 dark:text-green-400 hover:bg-green-100 dark:hover:bg-green-500/20'} rounded"
-                            title="${svc.status === 'running' ? t('web_service_stop', 'Остановить', 'Stop') : t('web_service_start', 'Запустить', 'Start')}">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            ${svc.status === 'running' 
-                                ? '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 10a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z" />'
-                                : '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" /><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />'
+                    <button type="button" data-svc-toggle="true" data-action="node-service-action" data-token="${escapeHtml(token)}" data-name="${escapeHtml(svc.name)}" data-cmd="${svc.status === 'running' ? 'stop' : 'start'}" data-type="${escapeHtml(svc.type || 'systemd')}"
+                            class="service-action-btn service-action-btn--sm ${svc.status === 'running' ? 'service-action-btn--stop' : 'service-action-btn--start'}"
+                            title="${svc.status === 'running' ? t('web_service_stop', 'Остановить', 'Stop') : t('web_service_start', 'Запустить', 'Start')}"
+                            aria-label="${svc.status === 'running' ? t('web_service_stop', 'Остановить', 'Stop') : t('web_service_start', 'Запустить', 'Start')}">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="service-action-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                            ${svc.status === 'running'
+                                ? '<rect x="5.5" y="5.5" width="13" height="13" rx="3"/>'
+                                : '<path d="M8 6.82v10.36c0 .79.87 1.27 1.54.84l8.14-5.18a1 1 0 000-1.68L9.54 5.98A1 1 0 008 6.82z"/>'
                             }
                         </svg>
                     </button>
@@ -1447,28 +1252,6 @@ function formatUptime(seconds) {
     parts.push(`${m}${t('web_time_m', 'м', 'm')}`);
     
     return parts.join(' ');
-}
-
-function formatTraffic(traffic) {
-    const rx = traffic.rx || 0;
-    const tx = traffic.tx || 0;
-    return `↓${formatBytes(rx)} ↑${formatBytes(tx)}`;
-}
-
-function formatBytes(bytes) {
-    if (bytes === 0) return '0 B';
-    const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes.at(i);
-}
-
-function formatSpeed(v) {
-    const sKbps = t('unit_kbps', 'Кбит/с', 'Kbps');
-    const sMbps = t('unit_mbps', 'Мбит/с', 'Mbps');
-    const sGbps = t('unit_gbps', 'Гбит/с', 'Gbps');
-    if (v === null || v === undefined) return '0 ' + sKbps;
-    return v >= 1024 * 1024 ? (v / 1048576).toFixed(2) + ' ' + sGbps : (v >= 1024 ? (v / 1024).toFixed(2) + ' ' + sMbps : v.toFixed(2) + ' ' + sKbps);
 }
 
 function escapeHtml(text) {

@@ -72,39 +72,46 @@ async def _do_icmp_ping(target_ip: str = "8.8.8.8") -> str | None:
         logging.debug("ICMP ping to %s failed: %s", target_ip, exc)
     return None
 
+
+async def _measure_internal_ping():
+    from core import nodes_db
+    all_nodes = await nodes_db.get_all_nodes()
+    timeout_sec = getattr(current_config, "NODE_OFFLINE_TIMEOUT", 120)
+    now = time.time()
+    online_nodes = [
+        n for n in all_nodes.values() if now - n.get("last_seen", 0) < timeout_sec and not n.get("is_restarting")
+    ]
+    best_ping = None
+    for node in online_nodes:
+        node_stats = node.get("stats", {})
+        ping_val = node_stats.get("ping", "n/a")
+        if ping_val != "n/a":
+            try:
+                ping_float = float(ping_val)
+                if best_ping is None or ping_float < best_ping:
+                    best_ping = ping_float
+            except (ValueError, TypeError):
+                pass
+
+    if best_ping is not None:
+        return str(round(best_ping, 1)) if best_ping % 1 else str(int(best_ping))
+    return None
+
+
 async def measure_agent_ping() -> str | None:
     """Measure agent connectivity using selected mode with fallbacks."""
     ping_mode = getattr(current_config, "PING_MODE", "http")
     ping_target = getattr(current_config, "PING_TARGET", "google")
-    
+
     target_ip = "8.8.8.8"
     target_http = "https://www.google.com"
     target_port = 53
-    
+
     if ping_target == "cloudflare":
         target_ip = "1.1.1.1"
         target_http = "https://www.cloudflare.com"
     elif ping_target == "internal":
-        from core import nodes_db
-        all_nodes = await nodes_db.get_all_nodes()
-        timeout_sec = getattr(current_config, "NODE_OFFLINE_TIMEOUT", 120)
-        now = time.time()
-        online_nodes = [n for n in all_nodes.values() if now - n.get("last_seen", 0) < timeout_sec and not n.get("is_restarting")]
-        best_ping = None
-        for node in online_nodes:
-            node_stats = node.get("stats", {})
-            ping_val = node_stats.get("ping", "n/a")
-            if ping_val != "n/a":
-                try:
-                    ping_float = float(ping_val)
-                    if best_ping is None or ping_float < best_ping:
-                        best_ping = ping_float
-                except (ValueError, TypeError):
-                    pass
-        
-        if best_ping is not None:
-            return str(round(best_ping, 1)) if best_ping % 1 else str(int(best_ping))
-        return None
+        return await _measure_internal_ping()
 
     if ping_mode == "icmp":
         icmp_res = await _do_icmp_ping(target_ip)
@@ -125,7 +132,7 @@ async def measure_agent_ping() -> str | None:
             return tcp_time
         except Exception:
             ping_mode = "http"
-            
+
     if ping_mode == "http" and target_http is not None:
         targets = [
             target_http,
@@ -151,6 +158,36 @@ async def measure_agent_ping() -> str | None:
         return icmp_res
 
     return None
+
+
+async def _refresh_agent_ping(_internet_down_since):
+    ping_result = await measure_agent_ping()
+    shared_state.AGENT_PING_CACHE = ping_result if ping_result else "n/a"
+    shared_state.AGENT_PING_LAST_UPDATE = time.time()
+    if ping_result is None:
+        if _internet_down_since == 0.0:
+            _internet_down_since = time.time()
+            shared_state.AGENT_AVAILABILITY["active_internet_down_since"] = _internet_down_since
+    elif _internet_down_since > 0.0:
+        duration = time.time() - _internet_down_since
+        shared_state.AGENT_AVAILABILITY["total_internet_downtime_seconds"] = (
+            float(shared_state.AGENT_AVAILABILITY.get("total_internet_downtime_seconds", 0)) + duration
+        )
+        events = shared_state.AGENT_AVAILABILITY.setdefault("events", [])
+        events.append({
+            "start": _internet_down_since,
+            "end": time.time(),
+            "type": "internet",
+            "duration": duration,
+        })
+        try:
+            from core.utils import prune_agent_availability_events
+            prune_agent_availability_events()
+        except Exception:
+            logging.debug("Unable to prune availability events", exc_info=True)
+        _internet_down_since = 0.0
+        shared_state.AGENT_AVAILABILITY["active_internet_down_since"] = 0.0
+    return _internet_down_since
 
 
 async def agent_monitor() -> None:
@@ -183,6 +220,11 @@ async def agent_monitor() -> None:
             cpu = psutil.cpu_percent(interval=None)
             mem = psutil.virtual_memory()
             ram_pct = round((mem.total - mem.available) / mem.total * 100, 1) if mem.total > 0 else 0
+            try:
+                swap = psutil.swap_memory()
+                swap_pct = swap.percent if swap.total else None
+            except (OSError, NotImplementedError):
+                swap_pct = None
             interfaces = {
                 name: (net.bytes_recv, net.bytes_sent)
                 for name, net in psutil.net_io_counters(pernic=True).items()
@@ -196,6 +238,7 @@ async def agent_monitor() -> None:
                     "t": int(time.time()),
                     "c": cpu,
                     "r": ram_pct,
+                    "swap": swap_pct,
                     "d": disk_pct,
                     "rx": rx_bytes,
                     "tx": tx_bytes,
@@ -205,6 +248,7 @@ async def agent_monitor() -> None:
                 metrics_history.AGENT_SOURCE,
                 cpu=cpu,
                 ram=ram_pct,
+                swap=swap_pct,
                 disk=disk_pct,
                 rx_bytes=rx_bytes,
                 tx_bytes=tx_bytes,
@@ -219,32 +263,7 @@ async def agent_monitor() -> None:
 
             ping_interval = getattr(current_config, "PING_INTERVAL", 30)
             if time.time() - shared_state.AGENT_PING_LAST_UPDATE > ping_interval:
-                ping_result = await measure_agent_ping()
-                shared_state.AGENT_PING_CACHE = ping_result if ping_result else "n/a"
-                shared_state.AGENT_PING_LAST_UPDATE = time.time()
-                if ping_result is None:
-                    if _internet_down_since == 0.0:
-                        _internet_down_since = time.time()
-                        shared_state.AGENT_AVAILABILITY["active_internet_down_since"] = _internet_down_since
-                elif _internet_down_since > 0.0:
-                    duration = time.time() - _internet_down_since
-                    shared_state.AGENT_AVAILABILITY["total_internet_downtime_seconds"] = (
-                        float(shared_state.AGENT_AVAILABILITY.get("total_internet_downtime_seconds", 0)) + duration
-                    )
-                    events = shared_state.AGENT_AVAILABILITY.setdefault("events", [])
-                    events.append({
-                        "start": _internet_down_since,
-                        "end": time.time(),
-                        "type": "internet",
-                        "duration": duration,
-                    })
-                    try:
-                        from core.utils import prune_agent_availability_events
-                        prune_agent_availability_events()
-                    except Exception:
-                        logging.debug("Unable to prune availability events", exc_info=True)
-                    _internet_down_since = 0.0
-                    shared_state.AGENT_AVAILABILITY["active_internet_down_since"] = 0.0
+                _internet_down_since = await _refresh_agent_ping(_internet_down_since)
 
             # Periodic DB save
             if time.time() - _last_db_save > _db_save_interval:
@@ -262,6 +281,20 @@ async def agent_monitor() -> None:
             logging.debug("Agent monitor iteration failed", exc_info=True)
 
         await asyncio.sleep(2)
+
+
+def _prune_api_limits(app, now):
+    rate_limits = app.get("api_rate_limits", {})
+    if isinstance(rate_limits, dict):
+        stale_keys: list[str] = []
+        for key, timestamps in rate_limits.items():
+            if isinstance(timestamps, deque):
+                while timestamps and now - timestamps[0] > 60:
+                    timestamps.popleft()
+                if not timestamps:
+                    stale_keys.append(key)
+        for key in stale_keys:
+            rate_limits.pop(key, None)
 
 
 async def cleanup_monitor(app: web.Application) -> None:
@@ -306,17 +339,7 @@ async def cleanup_monitor(app: web.Application) -> None:
                 if not LOGIN_ATTEMPTS[ip]:
                     LOGIN_ATTEMPTS.pop(ip, None)
 
-            rate_limits = app.get("api_rate_limits", {})
-            if isinstance(rate_limits, dict):
-                stale_keys: list[str] = []
-                for key, timestamps in rate_limits.items():
-                    if isinstance(timestamps, deque):
-                        while timestamps and now - timestamps[0] > 60:
-                            timestamps.popleft()
-                        if not timestamps:
-                            stale_keys.append(key)
-                for key in stale_keys:
-                    rate_limits.pop(key, None)
+            _prune_api_limits(app, now)
         except asyncio.CancelledError:
             raise
         except Exception:

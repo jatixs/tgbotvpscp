@@ -10,10 +10,10 @@ import psutil
 import sentry_sdk
 from tortoise import Tortoise
 
-from core import auth, config, i18n, keyboards, messaging, node_updates, nodes_db, shared_state, utils
+from core import auth, config, i18n, keyboards, messaging, node_updates, nodes_db, plugins, shared_state, utils
 from core.i18n import I18nFilter, _, get_language_keyboard, log_text
 from core.log_maintenance import maintain_logs
-from core.telegram_runtime import run_polling, _install_shutdown_signal_handlers
+from core.telegram_runtime import PollingReadiness, run_polling, _install_shutdown_signal_handlers
 from core.middlewares import (
     AutoDeleteMessageMiddleware,
     CallbackTTLMiddleware,
@@ -93,7 +93,6 @@ UNLOAD_TTL = int(os.environ.get("MODULE_UNLOAD_TTL", 300))  # 5 min default
 
 orchestrator = ModuleOrchestrator(dp, bot, MODULE_CONFIG, unload_ttl=UNLOAD_TTL)
 shared_state.ORCHESTRATOR = orchestrator
-
 
 
 async def show_main_menu(
@@ -289,6 +288,101 @@ async def close_kb_settings(callback: types.CallbackQuery):
     await callback.answer()
 
 
+@dp.message(I18nFilter("btn_configure_plugins"))
+async def configure_plugins_handler(message: types.Message):
+    user_id = message.from_user.id
+    lang = i18n.get_user_lang(user_id)
+    if not auth.is_allowed(user_id, "manage_users"):
+        await message.answer(_("access_denied_no_rights", lang))
+        return
+    discovered = plugins.discover_custom_plugins(include_state=True)
+    text = _("plugins_settings_text", lang) if discovered else _("plugins_empty_text", lang)
+    markup = keyboards.get_plugins_settings_inline(lang)
+    await message.answer(text, reply_markup=markup, parse_mode="HTML")
+
+
+@dp.callback_query(F.data.in_({"toggle_plg_all_on", "toggle_plg_all_off"}))
+async def toggle_plugins_all(callback: types.CallbackQuery):
+    user_id = callback.from_user.id
+    lang = i18n.get_user_lang(user_id)
+    if not auth.is_allowed(user_id, "manage_users"):
+        await callback.answer(_("access_denied_no_rights", lang), show_alert=True)
+        return
+    discovered = plugins.discover_custom_plugins(include_state=True)
+    if not discovered:
+        await callback.answer(_("web_plugins_none_alert", lang))
+        return
+    target_state = callback.data == "toggle_plg_all_on"
+    updates = {p["id"]: target_state for p in discovered}
+    await plugins.apply_plugins_config_async(updates, lang=lang)
+    new_markup = keyboards.get_plugins_settings_inline(lang)
+    try:
+        await callback.message.edit_reply_markup(reply_markup=new_markup)
+    except TelegramBadRequest:
+        pass
+    await callback.answer()
+
+
+@dp.callback_query(F.data.startswith("toggle_plg_cat_"))
+async def toggle_plugins_category(callback: types.CallbackQuery):
+    user_id = callback.from_user.id
+    lang = i18n.get_user_lang(user_id)
+    if not auth.is_allowed(user_id, "manage_users"):
+        await callback.answer(_("access_denied_no_rights", lang), show_alert=True)
+        return
+    cat_key = callback.data.replace("toggle_plg_cat_", "", 1)
+    discovered = plugins.discover_custom_plugins(include_state=True)
+    cat_plugins = [p for p in discovered if p["category"] == cat_key]
+    if not cat_plugins:
+        await callback.answer()
+        return
+    all_on = all(bool(p.get("enabled", True)) for p in cat_plugins)
+    updates = {p["id"]: not all_on for p in cat_plugins}
+    await plugins.apply_plugins_config_async(updates, lang=lang)
+    new_markup = keyboards.get_plugins_settings_inline(lang)
+    try:
+        await callback.message.edit_reply_markup(reply_markup=new_markup)
+    except TelegramBadRequest:
+        pass
+    await callback.answer()
+
+
+@dp.callback_query(F.data.startswith("toggle_plg_"))
+async def toggle_plugin_config(callback: types.CallbackQuery):
+    user_id = callback.from_user.id
+    lang = i18n.get_user_lang(user_id)
+    if not auth.is_allowed(user_id, "manage_users"):
+        await callback.answer(_("access_denied_no_rights", lang), show_alert=True)
+        return
+    token = callback.data.replace("toggle_plg_", "", 1)
+    plugin = plugins.find_plugin_by_token(token)
+    if not plugin:
+        await callback.answer()
+        return
+    current_val = config.is_plugin_enabled(plugin["id"])
+    await plugins.apply_plugins_config_async({plugin["id"]: not current_val}, lang=lang)
+    new_markup = keyboards.get_plugins_settings_inline(lang)
+    try:
+        await callback.message.edit_reply_markup(reply_markup=new_markup)
+    except TelegramBadRequest:
+        pass
+    await callback.answer()
+
+
+@dp.callback_query(F.data == "close_plg_settings")
+async def close_plg_settings(callback: types.CallbackQuery):
+    user_id = callback.from_user.id
+    lang = i18n.get_user_lang(user_id)
+    if not auth.is_allowed(user_id, "manage_users"):
+        await callback.answer(_("access_denied_no_rights", lang), show_alert=True)
+        return
+    try:
+        await callback.message.delete()
+    except Exception as e:
+        logging.debug(f"Failed to delete message in close_plg_settings: {e}")
+    await callback.answer()
+
+
 @dp.message(I18nFilter("btn_language"))
 async def language_handler(message: types.Message):
     user_id = message.from_user.id
@@ -326,6 +420,7 @@ async def memstats_handler(message: types.Message):
     from core.shared_state import LAST_MESSAGE_IDS
     LAST_MESSAGE_IDS.setdefault(user_id, {})["memstats"] = msg.message_id
 
+
 @dp.callback_query(F.data == "cmd_memstats")
 async def memstats_callback(callback: types.CallbackQuery):
     user_id = callback.from_user.id
@@ -342,56 +437,75 @@ async def memstats_callback(callback: types.CallbackQuery):
 
 # ─── Catch-all / Unrecognized Message Handler ────────────────────────────
 # Note: Registered manually in main() after orchestrator setup so it acts as a true fallback
+async def _translate_fact(session, fact, lang):
+    import urllib.parse
+
+    try:
+        import json as _json
+
+        translate_url = (
+            f"https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl={lang}&dt=t&"
+            f"q={urllib.parse.quote(fact)}"
+        )
+        headers = {
+            "User-Agent": (
+                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/120.0.0.0 Safari/537.36"
+            )
+        }
+
+        translated_text = ""
+        # 1. Try Google Translate
+        async with session.get(translate_url, headers=headers) as tr_resp:
+            raw_body = await tr_resp.text()
+            if tr_resp.status == 200:
+                try:
+                    tr_data = _json.loads(raw_body)
+                    if tr_data and isinstance(tr_data, list) and len(tr_data) > 0:
+                        translated_text = "".join(
+                            [part[0] for part in tr_data[0] if part and part[0]]
+                        )
+                except _json.JSONDecodeError:
+                    logging.warning(log_text("translate_google_error", status=tr_resp.status))
+            else:
+                logging.warning(log_text("translate_google_error", status=tr_resp.status))
+
+        # 2. Fallback to MyMemory if Google fails (e.g., 429 Too Many Requests)
+        if not translated_text:
+            mymemory_url = (
+                f"https://api.mymemory.translated.net/get?q={urllib.parse.quote(fact)}&"
+                f"langpair=en|{lang}"
+            )
+            async with session.get(mymemory_url, headers=headers) as mm_resp:
+                if mm_resp.status == 200:
+                    mm_data = await mm_resp.json()
+                    if mm_data and mm_data.get("responseData"):
+                        translated_text = mm_data["responseData"].get("translatedText", "")
+                else:
+                    logging.warning(log_text("translate_mymemory_error", status=mm_resp.status))
+
+        if translated_text:
+            fact = translated_text
+    except Exception as tr_e:
+        logging.error(log_text("translate_error", error=str(tr_e)))
+    return fact
+
+
 async def unrecognized_message_handler(message: types.Message):
     """Fallback handler for any unrecognized text/commands. Fetches a useless fact."""
     user_id = message.from_user.id
     lang = i18n.get_user_lang(user_id)
     try:
-        import urllib.parse
-
         import aiohttp
         async with aiohttp.ClientSession() as session:
             async with session.get("https://uselessfacts.jsph.pl/api/v2/facts/random") as resp:
                 if resp.status == 200:
                     data = await resp.json()
                     fact = data.get("text", "")
-                    
+
                     if fact and lang != "en":
                         # Translate the fact if the user's language is not English
-                        try:
-                            import json as _json
-                            translate_url = f"https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl={lang}&dt=t&q={urllib.parse.quote(fact)}"
-                            headers = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"}
-                            
-                            translated_text = ""
-                            # 1. Try Google Translate
-                            async with session.get(translate_url, headers=headers) as tr_resp:
-                                raw_body = await tr_resp.text()
-                                if tr_resp.status == 200:
-                                    try:
-                                        tr_data = _json.loads(raw_body)
-                                        if tr_data and isinstance(tr_data, list) and len(tr_data) > 0:
-                                            translated_text = "".join([part[0] for part in tr_data[0] if part and part[0]])
-                                    except _json.JSONDecodeError:
-                                        logging.warning(log_text("translate_google_error", status=tr_resp.status))
-                                else:
-                                    logging.warning(log_text("translate_google_error", status=tr_resp.status))
-                                    
-                            # 2. Fallback to MyMemory if Google fails (e.g., 429 Too Many Requests)
-                            if not translated_text:
-                                mymemory_url = f"https://api.mymemory.translated.net/get?q={urllib.parse.quote(fact)}&langpair=en|{lang}"
-                                async with session.get(mymemory_url, headers=headers) as mm_resp:
-                                    if mm_resp.status == 200:
-                                        mm_data = await mm_resp.json()
-                                        if mm_data and mm_data.get("responseData"):
-                                            translated_text = mm_data["responseData"].get("translatedText", "")
-                                    else:
-                                        logging.warning(log_text("translate_mymemory_error", status=mm_resp.status))
-                                            
-                            if translated_text:
-                                fact = translated_text
-                        except Exception as tr_e:
-                            logging.error(log_text("translate_error", error=str(tr_e)))
+                        fact = await _translate_fact(session, fact, lang)
 
                     if fact:
                         import html
@@ -406,13 +520,13 @@ async def unrecognized_message_handler(message: types.Message):
                         chat_id = message.chat.id
                         bot_token = message.bot.token
                         api_url = f"https://api.telegram.org/bot{bot_token}/sendMessageDraft"
-                        
+
                         full_text = ""
                         chunk_size = 6
                         chunk_delay = 0.04
                         draft_interval = 0.08
                         last_draft_ts = 0.0
-                        
+
                         for i in range(0, len(safe_fact), chunk_size):
                             chunk = safe_fact[i:i+chunk_size]
                             full_text += chunk
@@ -429,7 +543,7 @@ async def unrecognized_message_handler(message: types.Message):
                                     logging.debug("Could not send Telegram typing draft: %s", exc)
                                 last_draft_ts = now
                             await asyncio.sleep(chunk_delay)
-                            
+
                         final_text = i18n._("unrecognized_command_fact", lang, fact=safe_fact)
                         await message.answer(final_text, parse_mode="HTML")
                     else:
@@ -438,6 +552,25 @@ async def unrecognized_message_handler(message: types.Message):
     except Exception as e:
         logging.error(f"Failed to fetch useless fact: {e}")
         await message.answer(i18n._("unrecognized_command", lang), parse_mode="HTML")
+
+
+async def _cancel_background_tasks():
+    all_tasks = background_tasks | orchestrator.background_tasks
+    cancelled_tasks = []
+    for task in list(all_tasks):
+        if task and (not task.done()):
+            task.cancel()
+            cancelled_tasks.append(task)
+    if cancelled_tasks:
+        logging.info(f"Cancelling {len(cancelled_tasks)} background tasks...")
+        try:
+            await asyncio.wait_for(
+                asyncio.gather(*cancelled_tasks, return_exceptions=True), timeout=5.0
+            )
+        except asyncio.TimeoutError:
+            logging.warning("Background tasks cancellation timed out.")
+        except Exception as e:
+            logging.error(f"Error during tasks cancellation: {e}")
 
 
 async def shutdown(dispatcher: Dispatcher, bot_instance: Bot, web_runner=None):
@@ -457,22 +590,7 @@ async def shutdown(dispatcher: Dispatcher, bot_instance: Bot, web_runner=None):
     # Shutdown orchestrator
     await orchestrator.shutdown()
     # Cancel all background tasks (both orchestrator + legacy)
-    all_tasks = background_tasks | orchestrator.background_tasks
-    cancelled_tasks = []
-    for task in list(all_tasks):
-        if task and (not task.done()):
-            task.cancel()
-            cancelled_tasks.append(task)
-    if cancelled_tasks:
-        logging.info(f"Cancelling {len(cancelled_tasks)} background tasks...")
-        try:
-            await asyncio.wait_for(
-                asyncio.gather(*cancelled_tasks, return_exceptions=True), timeout=5.0
-            )
-        except asyncio.TimeoutError:
-            logging.warning("Background tasks cancellation timed out.")
-        except Exception as e:
-            logging.error(f"Error during tasks cancellation: {e}")
+    await _cancel_background_tasks()
     logging.info("Closing DB connections...")
     try:
         await asyncio.wait_for(Tortoise.close_connections(), timeout=5.0)
@@ -508,7 +626,19 @@ async def main():
         await utils.load_services_config_async()
         await i18n.load_user_settings_async()
         await utils.load_agent_availability_async()
-        await utils.initial_restart_check(bot)
+        if marker := os.environ.get("TGBOT_READY"):
+            readiness = PollingReadiness(marker)
+            bot.session.middleware.register(readiness)
+
+            async def notify_after_activation():
+                await readiness.wait_for_activation()
+                await utils.initial_restart_check(bot)
+
+            notification = asyncio.create_task(notify_after_activation(), name="ReleaseNotification")
+            background_tasks.add(notification)
+            notification.add_done_callback(background_tasks.discard)
+        else:
+            await utils.initial_restart_check(bot)
         await utils.initial_reboot_check(bot)
         asyncio.create_task(auth.refresh_user_names(bot))
 
@@ -523,6 +653,8 @@ async def main():
         web_runner = await start_web_server(bot)
         if not web_runner:
             logging.warning("Web Server NOT started.")
+        if config.ENABLE_WEB_UI and not web_runner:
+            raise RuntimeError("WebUI startup failed")
         logging.info(log_text("polling_starting"))
         while True:
             try:
@@ -538,6 +670,7 @@ async def main():
         logging.info("Exit main.")
     except Exception as e:
         logging.critical(f"Critical error: {e}", exc_info=True)
+        raise
     finally:
         await shutdown(dp, bot, web_runner)
 
@@ -545,5 +678,8 @@ async def main():
 if __name__ == "__main__":
     try:
         asyncio.run(main())
+        # Older units use Restart=on-failure. A normal stop must still exit cleanly.
+        if shared_state.IS_RESTARTING:
+            raise SystemExit(75)
     except KeyboardInterrupt:
         pass
