@@ -383,6 +383,13 @@ async def _notify_node_logins(data, bot, node, token):
                 ),
                 "node_logins",
                 node_token=token,
+                web_data={
+                    "node_id": node.get("id"),
+                    "name": node.get("name", "Node"), "user": user_ssh,
+                    "ip": ip, "flag": flag, "method_key": method_key,
+                    "node_time": f"{node_time_str} {tz_label}",
+                    "server_time": f"{server_time} {server_tz}",
+                },
             )
 
 

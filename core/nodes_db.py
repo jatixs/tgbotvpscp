@@ -294,7 +294,7 @@ def _update_interface_traffic(stats: dict, previous: dict, extra: dict, dt: floa
         total_rx += rx - old_rx if rx >= old_rx else rx
         total_tx += tx - old_tx if tx >= old_tx else tx
         state[name] = [rx, tx, total_rx, total_tx]
-        # Convert byte deltas to the same Kbps units as the agent (8 / 1024).
+        # Convert byte deltas to the same Kibit/s units as the agent (8 / 1024).
         traffic[name] = {
             "rx": total_rx,
             "tx": total_tx,
@@ -327,7 +327,7 @@ def _record_node_metrics(
         if rx_delta >= 0 and tx_delta >= 0:
             rx_rate, tx_rate = rx_delta / dt, tx_delta / dt
     if rx_rate is None:
-        # Agent reports speeds in Kbps (bits / 1024 / s).
+        # Agent reports speeds in Kibit/s (bits / 1024 / s).
         rx_rate = _coerce_float(stats.get("net_rx_speed")) * 1024 / 8
         tx_rate = _coerce_float(stats.get("net_tx_speed")) * 1024 / 8
     metrics_history.record_sample(

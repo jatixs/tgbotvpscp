@@ -960,7 +960,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 const msg = (typeof window.I18N !== 'undefined' && window.I18N.web_image_uploaded)
                     ? window.I18N.web_image_uploaded
                     : "Image resized & loaded!";
-                if (window.showToast) window.showToast(msg);
+                if (window.showToast) window.showToast(msg, 'success');
             };
             img.src = e.target.result;
         };
@@ -1652,7 +1652,7 @@ window.saveNodeRename = async function (token) {
             if (res.ok) {
                 if (window.showToast) {
                     const msg = (typeof window.I18N !== 'undefined' && window.I18N.web_node_rename_success) ? window.I18N.web_node_rename_success : "Name updated";
-                    window.showToast(msg);
+                    window.showToast(msg, 'success');
                 }
             } else {
                 let data = {};
@@ -1973,7 +1973,7 @@ async function togglePushNotifications(checkbox) {
                 }
                 updatePushTestButtonState(true);
                 if (warning) warning.classList.add('hidden');
-                if (window.showToast) window.showToast((typeof window.I18N !== 'undefined' && window.I18N.web_push_subscribed) ? window.I18N.web_push_subscribed : 'Push notifications enabled!');
+                if (window.showToast) window.showToast((typeof window.I18N !== 'undefined' && window.I18N.web_push_subscribed) ? window.I18N.web_push_subscribed : 'Push notifications enabled!', 'success');
             } else {
                 throw new Error('Failed to save push subscription');
             }
@@ -2047,7 +2047,7 @@ async function sendTestPushNotification(btn) {
         });
         const data = await resp.json();
         if (data && data.status === 'ok') {
-            if (window.showToast) window.showToast((typeof window.I18N !== 'undefined' && window.I18N.web_push_test_success) ? window.I18N.web_push_test_success : 'Test notification sent!');
+            if (window.showToast) window.showToast((typeof window.I18N !== 'undefined' && window.I18N.web_push_test_success) ? window.I18N.web_push_test_success : 'Test notification sent!', 'success');
         } else if (data && data.status === 'no_subscriptions') {
             if (window.showToast) window.showToast((typeof window.I18N !== 'undefined' && window.I18N.web_push_test_fail) ? window.I18N.web_push_test_fail : 'No active subscriptions', 'warning');
         } else {
@@ -2108,7 +2108,7 @@ async function revokeAllPushSubscriptions(btn) {
                 badge.textContent = (typeof window.I18N !== 'undefined' && window.I18N.web_push_status_inactive) ? window.I18N.web_push_status_inactive : 'Disabled';
                 badge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-gray-200 text-gray-600 dark:bg-gray-700 dark:text-gray-300 shrink-0 whitespace-nowrap';
             }
-            if (window.showToast) window.showToast((typeof window.I18N !== 'undefined' && window.I18N.web_push_revoked_success) ? window.I18N.web_push_revoked_success : 'All push subscriptions revoked!');
+            if (window.showToast) window.showToast((typeof window.I18N !== 'undefined' && window.I18N.web_push_revoked_success) ? window.I18N.web_push_revoked_success : 'All push subscriptions revoked!', 'success');
         } else {
             throw new Error(data?.error || 'Failed to revoke subscriptions');
         }
@@ -3641,7 +3641,7 @@ async function revokeSession(token) {
                     btnRevokeAll.classList.add('opacity-50', 'cursor-not-allowed');
                 }
             }
-            if (window.showToast) window.showToast((typeof window.I18N !== 'undefined' && window.I18N.web_success) ? window.I18N.web_success : "Success");
+            if (window.showToast) window.showToast((typeof window.I18N !== 'undefined' && window.I18N.web_success) ? window.I18N.web_success : "Success", 'success');
         } else {
             const data = await res.json();
             const errorShort = (typeof window.I18N !== 'undefined' && window.I18N.web_error_short) ? window.I18N.web_error_short : "Error";
@@ -3740,7 +3740,7 @@ async function handleSettingsBtnClick(btn, actionCallback) {
             || (document.documentElement.lang === 'ru'
                 ? 'Не удалось выполнить действие. Повторите попытку.'
                 : 'The action failed. Please try again.');
-        window.showToast?.(message);
+        window.showToast?.(message, 'error');
     } finally {
         settingsBtnTimer = setTimeout(() => {
             btn.classList.remove('force-expanded');

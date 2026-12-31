@@ -1608,13 +1608,38 @@ ensure_service_user() {
     fi
 }
 
+run_aerich() (
+    # Translate only known stdout messages. Keep stderr and the command's exit status.
+    set -o pipefail
+    "$@" | while true; do
+        # Aerich may wait for input after a prompt without a trailing newline.
+        IFS= read -r -t 0.2 line || {
+            rc=$?
+            printf '%s' "$line"
+            if (( rc > 128 )); then continue; fi
+            break
+        }
+        line=${line%$'\r'}
+        case "$line" in
+            "No changes detected") line="Структура базы данных не изменилась." ;;
+            "No upgrade items found") line="Все обновления базы данных уже применены." ;;
+            "Success creating migration file "*) line="Создан файл обновления базы данных: ${line#Success creating migration file }" ;;
+            "Success upgrading to "*) line="Применено обновление базы данных: ${line#Success upgrading to }" ;;
+            "Success creating app migration folder "*) line="Создан каталог миграций: ${line#Success creating app migration folder }" ;;
+            "Success generating initial migration file for app "*) line="Создан файл начальной структуры базы данных." ;;
+            "Success writing schemas to database "*) line="Созданы таблицы базы данных: ${line#Success writing schemas to database }" ;;
+        esac
+        printf '%s\n' "$line"
+    done
+)
+
 docker_migrate() {
     local service=$1
     if [ ! -d "$BOT_INSTALL_PATH/migrations/models" ]; then
-        compose_project run --rm --no-deps -T "$service" aerich -c aerich.ini init-db || return 1
+        run_aerich compose_project run --rm --no-deps -T "$service" aerich -c aerich.ini init-db || return 1
     else
-        compose_project run --rm --no-deps -T "$service" aerich -c aerich.ini migrate --name update || return 1
-        compose_project run --rm --no-deps -T "$service" aerich -c aerich.ini upgrade || return 1
+        run_aerich compose_project run --rm --no-deps -T "$service" aerich -c aerich.ini migrate --name update || return 1
+        run_aerich compose_project run --rm --no-deps -T "$service" aerich -c aerich.ini upgrade || return 1
     fi
     compose_project run --rm --no-deps -T "$service" python migrate.py --lang "$TARGET_LANG" $MIGRATE_ARGS || return 1
 }
@@ -2137,10 +2162,10 @@ EOF
         msg_info "Aerich CLI не найден, пропуск миграций БД."
         return 1
     elif [ ! -d "${BOT_INSTALL_PATH}/migrations/models" ]; then
-        _run "'$aerich_bin' -c '$aerich_cfg' init-db" || return 1
+        run_aerich _run "'$aerich_bin' -c '$aerich_cfg' init-db" || return 1
     else
-        _run "'$aerich_bin' -c '$aerich_cfg' migrate --name update" || return 1
-        _run "'$aerich_bin' -c '$aerich_cfg' upgrade" || return 1
+        run_aerich _run "'$aerich_bin' -c '$aerich_cfg' migrate --name update" || return 1
+        run_aerich _run "'$aerich_bin' -c '$aerich_cfg' upgrade" || return 1
     fi
 
     [ -f "${BOT_INSTALL_PATH}/migrate.py" ] || return 1
@@ -2447,10 +2472,14 @@ update_bot() {
     if [ "$(stat -c %U "$BOT_INSTALL_PATH/.git")" = "$SERVICE_USER" ]; then exec_cmd="sudo -u ${SERVICE_USER}"; fi
 
     cd "${BOT_INSTALL_PATH}" || return 1
-    if ! run_with_spinner "Получение обновлений Git (fetch)" $exec_cmd git fetch origin; then return 1; fi
-
-    local target
-    target=$(agent_git rev-parse --verify "refs/remotes/origin/${GIT_BRANCH}^{commit}") || return 1
+    # A --depth 1 clone tracks only the original branch by default.
+    local target remote_ref="refs/remotes/origin/$GIT_BRANCH"
+    if ! git check-ref-format "refs/heads/$GIT_BRANCH" ||
+       ! run_with_spinner "Получение обновлений Git (fetch)" $exec_cmd git fetch origin "+refs/heads/$GIT_BRANCH:$remote_ref" ||
+       ! target=$(agent_git rev-parse --verify --quiet "${remote_ref}^{commit}"); then
+        msg_error "Не удалось получить ветку агента: origin/$GIT_BRANCH"
+        return 1
+    fi
     # Legacy Docker deployments removed the host sources after building.
     if [ -f "$BOT_INSTALL_PATH/bot.py" ] || ! grep -Eq '^DEPLOY_MODE="?docker"?$' "$ENV_FILE"; then
         local json_report status

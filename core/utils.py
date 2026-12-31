@@ -828,14 +828,15 @@ def format_traffic(bytes_value, lang: str):
         get_text("unit_mb", lang),
         get_text("unit_gb", lang),
         get_text("unit_tb", lang),
+        get_text("unit_pb", lang),
     ]
     try:
         value = float(bytes_value)
     except (ValueError, TypeError):
         return f"0 {units[0]}"
     unit_index = 0
-    while value >= 1024 and unit_index < len(units) - 1:
-        value /= 1024
+    while value >= 1000 and unit_index < len(units) - 1:
+        value /= 1000
         unit_index += 1
     return f"{value:.2f} {units[unit_index]}"
 

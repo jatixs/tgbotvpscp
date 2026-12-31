@@ -294,7 +294,7 @@
                     const message = document.documentElement.lang === 'ru'
                         ? 'Сервер временно недоступен. Попробуйте перейти ещё раз позже.'
                         : 'The server is temporarily unavailable. Please try again later.';
-                    window.showToast?.(message);
+                    window.showToast?.(message, 'error');
                 }
                 return;
             }
@@ -435,6 +435,7 @@
         }
     }
 
+    window.navigatePanelPage = navigate;
     document.addEventListener('click', event => {
         const link = event.target.closest('a');
         if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey

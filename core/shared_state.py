@@ -26,6 +26,7 @@ WEB_NOTIFICATIONS = deque(maxlen=50)
 WEB_USER_LAST_READ = {}
 # Per-user cutoff for hiding previously cleared web notifications.
 WEB_USER_CLEARED_AT = {}
+WEB_USER_DISMISSED = {}
 RECENT_SSH_LOGINS = {}
 IS_RESTARTING = False
 

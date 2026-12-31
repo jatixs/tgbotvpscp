@@ -21,6 +21,7 @@ from core.middlewares import (
 )
 from core.orchestrator import ModuleOrchestrator, ModuleTier
 from core.web.app import start_web_server
+from core.web.notification_state import maintain_notification_history, restore_notification_history
 
 if os.path.isdir("/proc_host"):
     psutil.PROCFS_PATH = "/proc_host"
@@ -623,6 +624,10 @@ async def main():
         log_task.add_done_callback(background_tasks.discard)
         await auth.load_users_async()
         await utils.load_alerts_config_async()
+        await restore_notification_history()
+        history_task = asyncio.create_task(maintain_notification_history(), name="NotificationMaintenance")
+        background_tasks.add(history_task)
+        history_task.add_done_callback(background_tasks.discard)
         await utils.load_services_config_async()
         await i18n.load_user_settings_async()
         await utils.load_agent_availability_async()

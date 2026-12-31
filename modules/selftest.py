@@ -294,15 +294,15 @@ async def _generate_selftest_data(lang: str) -> tuple[str, InlineKeyboardMarkup]
     _mem = psutil.virtual_memory()
     mem_val_mb = (_mem.total - _mem.available) / (1024 * 1024)
     mem_bot_mb = p.memory_info().rss / (1024 * 1024)
-    mem_val = f"{mem_val_mb:.1f} MB"
-    mem_bot = f"{mem_bot_mb:.1f} MB"
+    mem_val = f"{mem_val_mb:.1f} MiB"
+    mem_bot = f"{mem_bot_mb:.1f} MiB"
 
     disk_sys = psutil.disk_usage(get_host_path("/"))
     disk_val_gb = disk_sys.used / (1024 ** 3)
-    disk_val = f"{disk_val_gb:.1f} GB"
+    disk_val = f"{disk_val_gb:.1f} GiB"
 
     bot_disk_bytes = await asyncio.to_thread(_get_dir_size, config.BASE_DIR)
-    disk_bot = f"{bot_disk_bytes / (1024 * 1024):.1f} MB"
+    disk_bot = f"{bot_disk_bytes / (1024 * 1024):.1f} MiB"
 
     if freq and freq.current > 0:
         cpu_bot_info = f" (<b>{cpu_bot}</b> {_('selftest_bot_cpu_suffix', lang)})" if bot_cpu_mhz > 0 else ""

@@ -4,6 +4,22 @@
 
 <h1 align="center">📝 Telegram VPS Management Bot — Changelog</h1>
 
+## [1.29.1]
+
+### 📊 Monitoring
+* **Network speed.** A transfer running at 100 Mbps previously appeared as 95.37 Mbps. The agent and nodes now use the same decimal units as Speedtest and iPerf3. The correction also applies to historical charts.
+* **Traffic totals.** Reports and the dashboard now count 1 GB as 1,000,000,000 bytes. This applies to incoming and outgoing traffic, including totals for individual interfaces.
+* **Memory, disk space and backups.** Binary units now have the correct labels (KiB, MiB, GiB). For example, 8 GiB of RAM previously appeared as 8 GB. The underlying values are unchanged.
+
+### 🛠️ Upgrades and administration
+* **Switching branches.** Returning to `main` from a test branch could stop an upgrade with `fatal: Needed a single revision`. The installer now fetches the selected branch explicitly and identifies it if the fetch fails.
+* **Database upgrades.** Fixed configuration errors that could interrupt upgrades. The upgrade automatically corrects the comments that caused `SyntaxWarning` messages in older migration files. No manual edits are needed.
+* **Installer messages.** The Russian installer now reports database updates in Russian and clearly states when the database is already up to date.
+* **systemd services.** Fixed a failure when removing obsolete services that do not support enabling or disabling automatic startup.
+* **HTTPS status.** Run `tgcp-bot tls` to see how many nodes have switched to HTTPS and which ones are still pending. The existing `tgcp-bot tls status` command still works.
+
+---
+
 ## [1.29.0]
 
 > **Upgrading from 1.28.2.** Make a backup. Update the agent first with `deploy_en.sh`, then run the installer once on each older node to update its client. Check that each node receives a signed response from the agent.

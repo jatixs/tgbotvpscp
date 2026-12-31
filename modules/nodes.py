@@ -838,6 +838,10 @@ async def _check_node_resources(bot, node, alerts, now, name, token):
                     ),
                     "node_resources",
                     node_token=token,
+                    web_data={"name": name, "node_id": node.get("id"), "metrics": [{
+                        "metric": metric, "state": "high", "usage": current,
+                        "threshold": threshold, "processes": p_info,
+                    }]},
                     processes=p_info,
                 )
                 state["active"] = True
@@ -851,6 +855,9 @@ async def _check_node_resources(bot, node, alerts, now, name, token):
                 ),
                 "node_resources",
                 node_token=token,
+                web_data={"name": name, "node_id": node.get("id"), "metrics": [
+                    {"metric": metric, "state": "normal", "usage": current},
+                ]},
             )
             state["active"] = False
             state["last_time"] = 0
@@ -915,18 +922,18 @@ async def nodes_monitor(bot: Bot):
                         await nodes_db.update_node_extra(token, "is_offline_alert_sent", False)
                     continue
                 if is_dead and (not is_offline_alert_sent) and (not is_restarting):
+                    last_response = datetime.fromtimestamp(last_seen).strftime("%H:%M:%S")
                     await send_alert(
                         bot,
                         lambda lang: _(
                             "alert_node_down",
                             lang,
                             name=name,
-                            last_seen=datetime.fromtimestamp(last_seen).strftime(
-                                "%H:%M:%S"
-                            ),
+                            last_seen=last_response,
                         ),
                         "downtime",
                         node_token=token,
+                        web_data={"name": name, "node_id": node.get("id"), "last_seen": last_response},
                     )
                     await nodes_db.update_node_extra(
                         token, "is_offline_alert_sent", True
@@ -939,6 +946,7 @@ async def nodes_monitor(bot: Bot):
                         lambda lang: _("alert_node_up", lang, name=name),
                         "downtime",
                         node_token=token,
+                        web_data={"name": name, "node_id": node.get("id")},
                     )
                     await nodes_db.update_node_extra(
                         token, "is_offline_alert_sent", False

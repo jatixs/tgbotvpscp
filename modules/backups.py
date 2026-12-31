@@ -321,7 +321,7 @@ async def _send_backup_file_to_chat(callback: types.CallbackQuery, backup_type: 
 
 
 def _format_file_size(size_bytes: int) -> str:
-    units = ["B", "KB", "MB", "GB"]
+    units = ["B", "KiB", "MiB", "GiB"]
     value = float(max(0, size_bytes))
     for unit in units:
         if value < 1024 or unit == units[-1]:

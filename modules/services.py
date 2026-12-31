@@ -519,11 +519,11 @@ def get_systemd_service_info(service_name):
                 try:
                     mem_bytes = int(mem)
                     if mem_bytes > 1024*1024*1024:
-                        info["memory"] = f"{mem_bytes / (1024*1024*1024):.1f} GB"
+                        info["memory"] = f"{mem_bytes / (1024*1024*1024):.1f} GiB"
                     elif mem_bytes > 1024*1024:
-                        info["memory"] = f"{mem_bytes / (1024*1024):.1f} MB"
+                        info["memory"] = f"{mem_bytes / (1024*1024):.1f} MiB"
                     else:
-                        info["memory"] = f"{mem_bytes / 1024:.1f} KB"
+                        info["memory"] = f"{mem_bytes / 1024:.1f} KiB"
                 except ValueError as exc:
                     logging.debug("Invalid systemd memory value %r: %s", mem, exc)
 

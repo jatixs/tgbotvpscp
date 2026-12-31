@@ -18,6 +18,89 @@ TEST_DIR = ROOT / "tests"
 
 # Complete original sources. Do not drop a case when modifying this bundle.
 _BUNDLED_CASES = {
+    "test_notice_cards.cjs": r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const {test} = require('node:test');
+const source = fs.readFileSync('core/static/js/common.js', 'utf8');
+const ctx = {document: {documentElement: {lang: 'en'}}};
+vm.runInNewContext(source.slice(source.indexOf('function noticeText('),
+    source.indexOf('function showToast(')), ctx);
+
+test('only group recoveries of the same resource on the same node', () => {
+    const node = (node_id, metric, state) => ({
+        type: 'node_resources', source: 'node',
+        data: {name: 'VPS', node_id, metrics: [{metric, state}]}
+    });
+    const cpu = node(1, 'cpu', 'high');
+    const recovered = node(1, 'cpu', 'normal');
+    const history = ctx.noticeGroups([recovered, node(2, 'cpu', 'high'), node(1, 'ram', 'high'), cpu]);
+    assert.equal(history.length, 3);
+    assert.equal(history[0].history.length, 1);
+    assert.equal(history[0].history[0], cpu);
+    const combined = node(1, 'cpu', 'high');
+    combined.data.metrics.push({metric: 'ram', state: 'high'});
+    assert.equal(ctx.noticeGroups([recovered, combined, cpu]).length, 3);
+});
+
+test('notification source counts include ungrouped events and legacy agent messages', () => {
+    const counts = ctx.noticeCounts([{source: 'node'}, {source: 'agent'}, {source: 'node'}, {}]);
+    assert.deepEqual({...counts}, {all: 4, agent: 2, node: 2});
+});
+
+test('toast and dropdown gestures reject taps, diagonals and upward scrolling', () => {
+    assert.equal(ctx.isNoticeSwipe(60, 10, true), true);
+    assert.equal(ctx.isNoticeSwipe(-90, 15, true), true);
+    assert.equal(ctx.isNoticeSwipe(55, 0, true), false);
+    assert.equal(ctx.isNoticeSwipe(90, 80, true), false);
+    assert.equal(ctx.isNoticeSwipe(0, -100, false), false);
+    assert.equal(ctx.isNoticeSwipe(40, 100, false), true);
+    assert.equal(ctx.isNoticeSwipe(85, 100, false), false);
+});
+
+test('notification timers and local calendar boundaries', () => {
+    assert.deepEqual(['success', 'info', 'warning', 'error'].map(ctx.noticeDuration), [3000, 5000, 7000, 10000]);
+    const now = new Date(2026, 0, 1, 0, 1);
+    const previous = new Date(2025, 11, 31, 23, 59);
+    assert.equal(ctx.noticeDayLabel(now / 1000, now), 'Today');
+    assert.equal(ctx.noticeDayLabel(previous / 1000, now), 'Yesterday');
+    const entry = time => ({type: 'bans', data: {ip: '192.0.2.1'}, time: time / 1000});
+    assert.equal(ctx.noticeGroups([entry(now), entry(previous)]).length, 2);
+});
+
+test('group repeated logins only within ten minutes of the newest matching login', () => {
+    const login = (time, data = {}) => ({
+        type: 'node_logins', source: 'node', time,
+        data: {node_id: 1, user: 'root', method_key: 'auth_method_key', ip: '192.0.2.1', flag: 'FI', ...data}
+    });
+    const groups = ctx.noticeGroups([
+        login(1000), login(950, {node_id: 2}), login(900, {user: 'deploy'}),
+        login(850, {method_key: 'auth_method_password'}), login(800, {ip: '192.0.2.2'}),
+        login(750, {flag: 'TR'}), login(700), login(400), login(399)
+    ]);
+    assert.equal(groups.length, 7);
+    assert.deepEqual(Array.from(groups[0].history, n => n.time), [700, 400]);
+    assert.equal(groups[6].event.time, 399);
+});
+
+test('Fail2Ban and SSH events for the same IP stay separate', () => {
+    const ban = {type: 'bans', time: 100, data: {ip: '192.0.2.1'}};
+    const groups = ctx.noticeGroups([ban, {...ban, type: 'logins'}, {...ban, time: 90}]);
+    assert.equal(groups.length, 2);
+    assert.equal(groups[0].history.length, 1);
+});
+
+test('notification summary uses structured data and preserves legacy fallback', () => {
+    assert.equal(ctx.noticeModel({text: 'legacy'}), null);
+    const ssh = {type: 'logins', data: {user: 'root', ip: '192.0.2.1', method_key: 'auth_method_key'}};
+    assert.equal(ctx.noticeModel(ssh).summary, 'root · Public key · 192.0.2.1');
+    ctx.document.documentElement.lang = 'ru';
+    assert.equal(ctx.noticeModel(ssh).summary, 'root · По ключу · 192.0.2.1');
+    assert.equal(ctx.noticeModel({type: 'downtime', data: {last_seen: '12:00'}}).tone, 'error');
+    assert.equal(ctx.noticeModel({type: 'downtime', data: {name: 'Node'}}).tone, 'success');
+});
+""",
     "test_plugin_sync.cjs": (
         "const assert = require('node:assert/strict');\n"
         "const fs = require('node:fs');\n"
@@ -3197,6 +3280,8 @@ test('CPU and RAM share a connection with independent periods and rolling update
         "            with tempfile.TemporaryDirectory() as root:\n"
         "                (Path(root) / \"migrations/models\").mkdir(parents=True)\n"
         "                script = 'BOT_INSTALL_PATH=$1\\ncompose_project() { echo \"$*\"; [[ $* != *upgrade ]]; }\\n'\n"
+        "                if 'run_aerich() (' in source:\n"
+        "                    script += source[source.index('run_aerich() ('):source.index('docker_migrate() {')]\n"
         "                script += 'docker_migrate() {' + function + '\\n}\\ndocker_migrate bot-secure && echo started'\n"
         "                result = subprocess.run([\"bash\", \"-c\", script, \"test\", root], capture_output=True, text=True, timeout=5)\n"
         "                self.assertNotEqual(result.returncode, 0)\n"
@@ -3418,6 +3503,13 @@ test('CPU and RAM share a connection with independent periods and rolling update
         "        # Stop mocks before the next command in the same test.\n"
         "        for p in reversed(patches):\n"
         "            p.stop()\n"
+        "\n"
+        "    def test_tls_defaults_to_status(self):\n"
+        "        with patch.dict(sys.modules, {\"core\": TrackingCore()}), \\\n"
+        "             patch.object(manage, \"cmd_tls_status\") as status:\n"
+        "            self.assertEqual(manage.main([\"tls\"]), 0)\n"
+        "            status.assert_awaited_once()\n"
+        "            self.assertEqual(status.await_args.args[0].tls_command, \"status\")\n"
         "\n"
         "    def test_db_commands_import_config_before_event_loop(self):\n"
         "        for command in self.DB_COMMANDS:\n"
@@ -7010,12 +7102,14 @@ test('CPU and RAM share a connection with independent periods and rolling update
         "from collections import deque\n"
         "\n"
         "from core import shared_state\n"
-        "from core.web.notification_state import clear_user_notifications, get_user_notifications\n"
+        "from core.web.notification_state import clear_user_notifications, dismiss_user_notification, get_user_notifications\n"
         "\n"
         "\n"
         "class NotificationClearTests(unittest.TestCase):\n"
         "    def setUp(self):\n"
         "        self.original_notifications = shared_state.WEB_NOTIFICATIONS\n"
+        "        self.original_dismissed = shared_state.WEB_USER_DISMISSED\n"
+        "        shared_state.WEB_USER_DISMISSED = {}\n"
         "        self.original_read = shared_state.WEB_USER_LAST_READ\n"
         "        self.original_cleared = shared_state.WEB_USER_CLEARED_AT\n"
         "        self.original_alerts = shared_state.ALERTS_CONFIG\n"
@@ -7030,12 +7124,36 @@ test('CPU and RAM share a connection with independent periods and rolling update
         "\n"
         "    def restore(self):\n"
         "        shared_state.WEB_NOTIFICATIONS = self.original_notifications\n"
+        "        shared_state.WEB_USER_DISMISSED = self.original_dismissed\n"
         "        shared_state.WEB_USER_LAST_READ = self.original_read\n"
         "        shared_state.WEB_USER_CLEARED_AT = self.original_cleared\n"
         "        shared_state.ALERTS_CONFIG = self.original_alerts\n"
         "\n"
         "    def visible(self, user_id):\n"
         "        return get_user_notifications(user_id, \"en\", \"en\")\n"
+        "\n"
+        "    def test_update_details_are_localized_without_mutating_the_queue(self):\n"
+        "        shared_state.ALERTS_CONFIG[1]['update'] = True\n"
+        "        logs = {'ru': 'Изменения', 'en': 'Changes'}\n"
+        "        shared_state.WEB_NOTIFICATIONS.appendleft({\n"
+        "            'time': 300, 'type': 'update', 'text': 'New version',\n"
+        "            'data': {'logs': logs, 'remote': '2.0'},\n"
+        "        })\n"
+        "        self.assertEqual(self.visible(1)['notifications'][0]['data'],\n"
+        "                         {'log': 'Changes', 'remote': '2.0'})\n"
+        "        ru = get_user_notifications(1, 'ru', 'en')['notifications'][0]\n"
+        "        self.assertEqual(ru['data']['log'], 'Изменения')\n"
+        "        self.assertEqual(shared_state.WEB_NOTIFICATIONS[0]['data']['logs'], logs)\n"
+        "\n"
+        "    def test_dismiss_is_user_scoped_and_idempotent(self):\n"
+        "        shared_state.WEB_NOTIFICATIONS[0]['id'] = 'a'\n"
+        "        for key in ('unknown', 'a', 'a'):\n"
+        "            dismiss_user_notification(1, key)\n"
+        "        self.assertEqual(self.visible(1)['unread_count'], 1)\n"
+        "        self.assertEqual(self.visible(2)['unread_count'], 2)\n"
+        "        self.assertEqual(shared_state.WEB_USER_DISMISSED, {1: {'a'}})\n"
+        "        clear_user_notifications(1, now=250)\n"
+        "        self.assertFalse(shared_state.WEB_USER_DISMISSED)\n"
         "\n"
         "    def test_clear_is_user_scoped(self):\n"
         "        clear_user_notifications(1, now=150.0)\n"
@@ -7066,6 +7184,79 @@ test('CPU and RAM share a connection with independent periods and rolling update
         "        self.assertIn(\"text_map\", shared_state.WEB_NOTIFICATIONS[-1])\n"
         "        shared_state.ALERTS_CONFIG[1][\"cpu\"] = False\n"
         "        self.assertEqual(self.visible(1)[\"notifications\"], [])\n"
+        r'''
+
+class NotificationStorageTests(unittest.TestCase):
+    def test_encrypted_history_across_processes(self):
+        import os
+        from pathlib import Path
+        import shutil
+        import subprocess
+        import sys
+        import tempfile
+        from cryptography.fernet import Fernet
+
+        # Importing config initializes bot.db. Use a disposable project root.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "core/web").mkdir(parents=True)
+            (root / "core/__init__.py").touch()
+            for name in ("config.py", "shared_state.py", "web/notification_state.py"):
+                shutil.copyfile(Path(__file__).resolve().parents[1] / "core" / name, root / "core" / name)
+            env = dict(os.environ, DATA_ENCRYPTION_KEY=Fernet.generate_key().decode(),
+                       TG_BOT_TOKEN="1:test", TG_ADMIN_ID="1", PYTHONUTF8="1")
+            setup = """
+import asyncio, time, sqlite3
+from unittest.mock import patch
+from core import config, shared_state as state
+from core.web import notification_state as history
+state.ALERTS_CONFIG = {uid: {'logins': True} for uid in (1, 2, 3)}
+def visible(uid):
+    return history.get_user_notifications(uid, 'ru', 'en')
+"""
+            def run(code):
+                result = subprocess.run([sys.executable, "-c", setup + code], cwd=root,
+                                        env=env, capture_output=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+
+            run("""
+now = time.time()
+for i in range(52):
+    state.WEB_NOTIFICATIONS.appendleft({
+        'id': str(i), 'type': 'logins', 'time': now - 60 + i, 'recipients': [1, 2],
+        'text': 'private-login', 'text_map': {'ru': 'Вход'}, 'data': {'user': 'root'},
+    })
+state.WEB_USER_LAST_READ[1] = now - 11
+history.dismiss_user_notification(1, '51')
+history.clear_user_notifications(2, now=now)
+with patch.object(config, 'set_bot_config', side_effect=sqlite3.OperationalError('busy')):
+    assert not asyncio.run(history.save_notification_history())
+assert asyncio.run(history.save_notification_history(maintenance=True))
+with patch.object(config, 'set_bot_config') as save:
+    assert asyncio.run(history.save_notification_history(maintenance=True))
+    save.assert_not_called()
+with sqlite3.connect(config.BOT_DB_PATH) as db:
+    value = db.execute('SELECT value FROM bot_config WHERE key=?', (history.HISTORY_KEY,)).fetchone()[0]
+    assert b'private-login' not in value and b'private-login' in config.CIPHER_SUITE.decrypt(value)
+""")
+            run("""
+asyncio.run(history.restore_notification_history())
+assert len(state.WEB_NOTIFICATIONS) == 50
+assert len(visible(1)['notifications']) == 49 and visible(1)['unread_count'] == 1
+first = visible(1)['notifications'][0]
+assert first['id'] == '50' and first['text'] == 'Вход' and first['data']['user'] == 'root'
+assert 'recipients' not in first
+assert not visible(2)['notifications'] and not visible(3)['notifications']
+with patch.object(history.time, 'time', return_value=time.time() + history.RETENTION_SECONDS + 1):
+    assert asyncio.run(history.save_notification_history(maintenance=True))
+assert not state.WEB_NOTIFICATIONS and not state.WEB_USER_DISMISSED
+""")
+            run("""
+asyncio.run(history.restore_notification_history())
+assert not state.WEB_NOTIFICATIONS and not state.WEB_USER_LAST_READ
+assert not state.WEB_USER_CLEARED_AT and not state.WEB_USER_DISMISSED
+""")
+'''
         "\n"
         "\n"
         "if __name__ == \"__main__\":\n"
@@ -7631,6 +7822,7 @@ _PYTHON_MODULES = [
     "tests.test_web_notifications",
 ]
 _JAVASCRIPT_FILES = [
+    "tests/test_notice_cards.cjs",
     "tests/test_plugin_sync.cjs",
     "tests/test_login_feedback.cjs",
     "tests/test_browser_utils.cjs",
@@ -7686,6 +7878,67 @@ def _run_suite(command):
             + result.stdout[-24000:]
         )
     print(result.stdout[-5000:])
+
+
+class AerichMigrationTest(unittest.TestCase):
+    def test_russian_installer_translates_only_known_aerich_messages(self):
+        source = (ROOT / "deploy.sh").read_text(encoding="utf-8")
+        script = source[source.index("run_aerich() ("):source.index("docker_migrate() {")]
+        script += """
+fake_aerich() {
+    echo 'No changes detected'
+    printf 'No upgrade items found\\r\\n'
+    echo 'unknown diagnostic'
+    echo 'database error' >&2
+    return 17
+}
+run_aerich fake_aerich
+"""
+        result = subprocess.run(["bash", "-c", script], capture_output=True, encoding="utf-8", timeout=5)
+        self.assertEqual(result.returncode, 17)
+        self.assertEqual(result.stderr.strip(), "database error")
+        self.assertEqual(result.stdout.splitlines(), [
+            "Структура базы данных не изменилась.",
+            "Все обновления базы данных уже применены.",
+            "unknown diagnostic",
+        ])
+
+    def test_existing_sqlite_comments_are_repaired_before_import(self):
+        import os
+        import shutil
+        from base64 import urlsafe_b64encode
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "core").mkdir()
+            for name in ("aerich.ini", "core/config.py", "core/models.py"):
+                shutil.copyfile(ROOT / name, root / name)
+            env = dict(os.environ, TG_ADMIN_ID="1", TG_BOT_TOKEN="1:test",
+                       DATA_ENCRYPTION_KEY=urlsafe_b64encode(os.urandom(32)).decode())
+
+            def aerich(*args):
+                result = subprocess.run(
+                    [sys.executable, "-Werror::SyntaxWarning", "-m", "aerich", "-c", "aerich.ini", *args],
+                    cwd=root, env=env, capture_output=True, text=True, timeout=30,
+                )
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+            aerich("init-db")
+            migration, = (root / "migrations/models").glob("0_*.py")
+            fresh = migration.read_bytes()
+            self.assertNotIn(rb"\/", fresh)
+            legacy = fresh.replace(b"RX and TX", rb"RX\/TX").replace(b"Browser or PWA", rb"Browser \/ PWA")
+            self.assertEqual(legacy.count(rb"\/"), 2)
+            migration.write_bytes(legacy)
+            expected = legacy.replace(rb"\/", rb"\\/")
+            database = root / "config/node.db"
+            original = database.read_bytes()
+            for _ in range(2):
+                aerich("migrate", "--name", "update")
+                aerich("upgrade")
+                self.assertEqual(migration.read_bytes(), expected)
+                self.assertEqual(database.read_bytes(), original)
+                compile(expected, str(migration), "exec")
 
 
 class CommandArgumentsTest(unittest.TestCase):

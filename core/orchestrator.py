@@ -771,7 +771,7 @@ class ModuleOrchestrator:
         lines = [
             "🧠 <b>Memory Orchestrator</b>",
             "━━━━━━━━━━━━━━━━━━━━━━━",
-            f"📊 Total RSS: <b>{rss_mb:.1f} MB</b>",
+            f"📊 Total RSS: <b>{rss_mb:.1f} MiB</b>",
             f"📦 Modules: <b>{stats['loaded_count']}/{stats['total_count']}</b> loaded",
             f"🗑️ Unload TTL: <b>{stats['unload_ttl_sec'] // 60} min</b>",
             "",

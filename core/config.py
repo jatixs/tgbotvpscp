@@ -610,9 +610,40 @@ def setup_logging(log_directory, log_filename_prefix):
 
 SENTRY_DSN = os.environ.get("SENTRY_DSN")
 
+
+def _repair_aerich_comments():
+    """Preserve SQLite's escaped slashes in legacy Aerich Python strings."""
+    import tempfile
+    from pathlib import Path
+
+    directory = Path(BASE_DIR) / "migrations" / "models"
+    if directory.parent.is_symlink() or directory.is_symlink() or not directory.is_dir():
+        return
+    # Tortoise escapes slashes in SQL comments. Aerich copied them verbatim
+    # into triple-quoted Python strings. Only touch the two affected comments.
+    comments = (
+        rb"/* Measured interface rates and per-interval RX\/TX peaks, in bytes per second. */",
+        rb"/* Browser \/ PWA subscription for Web Push notifications. */",
+    )
+    for path in directory.iterdir():
+        if not re.fullmatch(r"\d+_.*\.py", path.name) or path.is_symlink() or not path.is_file():
+            continue
+        source = path.read_bytes()
+        repaired = source
+        for comment in comments:
+            repaired = repaired.replace(comment, comment.replace(rb"\/", rb"\\/"))
+        if repaired == source:
+            continue
+        # A partial migration file would block all future upgrades.
+        with tempfile.TemporaryDirectory(dir=directory, prefix=".repair-") as tmp:
+            staged = Path(tmp) / path.name
+            staged.write_bytes(repaired)
+            staged.chmod(path.stat().st_mode & 0o777)
+            staged.replace(path)
+
+
 def migrate_nodes_database(directory):
     """Checkpoint a stopped legacy database before changing its filename."""
-    import fcntl
     import sqlite3
     import tempfile
     from contextlib import closing
@@ -621,6 +652,8 @@ def migrate_nodes_database(directory):
     old, new = Path(directory) / "nodes.db", Path(directory) / "node.db"
     if new.exists() or not old.exists():
         return str(new)
+    import fcntl
+
     with (old.parent / ".nodes-migration.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if new.exists() or not old.exists():
@@ -651,6 +684,11 @@ def migrate_nodes_database(directory):
 
 OLD_DB_URL = os.path.join(CONFIG_DIR, 'nodes.db')
 NEW_DB_URL = migrate_nodes_database(CONFIG_DIR)
+
+# Aerich imports this config before compiling migration modules, including when
+# an older installer or the runtime guard launched the CLI after a Git update.
+if "aerich.cli" in sys.modules:
+    _repair_aerich_comments()
 
 DB_URL = f"sqlite://{NEW_DB_URL}"
 TORTOISE_ORM = {

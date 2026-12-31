@@ -335,7 +335,7 @@ async def _get_top_folders() -> list[str]:
             )[:5]
             folders = []
             for size_mb, path in largest:
-                size_fmt = f"{size_mb / 1024:.1f} GB" if size_mb >= 1024 else f"{size_mb} MB"
+                size_fmt = f"{size_mb / 1024:.1f} GiB" if size_mb >= 1024 else f"{size_mb} MiB"
                 percent = (size_mb / total_disk_mb) * 100
                 folders.append({"name": path[:15], "fmt": size_fmt, "percent": percent})
 
@@ -418,11 +418,11 @@ def _get_top_processes(metric: str) -> list[str]:
     import psutil
 
     def sizeof_fmt(num: float) -> str:
-        for unit in ["B", "KB", "MB", "GB", "TB"]:
+        for unit in ["B", "KiB", "MiB", "GiB", "TiB"]:
             if abs(num) < 1024.0:
                 return f"{num:3.1f} {unit}"
             num /= 1024.0
-        return f"{num:.1f} PB"
+        return f"{num:.1f} PiB"
 
     try:
         processes = _list_processes(psutil)

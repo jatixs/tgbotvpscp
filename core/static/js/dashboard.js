@@ -380,7 +380,7 @@ function formatInterfaceList(interfaces, type, title, colorClass = "text-gray-50
                 <div class="w-1 h-1 rounded-full bg-gray-300 dark:bg-gray-600 group-hover:${hoverColor} transition-colors"></div>
                 <span class="text-xs font-medium text-gray-700 dark:text-gray-200 truncate" title="${escapeHtml(name)}">${escapeHtml(name)}</span>
             </div>
-            <span class="text-[10px] font-mono font-bold bg-gray-100 dark:bg-white/10 px-1.5 py-0.5 rounded ml-2 text-gray-600 dark:text-gray-300 whitespace-nowrap">${formatBytes(val)}</span>
+            <span class="text-[10px] font-mono font-bold bg-gray-100 dark:bg-white/10 px-1.5 py-0.5 rounded ml-2 text-gray-600 dark:text-gray-300 whitespace-nowrap">${formatTraffic(val)}</span>
         </div>`;
     }).join('');
 
@@ -870,10 +870,10 @@ function renderAgentTraffic() {
     const interfaceStats = name ? (selected ? { [name]: selected } : {}) : data.stats.interfaces;
     const speedStyle = "text-xs text-gray-400 font-normal ml-2 pl-2 border-l border-gray-300 dark:border-white/20";
     const rxEl = document.getElementById('stat_net_recv');
-    if (rxEl) rxEl.innerHTML = window.DOMPurify.sanitize(`${(rxTotal == null ? '—' : formatBytes(rxTotal))} <span class="${speedStyle}">${(rxSpeed == null ? '—' : formatSpeed(rxSpeed))}</span>`);
+    if (rxEl) rxEl.innerHTML = window.DOMPurify.sanitize(`${(rxTotal == null ? '—' : formatTraffic(rxTotal))} <span class="${speedStyle}">${(rxSpeed == null ? '—' : formatSpeed(rxSpeed))}</span>`);
 
     const txEl = document.getElementById('stat_net_sent');
-    if (txEl) txEl.innerHTML = window.DOMPurify.sanitize(`${(txTotal == null ? '—' : formatBytes(txTotal))} <span class="${speedStyle}">${(txSpeed == null ? '—' : formatSpeed(txSpeed))}</span>`);
+    if (txEl) txEl.innerHTML = window.DOMPurify.sanitize(`${(txTotal == null ? '—' : formatTraffic(txTotal))} <span class="${speedStyle}">${(txSpeed == null ? '—' : formatSpeed(txSpeed))}</span>`);
 
     // Update S-size agent stats bars (TX/RX speed + progress)
     const barTxText = document.getElementById('agentStatsBarTxText');
@@ -1658,21 +1658,28 @@ function formatSpeed(v) {
     const sMbps = (typeof window.I18N !== 'undefined' && window.I18N.unit_mbps) ? window.I18N.unit_mbps : 'Mbps';
     const sGbps = (typeof window.I18N !== 'undefined' && window.I18N.unit_gbps) ? window.I18N.unit_gbps : 'Gbps';
     if (v === null || v === undefined) return '0 ' + sKbps;
-    return v >= 1024 * 1024 ? (v / 1048576).toFixed(2) + ' ' + sGbps : (v >= 1024 ? (v / 1024).toFixed(2) + ' ' + sMbps : v.toFixed(2) + ' ' + sKbps);
+    // Live and historical rates use Kibit/s. Display decimal network units.
+    const bps = v * 1024;
+    if (bps >= 1e9) return (bps / 1e9).toFixed(2) + ' ' + sGbps;
+    if (bps >= 1e6) return (bps / 1e6).toFixed(2) + ' ' + sMbps;
+    return (bps / 1e3).toFixed(2) + ' ' + sKbps;
 }
 
-function formatBytes(b) {
-    const s = [
-        (typeof window.I18N !== 'undefined' && window.I18N.unit_bytes) ? window.I18N.unit_bytes : 'B',
-        (typeof window.I18N !== 'undefined' && window.I18N.unit_kb) ? window.I18N.unit_kb : 'KB',
-        (typeof window.I18N !== 'undefined' && window.I18N.unit_mb) ? window.I18N.unit_mb : 'MB',
-        (typeof window.I18N !== 'undefined' && window.I18N.unit_gb) ? window.I18N.unit_gb : 'GB',
-        (typeof window.I18N !== 'undefined' && window.I18N.unit_tb) ? window.I18N.unit_tb : 'TB',
-        (typeof window.I18N !== 'undefined' && window.I18N.unit_pb) ? window.I18N.unit_pb : 'PB'
-    ];
-    if (!+b) return '0 ' + s[0];
-    const i = Math.floor(Math.log(b) / Math.log(1024));
-    return `${parseFloat((b / Math.pow(1024, i)).toFixed(2))} ${s[i]}`;
+function formatTraffic(bytes) {
+    return formatBytes(bytes, 1000);
+}
+
+function formatBytes(bytes, base = 1024) {
+    const units = base === 1000 ? ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
+        : ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
+    let value = Number(bytes) || 0;
+    let i = 0;
+    while (Math.abs(value) >= base && i < units.length - 1) {
+        value /= base;
+        i++;
+    }
+    const key = i ? 'unit_' + units[i].toLowerCase() : 'unit_bytes';
+    return parseFloat(value.toFixed(2)) + ' ' + (window.I18N?.[key] || units[i]);
 }
 
 function formatHz(mhz) {
@@ -2762,7 +2769,7 @@ function renderNodeNetwork(row, id, stats, animate = false) {
         const bytes = data[dir];
         const rate = data[`${dir}Speed`];
         const speed = Number.isFinite(rate) ? formatSpeed(rate) : '—';
-        const volume = Number.isFinite(bytes) ? formatBytes(bytes) : '—';
+        const volume = Number.isFinite(bytes) ? formatTraffic(bytes) : '—';
         const arrow = dir === 'rx' ? '↓' : '↑';
         if (!card) labels.push(isModal ? arrow + volume : `${arrow} ${volume} · ${speed}`);
         if (hint) {
@@ -2876,7 +2883,7 @@ window.saveNodeRename = async function () {
         if (res.ok) {
             if (window.showToast) {
                 const msg = (typeof window.I18N !== 'undefined' && window.I18N.web_node_rename_success) ? window.I18N.web_node_rename_success : "Name updated";
-                window.showToast(msg);
+                window.showToast(msg, 'success');
             }
         } else {
             const data = await res.json();
@@ -2918,7 +2925,7 @@ window.resetTrafficDashboard = async function () {
             }
         });
         if (res.ok) {
-            if (window.showToast) window.showToast(window.I18N.traffic_reset_done);
+            if (window.showToast) window.showToast(window.I18N.traffic_reset_done, 'success');
         } else {
             const data = await res.json();
             const errorShort = (typeof window.I18N !== 'undefined' && window.I18N.web_error_short) ? window.I18N.web_error_short : "Error";
@@ -3953,7 +3960,7 @@ window.resetAgentUptime = async function() {
     try {
         const res = await fetch('/api/system/reset-uptime', { method: 'POST' });
         if (res.ok) {
-            if (window.showToast) window.showToast(window.I18N.uptime_reset_success);
+            if (window.showToast) window.showToast(window.I18N.uptime_reset_success, 'success');
         } else {
             const data = await res.json();
             const errorShort = (typeof window.I18N !== 'undefined' && window.I18N.web_error_short) ? window.I18N.web_error_short : "Error";
@@ -3976,7 +3983,7 @@ window.resetNodeUptime = async function() {
             body: JSON.stringify({ node_id: window.currentNodeId })
         });
         if (res.ok) {
-            if (window.showToast) window.showToast(window.I18N.uptime_reset_success);
+            if (window.showToast) window.showToast(window.I18N.uptime_reset_success, 'success');
             if (typeof window.hideDashboardAvailabilityPopover === 'function') window.hideDashboardAvailabilityPopover();
         } else {
             const data = await res.json();

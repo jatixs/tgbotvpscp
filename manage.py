@@ -556,7 +556,8 @@ def print_banner():
 ║                                                            ║
 ║    cleanlogs ➜  Очистить файлы логов                      ║
 ║                                                            ║
-║    tls       ➜  Статус/завершение HTTPS миграции нод       ║
+║    tls       ➜  Переход нод на HTTPS                       ║
+║                 status (по умолчанию) | check | finalize   ║
 ║                                                            ║
 ║    restart   ➜  Перезапустить бота                        ║
 ║                                                            ║
@@ -568,6 +569,7 @@ def print_banner():
 ║    tgcp-bot integrity backup                               ║
 ║    tgcp-bot integrity new-module mymodule                  ║
 ║    tgcp-bot stats                                          ║
+║    tgcp-bot tls                                            ║
 ║    tgcp-bot webpass                                        ║
 ╚════════════════════════════════════════════════════════════╝
 """
@@ -639,9 +641,12 @@ def main(argv=None):
     p_update_nodes.add_argument("--lang", choices=("ru", "en"), help="Язык сообщений установщика")
     p_update_nodes.add_argument("--branch", default="main", help="Ветка Git, с которой обновлён агент")
 
-    tls_parser = subparsers.add_parser("tls", help="Управление миграцией HTTPS нод")
-    tls_commands = tls_parser.add_subparsers(dest="tls_command", required=True)
-    tls_commands.add_parser("status", help="Статус HTTPS для зарегистрированных нод")
+    tls_parser = subparsers.add_parser(
+        "tls", help="Управление миграцией HTTPS нод", usage="%(prog)s [-h] [status | check | finalize]"
+    )
+    tls_commands = tls_parser.add_subparsers(dest="tls_command")
+    tls_parser.set_defaults(tls_command="status")
+    tls_commands.add_parser("status", help="Статус HTTPS для зарегистрированных нод (по умолчанию)")
     tls_commands.add_parser("check", help="Проверить, что все ноды подтвердили HTTPS")
     tls_commands.add_parser("finalize", help="Закрыть legacy HTTP bridge после миграции всех нод")
 

@@ -113,7 +113,7 @@ class MetricSample(models.Model):
 
 
 class NetworkSample(models.Model):
-    """Measured interface rates and per-interval RX/TX peaks, in bytes per second."""
+    """Measured interface rates and per-interval RX and TX peaks, in bytes per second."""
 
     id = fields.BigIntField(pk=True)
     source = fields.CharField(max_length=32)
@@ -144,7 +144,7 @@ class PingSample(models.Model):
 
 class WebPushSubscription(models.Model):
     """
-    Browser / PWA subscription for Web Push notifications.
+    Browser or PWA subscription for Web Push notifications.
     Stores push endpoint and cryptographic keys (p256dh, auth).
     """
     id = fields.IntField(pk=True)

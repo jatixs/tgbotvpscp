@@ -42,7 +42,9 @@ from ..utils import (
     save_alerts_config_async,
 )
 from .auth import get_current_user
-from .notification_state import clear_user_notifications, get_user_notifications
+from .notification_state import (
+    clear_user_notifications, dismiss_user_notification, get_user_notifications, save_notification_history,
+)
 from .sse import prepare_event_stream
 
 routes = web.RouteTableDef()
@@ -486,6 +488,12 @@ async def api_get_notifications(request: web.Request) -> web.StreamResponse:
     return response
 
 
+async def _save_notification_changes() -> web.StreamResponse:
+    if not await save_notification_history():
+        return encrypted_json_response({"error": "Notification storage unavailable"}, status=503)
+    return encrypted_json_response({"status": "ok"})
+
+
 @routes.post("/api/notifications/read")
 async def api_read_notifications(request: web.Request) -> web.StreamResponse:
     user = get_current_user(request)
@@ -494,7 +502,16 @@ async def api_read_notifications(request: web.Request) -> web.StreamResponse:
 
     uid = int(user["id"])
     shared_state.WEB_USER_LAST_READ[uid] = time.time()
-    return encrypted_json_response({"status": "ok"})
+    return await _save_notification_changes()
+
+
+@routes.post("/api/notifications/dismiss/{notification_id}")
+async def api_dismiss_notification(request: web.Request) -> web.StreamResponse:
+    user = get_current_user(request)
+    if not user:
+        return encrypted_json_response({"error": "Unauthorized"}, status=401)
+    dismiss_user_notification(int(user["id"]), request.match_info["notification_id"])
+    return await _save_notification_changes()
 
 
 @routes.post("/api/notifications/clear")
@@ -505,7 +522,7 @@ async def api_clear_notifications(request: web.Request) -> web.StreamResponse:
 
     uid = int(user["id"])
     clear_user_notifications(uid)
-    return encrypted_json_response({"status": "ok"})
+    return await _save_notification_changes()
 
 
 @routes.post("/api/traffic/reset")

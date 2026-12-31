@@ -1572,7 +1572,7 @@ function copyTextToClipboard(text) {
 window.copyTextToClipboard = copyTextToClipboard;
 
 function showCopyFeedback() {
-    if (window.showToast) window.showToast((typeof window.I18N !== 'undefined' && window.I18N.web_copied) ? window.I18N.web_copied : "Copied!");
+    if (window.showToast) window.showToast((typeof window.I18N !== 'undefined' && window.I18N.web_copied) ? window.I18N.web_copied : "Copied!", "success");
 }
 window.copyToken = copyToken;
 
@@ -1848,59 +1848,615 @@ function createStrokeIcon(pathD, svgClass) {
     return svg;
 }
 
-function showToast(message, { screenshotSafe = false, key } = {}) {
-    const container = getToastContainer();
-    const toast = document.createElement('div');
-    if (key) {
-        for (const previous of container.children) {
-            if (previous.dataset.toastKey === key) previous.remove();
-        }
-        toast.dataset.toastKey = key;
-    }
-    toast.className = 'app-toast pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-2xl shadow-xl backdrop-blur-md border transition-all duration-500 ease-out transform translate-y-10 opacity-0 bg-white/90 dark:bg-gray-800/90 border-gray-200 dark:border-white/10 w-auto max-w-sm';
-    if (screenshotSafe) toast.setAttribute('data-screenshot-safe', '');
-    const iconWrap = document.createElement('div');
-    iconWrap.className = 'p-1.5 rounded-full bg-blue-100 dark:bg-blue-500/20 text-blue-600 dark:text-blue-400 flex-shrink-0';
-    iconWrap.appendChild(createStrokeIcon('M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z', 'h-4 w-4'));
-    const textWrap = document.createElement('div');
-    textWrap.className = 'flex-1 min-w-0';
-    const msgEl = document.createElement('p');
-    msgEl.className = 'text-sm font-medium text-gray-900 dark:text-white leading-snug break-words';
-    appendNotificationNodes(msgEl, message, false);
-    textWrap.appendChild(msgEl);
-    const closeBtn = document.createElement('button');
-    closeBtn.dataset.action = 'close-toast';
-    closeBtn.className = 'text-gray-400 hover:text-gray-600 dark:hover:text-white transition p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 ml-1 flex-shrink-0';
-    closeBtn.appendChild(createStrokeIcon('M6 18L18 6M6 6l12 12', 'h-3.5 w-3.5'));
-    toast.replaceChildren(iconWrap, textWrap, closeBtn);
-    container.appendChild(toast);
-    requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-            toast.classList.remove('translate-y-10', 'opacity-0');
-        });
-    });
-    const autoClose = setTimeout(() => {
-        closeToast(toast);
-    }, 5000);
-    toast.onmouseenter = () => clearTimeout(autoClose);
-    toast.onmouseleave = () => {
-        setTimeout(() => closeToast(toast), 2000);
+// Event fields are untrusted. Keep them as text, including process and node names.
+function noticeText(ru, en) {
+    return document.documentElement.lang === 'ru' ? ru : en;
+}
+
+function noticeElement(tag, cls, text) {
+    const element = document.createElement(tag);
+    element.className = cls;
+    if (text != null) element.textContent = text;
+    return element;
+}
+
+function noticeIcon(tone, symbol) {
+    const paths = {
+        terminal: 'M4 5l7 7-7 7m9 0h7',
+        shield: 'M12 2l9 4v6q-1 6-9 10-8-4-9-10V6zM9 12h6',
+        update: 'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',
+        success: 'M4 12l5 5L20 6',
+        warning: 'M12 3L2 21h20L12 3zm0 6v5m0 3v.1',
+        error: 'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0m9-4v5m0 3v.1',
+        info: 'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0m9 4v-5m0-3v.1',
     };
+    const icon = noticeElement('span', 'notice-icon');
+    icon.setAttribute('aria-hidden', 'true');
+    icon.append(createStrokeIcon(paths[symbol] || paths[tone] || paths.info, 'notice-svg'));
+    return icon;
+}
+
+function noticePair(label, value) {
+    const row = noticeElement('div', 'notice-pair', label);
+    row.append(noticeElement('span', 'notice-value', value));
+    return row;
+}
+
+function noticeClock(value) {
+    const match = String(value || '').trim().match(/^(\d{2}:\d{2})(:\d{2})?\s*\(?(?:GMT|UTC)([+-]\d{1,2})?(?::?(\d{2}))?\)?$/);
+    if (!match) return null;
+    const [, minute, seconds = '', hours = '0', minutes = '00'] = match;
+    const offset = Number.parseInt(hours, 10) * 60 + (hours.startsWith('-') ? -1 : 1) * Number(minutes);
+    return {minute, clock: minute + seconds, offset};
+}
+
+function noticeEventTime(data, login) {
+    const tr = noticeText;
+    const label = login ? tr('Время входа', 'Login time') : tr('Время блокировки', 'Block time');
+    const second = data.node_time || data.ip_time;
+    const server = noticeClock(data.server_time);
+    const other = noticeClock(second);
+    // IP time is minute-precision. Node time can include an independent timestamp.
+    const same = server && other && server.offset === other.offset &&
+        (data.node_time ? server.clock === other.clock : server.minute === other.minute);
+    if (!second || !data.server_time || same) return noticePair(label, data.server_time || second);
+
+    const source = tr('Сервер', 'Server');
+    const location = data.node_time ? tr('Нода', 'Node') : tr('По IP', 'IP time');
+    const details = noticeElement('details', 'notice-clocks');
+    const summary = noticeElement('summary', 'notice-pair');
+    summary.append(noticeElement('span', 'notice-clock-label', label));
+    for (const [name, time] of [[source, server?.clock || data.server_time], [location, other?.clock || second]]) {
+        const part = noticeElement('span', '', name + ' ');
+        part.append(noticeElement('span', 'notice-value', time));
+        summary.append(part);
+    }
+    details.append(summary, noticePair(source, data.server_time), noticePair(location, second));
+    return details;
+}
+
+function noticeDetails(label) {
+    const details = noticeElement('details', 'notice-details');
+    details.append(noticeElement('summary', '', label));
+    return details;
+}
+
+function noticePercent(value) {
+    return Number(value).toLocaleString(noticeText('ru', 'en'), {maximumFractionDigits: 1}) + '%';
+}
+
+function metricName(m) {
+    return m.metric === 'disk' ? noticeText('Диск', 'Disk') : m.metric.toUpperCase();
+}
+
+function metricView(m) {
+    const tr = noticeText;
+    const block = noticeElement('div', 'notice-metric');
+    const normal = m.state === 'normal';
+    block.dataset.tone = normal ? 'success' : m.state === 'repeat' ? 'error' : 'warning';
+    const threshold = normal ? '' : tr(' · порог ', ' · limit ') + noticePercent(m.threshold);
+    block.append(noticePair(metricName(m) + threshold, noticePercent(m.usage)));
+    const meter = noticeElement('div', 'notice-meter');
+    const fill = noticeElement('div', 'notice-fill');
+    const width = value => Math.min(100, Math.max(0, Number(value))) + '%';
+    fill.style.width = width(m.usage);
+    meter.append(fill);
+    if (!normal) {
+        const mark = noticeElement('span', 'notice-mark');
+        mark.style.left = width(m.threshold);
+        meter.append(mark);
+    }
+    block.append(meter);
+    if (normal || m.metric === 'disk') return block;
+    // The agent supplies bullet lines, nodes supply comma-separated "name (n%)".
+    const rows = String(m.processes || '').replace(/<\/?b>/g, '').split(/\n|,\s+/)
+        .map(line => line.match(/^(?:•\s*)?(.+?)(?::\s+|\s+\()([\d.]+)%\)?$/)).filter(Boolean);
+    if (!rows.length) {
+        block.append(noticeElement('div', 'notice-sub', tr('Нет данных о процессах', 'No process data')));
+        return block;
+    }
+    const list = noticeDetails(tr('Процессы · % от ', 'Processes · % of ') + metricName(m));
+    list.open = true;
+    const extra = rows.length > 3 ? noticeDetails(tr('Ещё ', 'More · ') + (rows.length - 3)) : null;
+    rows.forEach(([, name, value], i) => (i < 3 ? list : extra).append(noticePair(name, noticePercent(value))));
+    if (extra) list.append(extra);
+    block.append(list);
+    return block;
+}
+
+function noticeModel(n) {
+    const d = n.data;
+    const tr = noticeText;
+    if (!d) return null;
+    if (n.type === 'logins' || n.type === 'node_logins' || n.type === 'bans') {
+        const login = n.type !== 'bans';
+        const ip = [d.flag, d.ip].filter(Boolean).join(' ');
+        const method = d.method_key === 'auth_method_key' ? tr('По ключу', 'Public key')
+            : d.method_key === 'auth_method_password' ? tr('По паролю', 'Password') : tr('Неизвестно', 'Unknown');
+        return {
+            title: login ? tr('Вход по SSH', 'SSH login') : tr('Fail2Ban заблокировал IP', 'Fail2Ban blocked IP'),
+            tone: login ? 'info' : 'warning', icon: login ? 'terminal' : 'shield',
+            summary: login ? [d.user, method, ip].join(' · ') : ip,
+            body(el) {
+                if (login) el.append(noticePair(tr('Пользователь', 'User'), d.user), noticePair(tr('Способ входа', 'Method'), method));
+                el.append(noticePair('IP', ip));
+                el.append(noticeEventTime(d, login));
+            }
+        };
+    }
+    if (n.type === 'downtime') {
+        const down = !!d.last_seen;
+        const summary = down ? tr('Последний отклик ', 'Last response ') + d.last_seen : '';
+        return {
+            title: down ? tr('Нода недоступна', 'Node offline') : tr('Нода снова в сети', 'Node back online'),
+            tone: down ? 'error' : 'success', summary,
+            body(el) { if (down) el.append(noticePair(tr('Последний отклик', 'Last response'), d.last_seen)); }
+        };
+    }
+    if (n.type === 'update') {
+        return {
+            title: tr('Доступно обновление', 'Update available'), tone: 'update',
+            summary: d.local + ' → ' + d.remote + (d.docker ? ' · Docker' : ''),
+            body(el) {
+                el.append(noticePair(tr('Установлено', 'Installed'), d.local), noticePair(tr('Доступно', 'Available'), d.remote));
+                if (d.docker) el.append(noticeElement('div', 'notice-note', tr(
+                    'Изменения в контейнере могут пропасть при пересоздании. Используйте ./deploy.sh на хосте.',
+                    'Changes may be lost when recreating the container. Use ./deploy.sh on the host.')));
+                const details = noticeDetails(tr('Что нового', 'What’s new'));
+                details.append(noticeElement('div', 'notice-log', d.log));
+                if (d.log) el.append(details);
+            }
+        };
+    }
+    if (d.metrics?.length) {
+        const m = d.metrics[0], name = metricName(m);
+        const normal = d.metrics.every(item => item.state === 'normal');
+        const repeat = d.metrics.some(item => item.state === 'repeat');
+        const title = d.metrics.length > 1 ? tr('Ресурсы сервера', 'Server resources')
+            : normal ? name + tr(' в норме', ' back to normal')
+            : repeat ? name + tr(' всё ещё выше порога', ' still above limit')
+            : m.metric === 'disk' ? tr('Мало места на диске', 'Low disk space')
+            : tr('Превышен порог ', 'High ') + name;
+        return {
+            title, tone: normal ? 'success' : repeat ? 'error' : 'warning',
+            summary: d.metrics.map(item => metricName(item) + ' ' + noticePercent(item.usage)
+                + (item.state === 'normal' ? '' : ' / ' + noticePercent(item.threshold))).join(' · '),
+            body(el) { d.metrics.forEach(item => el.append(metricView(item))); }
+        };
+    }
+    return null;
+}
+
+function noticeSource(n) {
+    const node = n.source === 'node';
+    const source = noticeElement('div', 'notice-source');
+    const label = node ? window.I18N?.web_notif_source_node || noticeText('Нода', 'Node')
+        : window.I18N?.web_notif_source_agent || noticeText('Агент', 'Agent');
+    source.append(noticeElement('span', node ? 'notice-tag node-tag' : 'notice-tag', label));
+    if (n.data?.name) source.append(document.createTextNode(' ' + n.data.name));
+    return source;
+}
+
+const unreadNotices = new Set();
+
+function noticeDayLabel(timestamp, now = new Date()) {
+    const date = new Date(timestamp * 1000);
+    if (date.toDateString() === now.toDateString()) return noticeText('Сегодня', 'Today');
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+    if (date.toDateString() === yesterday.toDateString()) return noticeText('Вчера', 'Yesterday');
+    return date.toLocaleDateString(noticeText('ru', 'en'), {
+        day: 'numeric', month: 'long', year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric'
+    });
+}
+
+function noticeButton(label, path, action) {
+    const button = noticeElement('button', 'notice-action');
+    button.type = 'button';
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.append(createStrokeIcon(path, 'notice-svg'));
+    button.onclick = event => {
+        event.stopPropagation();
+        action(button);
+    };
+    return button;
+}
+
+function dismissNoticeButton(n, latest = false) {
+    const label = latest ? noticeText('Удалить последнее событие', 'Dismiss latest event')
+        : noticeText('Удалить уведомление', 'Dismiss notification');
+    return noticeButton(label, 'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7', async button => {
+        button.disabled = true;
+        try {
+            const response = await fetch('/api/notifications/dismiss/' + encodeURIComponent(n.id), {method: 'POST'});
+            if (!response.ok || (await response.json()).status !== 'ok') {
+                throw new Error('Notification dismissal was not confirmed');
+            }
+            const index = lastNotificationsList?.findIndex(item => item.id === n.id) ?? -1;
+            if (index >= 0) {
+                unreadNotices.delete(n.id);
+                updateNotifUI(lastNotificationsList.filter(item => item.id !== n.id),
+                    lastUnreadCount - Number(index < lastUnreadCount));
+            }
+        } catch {
+            button.disabled = false;
+            showToast(noticeText('Не удалось удалить уведомление', 'Could not dismiss notification'), 'error');
+        }
+    });
+}
+
+async function openNoticeMonitor(nodeId, metric) {
+    closeNotifications();
+    if (nodeId && document.getElementById('nodeDetailModal')) {
+        return window.openNodeDetail(String(nodeId));
+    }
+    if (!document.getElementById('agentChart')) await window.navigatePanelPage('/');
+    if (nodeId && typeof openNodeDetails === 'function' && document.getElementById('nodeModal')) {
+        return openNodeDetails(String(nodeId), 'blue');
+    }
+    const expand = document.querySelector('.resource-card[data-kpi-accent="' + metric + '"] .resource-expand');
+    if (expand) expand.click();
+    else showToast(noticeText('Мониторинг недоступен', 'Monitoring unavailable'), 'warning');
+}
+
+function noticeActions(n, total) {
+    const actions = noticeElement('div', 'notice-actions');
+    const d = n.data;
+    if (d?.ip) actions.append(noticeButton(noticeText('Копировать IP', 'Copy IP'),
+        'M9 9h12v12H9zM15 5V3H3v12h2', () => copyTextToClipboard(d.ip)));
+    if (d?.node_id) {
+        actions.append(noticeButton(noticeText('Мониторинг ноды', 'Node monitoring'),
+            'M3 4h18v6H3zM3 14h18v6H3zM7 7h1m-1 10h1', () => openNoticeMonitor(d.node_id)));
+    } else if (n.source !== 'node') {
+        for (const {metric} of d?.metrics || []) {
+            if (!['cpu', 'ram'].includes(metric)) continue;
+            const button = noticeButton(noticeText('График ', 'Chart · ') + metric.toUpperCase(),
+                'M3 3v18h18M6 15l4-5 4 3 6-8', () => openNoticeMonitor(null, metric));
+            if (d.metrics.length > 1) button.textContent = metric.toUpperCase();
+            actions.append(button);
+        }
+    }
+    if (n.id) actions.append(dismissNoticeButton(n, total > 1));
+    return actions;
+}
+
+function noticeCard(n, total = 1) {
+    const card = noticeElement('article', 'notice-card');
+    card.dataset.noticeId = n.id ?? n.time;
+    const head = noticeElement('div', 'notice-head');
+    const text = noticeElement('div', 'notice-copy');
+    const model = noticeModel(n);
+    if (model) {
+        card.dataset.tone = model.tone;
+        head.append(noticeIcon(model.tone, model.icon));
+        text.append(noticeElement('div', 'notice-title', model.title));
+    }
+    const meta = noticeElement('div', 'notice-meta');
+    meta.append(noticeSource(n), noticeActions(n, total));
+    text.append(meta);
+    const time = new Date(n.time * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+    head.append(text);
+    if (total > 1) head.append(noticeElement('span', 'notice-count', '×' + total));
+    const stamp = noticeElement('time', 'notice-time', time);
+    if (unreadNotices.has(n.id ?? n.time)) {
+        card.classList.add('notice-unread');
+        stamp.setAttribute('aria-label', noticeText('Не прочитано, ', 'Unread, ') + time);
+    }
+    head.append(stamp);
+    card.append(head);
+    if (model) model.body(card);
+    else appendNotificationNodes(card, n.text, true);
+    return card;
+}
+
+function noticeRepeatKey(n) {
+    const d = n.data;
+    if (!d?.ip || !['logins', 'node_logins', 'bans'].includes(n.type)) return null;
+    return JSON.stringify([n.type, n.source, d.node_id ?? d.name, d.ip, d.flag, d.user, d.method_key]);
+}
+
+// Newest first. Anchor the repeat window to the newest event, not each adjacent pair.
+function noticeGroups(list) {
+    const pending = new Map(), repeats = new Map(), groups = [];
+    for (const n of list) {
+        const metrics = n.data?.metrics;
+        const group = {event: n, history: []};
+        const key = noticeRepeatKey(n);
+        if (key) {
+            const previous = repeats.get(key);
+            if (previous && previous.event.time - n.time <= 600 &&
+                new Date(previous.event.time * 1000).toDateString() === new Date(n.time * 1000).toDateString()) {
+                previous.history.push(n);
+                continue;
+            }
+            repeats.set(key, group);
+        }
+        const source = JSON.stringify([n.type, n.data?.node_id ?? n.data?.name]);
+        if (metrics?.length !== 1) {
+            metrics?.forEach(m => pending.delete(source + m.metric));
+        } else {
+            const m = metrics[0], key = source + m.metric;
+            if (m.state === 'normal') pending.set(key, group);
+            else if (pending.has(key)) {
+                pending.get(key).history.push(n);
+                if (m.state === 'high' && n.source !== 'node') pending.delete(key);
+                continue;
+            }
+        }
+        groups.push(group);
+    }
+    return groups;
+}
+
+const noticeGroupingKey = 'panel.notifications.grouped';
+let groupNotices = true;
+try {
+    groupNotices = localStorage.getItem(noticeGroupingKey) !== 'false';
+} catch { /* Storage can be disabled. Keep the in-memory preference. */ }
+
+let noticeFilter = 'all';
+
+function noticeCounts(list) {
+    const node = list.filter(n => n.source === 'node').length;
+    return {all: list.length, agent: list.length - node, node};
+}
+
+function renderNoticeFilters(container, list) {
+    const bar = document.getElementById('notifFilters');
+    const counts = noticeCounts(list);
+    if (!bar || counts.all < 5 || !counts.agent || !counts.node) {
+        if (bar) bar.hidden = true;
+        noticeFilter = 'all';
+        return;
+    }
+    bar.hidden = false;
+    bar.setAttribute('aria-label', noticeText('Источник уведомлений', 'Notification source'));
+    const labels = {
+        all: noticeText('Все', 'All'), agent: noticeText('Агент', 'Agent'), node: noticeText('Ноды', 'Nodes')
+    };
+    for (const [source, label] of Object.entries(labels)) {
+        let button = bar.querySelector('[data-source="' + source + '"]');
+        if (!button) {
+            button = noticeElement('button', 'notice-filter');
+            button.type = 'button';
+            button.dataset.source = source;
+            button.setAttribute('aria-controls', container.id);
+            button.append(noticeElement('span', 'notice-filter-label'), noticeElement('span', 'notice-filter-count'));
+            bar.append(button);
+        }
+        button.firstElementChild.textContent = label;
+        button.lastElementChild.textContent = counts[source];
+        button.setAttribute('aria-pressed', String(source === noticeFilter));
+        button.onclick = () => {
+            noticeFilter = source;
+            renderNoticeList(container, list);
+            container.scrollTop = 0;
+        };
+    }
+}
+
+function renderNoticeList(container, all) {
+    renderNoticeFilters(container, all);
+    const list = noticeFilter === 'all' ? all : all.filter(n => (n.source || 'agent') === noticeFilter);
+    const groups = noticeGroups(list);
+    const toggle = document.getElementById('notifGroupBtn');
+    if (toggle) {
+        toggle.hidden = list.length === groups.length;
+        toggle.textContent = groupNotices ? noticeText('Разделить события', 'Separate events')
+            : noticeText('Объединить события', 'Group events');
+        toggle.setAttribute('aria-pressed', String(groupNotices));
+        toggle.onclick = () => {
+            groupNotices = !groupNotices;
+            try {
+                localStorage.setItem(noticeGroupingKey, String(groupNotices));
+            } catch { /* Grouping still works for this page. */ }
+            renderNoticeList(container, all);
+        };
+    }
+    const items = groupNotices ? groups : list.map(event => ({event, history: []}));
+    const fragment = document.createDocumentFragment();
+    let day;
+    for (const {event, history} of items) {
+        const label = noticeDayLabel(event.time);
+        if (day !== label) {
+            day = label;
+            fragment.append(noticeElement('div', 'notice-day', day));
+        }
+        const repeated = history.length && noticeRepeatKey(event);
+        const card = noticeCard(event, repeated ? history.length + 1 : 1);
+        if (repeated) {
+            const details = noticeDetails(event.type === 'bans'
+                ? noticeText('История блокировок', 'Block history')
+                : noticeText('История входов', 'Login history'));
+            for (const n of [event, ...history]) {
+                const stamp = new Date(n.time * 1000).toLocaleTimeString([], {
+                    hour: '2-digit', minute: '2-digit', second: '2-digit'
+                });
+                const row = noticePair(noticeText('Получено', 'Received'), stamp);
+                row.dataset.noticeId = n.id ?? n.time;
+                if (n.id) row.append(dismissNoticeButton(n));
+                if (unreadNotices.has(n.id ?? n.time)) row.classList.add('notice-unread');
+                details.append(row);
+            }
+            card.append(details);
+        } else if (history.length) {
+            const peak = Math.max(...history.map(n => n.data.metrics[0].usage));
+            const minutes = Math.round((event.time - history.at(-1).time) / 60);
+            const elapsed = (minutes || '<1') + noticeText(' мин', ' min');
+            const summary = noticePercent(peak) + ' → ' + noticePercent(event.data.metrics[0].usage) + ' · ' + elapsed;
+            const details = noticeDetails(noticeText('История', 'History') + ' · ' + summary);
+            history.forEach(n => details.append(noticeCard(n)));
+            card.append(details);
+        }
+        fragment.append(card);
+    }
+    container.replaceChildren(fragment);
+}
+
+function revealNotification(n) {
+    const dropdown = document.getElementById('notifDropdown');
+    if (!dropdown) return;
+    if (noticeFilter !== 'all' && noticeFilter !== (n.source || 'agent') && lastNotificationsList?.length) {
+        noticeFilter = 'all';
+        renderNoticeList(document.getElementById('notifList'), lastNotificationsList);
+    }
+    if (!dropdown.classList.contains('show')) toggleNotifications();
+    const target = Array.from(dropdown.querySelectorAll('[data-notice-id]'))
+        .find(el => el.dataset.noticeId === String(n.id ?? n.time));
+    if (!target) {
+        showToast(noticeText('События уже нет в истории', 'Event no longer in history'));
+        return;
+    }
+    const details = target.closest('details');
+    if (details) details.open = true;
+    requestAnimationFrame(() => {
+        target.tabIndex = -1;
+        target.focus({preventScroll: true});
+        target.scrollIntoView({block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
+        target.classList.add('notice-target');
+        setTimeout(() => target.classList.remove('notice-target'), 2200);
+    });
+}
+
+function noticeDuration(tone) {
+    return ({success: 3000, warning: 7000, error: 10000})[tone] || 5000;
+}
+
+function isNoticeSwipe(dx, dy, horizontal) {
+    return horizontal ? Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy) * 1.5
+        : dy >= 72 && dy > Math.abs(dx) * 1.5;
+}
+
+function bindNoticeSwipe(element, horizontal, dismiss) {
+    if (element.dataset.swipeBound) return;
+    element.dataset.swipeBound = 'true';
+    let start;
+    element.addEventListener('touchstart', event => {
+        start = null;
+        if (event.touches.length !== 1) return;
+        if (!horizontal && event.target.closest('#notifList')?.scrollTop > 0) return;
+        start = event.touches[0];
+    }, {passive: true});
+    element.addEventListener('touchcancel', () => { start = null; }, {passive: true});
+    element.addEventListener('touchend', event => {
+        const from = start;
+        start = null;
+        const end = event.changedTouches[0];
+        if (!from || !end || end.identifier !== from.identifier || event.touches.length) return;
+        if (!isNoticeSwipe(end.clientX - from.clientX, end.clientY - from.clientY, horizontal)) return;
+        if (event.cancelable) event.preventDefault();
+        dismiss();
+        playHaptic('press');
+    }, {passive: false});
+}
+
+const toastState = new WeakMap();
+
+function showToast(message, options = {}) {
+    const { screenshotSafe, key, notification, persistent, description } = options;
+    const container = getToastContainer();
+    const model = notification && noticeModel(notification);
+    const tone = model?.tone || (typeof options === 'string' ? options : options.tone) || 'info';
+    const signature = JSON.stringify([key, tone, !!screenshotSafe, !!persistent,
+        notification?.type, notification?.source, notification?.data?.node_id,
+        notification?.data?.name, model?.title ?? message, model?.summary ?? description]);
+    let count = 1;
+    for (const previous of Array.from(container.children)) {
+        const state = toastState.get(previous);
+        if (state?.signature === signature && !previous.classList.contains('notice-leaving')) {
+            count += state.count;
+        } else if (!key || previous.dataset.toastKey !== key) continue;
+        state?.cancel?.();
+        previous.remove();
+    }
+    while (container.childElementCount >= 3) {
+        const oldest = Array.from(container.children).find(el => !toastState.get(el)?.persistent)
+            || container.firstElementChild;
+        toastState.get(oldest)?.cancel?.();
+        oldest.remove();
+    }
+    const toast = noticeElement('div', 'app-toast notice-toast pointer-events-auto');
+    const state = {signature, count, persistent};
+    toastState.set(toast, state);
+    if (notification) {
+        toast.dataset.eventToast = 'true';
+        const jump = noticeElement('button', 'notice-jump');
+        jump.type = 'button';
+        jump.setAttribute('aria-label', noticeText('Открыть в истории', 'Open in history') + ' · ' + (model?.title || message));
+        jump.onclick = event => {
+            event.stopPropagation();
+            closeToast(toast);
+            revealNotification(notification);
+        };
+        toast.append(jump);
+    }
+    toast.dataset.tone = tone;
+    toast.setAttribute('role', tone === 'error' ? 'alert' : 'status');
+    if (key) toast.dataset.toastKey = key;
+    if (screenshotSafe) toast.dataset.screenshotSafe = 'true';
+    const copy = noticeElement('div', 'notice-copy');
+    if (notification && !model) {
+        appendNotificationNodes(copy, message, true);
+    } else {
+        const raw = String(message ?? '');
+        const split = !description && raw.match(/^(.{1,68}?[.!?])\s+([\s\S]+)$/);
+        const title = model?.title || (split ? split[1] : raw);
+        const detail = model ? model.summary : description || split?.[2];
+        copy.append(noticeElement('div', 'notice-title', title));
+        if (notification) copy.append(noticeSource(notification));
+        if (detail) copy.append(noticeElement('div', 'notice-sub', detail));
+    }
+    const close = noticeElement('button', 'notice-close');
+    close.type = 'button';
+    close.setAttribute('aria-label', noticeText('Закрыть', 'Close'));
+    close.append(createStrokeIcon('M6 18L18 6M6 6l12 12', 'notice-svg'));
+    close.addEventListener('click', () => closeToast(toast));
+    toast.append(noticeIcon(tone, model?.icon), copy);
+    if (count > 1) toast.append(noticeElement('span', 'notice-count', '×' + count));
+    toast.append(close);
+    bindNoticeSwipe(toast, true, () => closeToast(toast));
+    container.append(toast);
+    if (!persistent) {
+        const progress = noticeElement('span', 'notice-timer');
+        toast.append(progress);
+        let remaining = noticeDuration(tone), started, timer, hovered = false;
+        progress.style.animationDuration = remaining + 'ms';
+        state.cancel = () => clearTimeout(timer);
+        const sync = () => {
+            if (!toast.isConnected || toast.classList.contains('notice-leaving')) return;
+            if (timer != null) {
+                clearTimeout(timer);
+                remaining -= performance.now() - started;
+                timer = null;
+            }
+            const paused = hovered || toast.matches(':focus-within');
+            progress.style.animationPlayState = paused ? 'paused' : 'running';
+            if (!paused) {
+                started = performance.now();
+                timer = setTimeout(() => closeToast(toast), remaining);
+            }
+        };
+        toast.addEventListener('pointerenter', event => {
+            hovered = event.pointerType !== 'touch';
+            sync();
+        });
+        toast.addEventListener('pointerleave', () => { hovered = false; sync(); });
+        toast.addEventListener('focusin', sync);
+        toast.addEventListener('focusout', () => queueMicrotask(sync));
+        sync();
+    }
+    return toast;
 }
 
 function closeToast(el) {
-    if (!el) return;
-    el.classList.add('opacity-0', 'translate-x-10');
-    setTimeout(() => {
-        if (el.parentElement) el.remove();
-    }, 500);
+    if (!el || el.classList.contains('notice-leaving')) return;
+    toastState.get(el)?.cancel?.();
+    el.classList.add('notice-leaving');
+    setTimeout(() => el.remove(), 180);
 }
 window.showToast = showToast;
 window.closeToast = closeToast;
-
-document.addEventListener('app:action:close-toast', e => {
-    closeToast(e.detail.target.closest('div'));
-});
 
 function launchBrandEasterEgg(originEl) {
     const overlay = document.createElement('div');
@@ -2636,9 +3192,9 @@ function initSSE() {
             const data = JSON.parse(e.data);
             if (data.notifications && data.notifications.length > 0) {
                 let maxTime = latestNotificationTime;
-                data.notifications.forEach(notif => {
+                data.notifications.slice().reverse().forEach(notif => {
                     if (notif.time > latestNotificationTime) {
-                        showToast(notif.text);
+                        showToast(notif.text, {notification: notif});
                         if (notif.time > maxTime) maxTime = notif.time;
                     }
                 });
@@ -2704,7 +3260,7 @@ async function diagnoseConnectionIssue(isWatchdog = false) {
                 const slowText = (typeof window.I18N !== 'undefined' && window.I18N.web_slow_connection)
                     ? window.I18N.web_slow_connection
                     : "Slow internet connection...";
-                showToast(slowText);
+                showToast(slowText, 'warning');
             } else {
                 dismissAllConnectionAlerts();
                 if (!sseReconnectTimer && !window._isSessionExpired) {
@@ -2733,27 +3289,8 @@ function handleClientOffline() {
     const title = (typeof window.I18N !== 'undefined' && window.I18N.web_client_offline) ? window.I18N.web_client_offline : "Отсутствует подключение к интернету";
     const desc = (typeof window.I18N !== 'undefined' && window.I18N.web_client_offline_desc) ? window.I18N.web_client_offline_desc : "Проверьте сетевое соединение Wi-Fi или мобильные данные.";
 
-    const toastContainer = getToastContainer();
-    const toast = document.createElement('div');
+    const toast = showToast(title, {description: desc, tone: 'error', persistent: true});
     toast.id = 'offline-toast';
-    toast.className = 'app-toast pointer-events-auto flex items-center gap-3 px-4 py-3 rounded-2xl shadow-xl backdrop-blur-md w-auto max-w-sm transition-all duration-300 transform translate-y-0 opacity-100 mb-2';
-    window.setSafeHTML(toast, `
-        <div class="offline-toast-icon p-2 rounded-xl flex-shrink-0 flex items-center justify-center">
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 5.636a9 9 0 010 12.728m0 0l-2.829-2.829m2.829 2.829L21 21M15.536 8.464a5 5 0 010 7.072m0 0l-2.829-2.829m-4.243 2.829a4.978 4.978 0 01-1.414-2.83m-1.414 5.658a9 9 0 01-2.167-9.238m7.824 2.167a1 1 0 111.414 1.414m-1.414-1.414L3 3m8.293 8.293l1.414 1.414" />
-            </svg>
-        </div>
-        <div class="flex flex-col text-left flex-1 min-w-0 pr-1">
-            <span class="offline-toast-title text-xs font-bold leading-tight">${escapeHtml(title)}</span>
-            <span class="offline-toast-desc text-[11px] leading-tight mt-0.5">${escapeHtml(desc)}</span>
-        </div>
-        <button type="button" onclick="const t = document.getElementById('offline-toast'); if (t) t.remove();" class="offline-toast-close p-1 rounded-lg transition ml-auto flex-shrink-0" title="Close" aria-label="Close">
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-        </button>
-    `);
-    toastContainer.appendChild(toast);
 }
 
 window.addEventListener('online', () => {
@@ -2761,7 +3298,7 @@ window.addEventListener('online', () => {
     if (offlineToast) offlineToast.remove();
     if (!window._isSessionExpired) {
         const onlineText = (typeof window.I18N !== 'undefined' && window.I18N.web_client_online) ? window.I18N.web_client_online : "Подключение к сети восстановлено";
-        showToast(onlineText);
+        showToast(onlineText, 'success');
         diagnoseConnectionIssue(false);
     }
 });
@@ -2815,7 +3352,7 @@ function initSessionSync() {
         } catch {
             logoutPending = false;
             showToast(document.documentElement.lang === 'ru' ?
-                'Не удалось выйти. Попробуйте ещё раз.' : 'Could not sign out. Please try again.');
+                'Не удалось выйти. Попробуйте ещё раз.' : 'Could not sign out. Please try again.', 'error');
             return;
         }
         try {
@@ -2852,6 +3389,8 @@ function initNotifications() {
     // Delegating clicks to document keeps the handler alive without cloning
     // or re-binding detached header elements after every route change.
     if (!document.getElementById('notifBtn')) return;
+    const dropdown = document.getElementById('notifDropdown');
+    if (dropdown) bindNoticeSwipe(dropdown, false, closeNotifications);
 
     lastNotificationsJson = "";
     if (lastNotificationsList !== null) {
@@ -3088,13 +3627,13 @@ async function clearNotifications(e) {
         updateNotifUI([], 0);
         if (typeof window.showToast === 'function') {
             window.showToast((typeof window.I18N !== 'undefined' && window.I18N.web_notifications_cleared)
-                || 'Notifications cleared');
+                || 'Notifications cleared', 'success');
         }
     } catch (error) {
         console.error('Clear notifications error:', error);
         if (typeof window.showToast === 'function') {
             const prefix = (typeof window.I18N !== 'undefined' && window.I18N.web_error_short) || 'Error';
-            window.showToast(`${prefix}: ${error.message || error}`);
+            window.showToast(`${prefix}: ${error.message || error}`, 'error');
         }
     } finally {
         notificationClearInProgress = false;
@@ -3156,65 +3695,51 @@ function updateNotifUI(list, count) {
         else clearBtn.classList.add('hidden');
     }
 
-    const listJson = JSON.stringify(list);
+    // Keep the opening snapshot visible while the server acknowledges the read.
+    const viewing = document.getElementById('notifDropdown')?.classList.contains('show');
+    if (!viewing || !list.length) unreadNotices.clear();
+    else {
+        const visible = new Set(list.map(n => n.id ?? n.time));
+        for (const id of unreadNotices) {
+            if (!visible.has(id)) unreadNotices.delete(id);
+        }
+    }
+    list.slice(0, count).forEach(n => unreadNotices.add(n.id ?? n.time));
+    const listJson = JSON.stringify([list, Array.from(unreadNotices), new Date().toDateString()]);
     if (listJson === lastNotificationsJson) return;
     lastNotificationsJson = listJson;
 
     if (list.length === 0) {
+        renderNoticeFilters(listContainer, list);
+        const toggle = document.getElementById('notifGroupBtn');
+        if (toggle) toggle.hidden = true;
         window.setSafeHTML(listContainer, `<div class="p-4 text-center text-gray-500 text-sm">${escapeHtml((typeof window.I18N !== 'undefined' ? window.I18N.web_no_notifications : "No notifications"))}</div>`);
     } else {
-        window.setSafeHTML(listContainer, "");
-        list.forEach(n => {
-            const div = document.createElement('div');
-            div.className = "px-4 py-3 border-b border-gray-100 dark:border-white/5 hover:bg-gray-50 dark:hover:bg-white/5 transition last:border-0 group";
-            const date = new Date(n.time * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
-            const metaRow = document.createElement('div');
-            metaRow.className = "flex justify-between items-start mb-1";
-            const metaWrap = document.createElement('div');
-            metaWrap.className = "flex items-center";
-
-            const badge = document.createElement('span');
-            badge.className = n.source === 'node'
-                ? "px-1.5 py-0.5 rounded text-[9px] font-bold bg-purple-100 text-purple-700 dark:bg-purple-500/20 dark:text-purple-200 mr-2 uppercase tracking-wider"
-                : "px-1.5 py-0.5 rounded text-[9px] font-bold bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-200 mr-2 uppercase tracking-wider";
-            badge.textContent = n.source === 'node' ? (window.I18N?.web_notif_source_node || '') : (window.I18N?.web_notif_source_agent || '');
-            metaWrap.appendChild(badge);
-
-            const timeSpan = document.createElement('span');
-            timeSpan.className = "text-[10px] text-gray-400 font-mono";
-            timeSpan.textContent = date;
-            metaWrap.appendChild(timeSpan);
-            metaRow.appendChild(metaWrap);
-            div.appendChild(metaRow);
-
-            const bodyDiv = document.createElement('div');
-            bodyDiv.className = "text-sm text-gray-700 dark:text-gray-300 leading-snug break-words group-hover:text-gray-900 dark:group-hover:text-white transition-colors";
-            appendNotificationNodes(bodyDiv, n.text, true);
-            div.appendChild(bodyDiv);
-
-            listContainer.appendChild(div);
-        });
+        renderNoticeList(listContainer, list);
     }
+}
+
+function acknowledgeNotices() {
+    const snapshot = lastNotificationsList;
+    if (lastUnreadCount <= 0 || !snapshot?.length) return;
+    fetch('/api/notifications/read', {method: 'POST'}).then(response => {
+        if (response.ok && lastNotificationsList?.[0]?.time === snapshot[0].time) {
+            updateNotifUI(lastNotificationsList, 0);
+        }
+    }).catch(err => console.debug('Notification read failed', err));
 }
 
 function toggleNotifications() {
     const dropdown = document.getElementById('notifDropdown');
-    const badge = document.getElementById('notifBadge');
     if (!dropdown) return;
     if (dropdown.classList.contains('show')) closeNotifications();
     else {
         if (typeof closeMobileSettings === 'function') closeMobileSettings();
         dropdown.classList.remove('hidden');
-        setTimeout(() => dropdown.classList.add('show'), 10);
-        if (lastUnreadCount > 0 && badge) {
-            fetch('/api/notifications/read', {
-                method: 'POST'
-            }).then(() => {
-                badge.classList.add('hidden');
-                document.querySelectorAll('.mobile-notif-badge').forEach(el => el.classList.add('hidden'));
-            });
-        }
+        setTimeout(() => {
+            dropdown.classList.add('show');
+            acknowledgeNotices();
+        }, 10);
     }
 }
 window.toggleNotifications = toggleNotifications;
@@ -3222,8 +3747,10 @@ window.closeNotifications = closeNotifications;
 
 function closeNotifications() {
     const d = document.getElementById('notifDropdown');
-    if (d) {
+    if (d && d.classList.contains('show')) {
         d.classList.remove('show');
+        acknowledgeNotices();
+        if (lastNotificationsList) updateNotifUI(lastNotificationsList, lastUnreadCount);
         setTimeout(() => {
             if (!d.classList.contains('show')) d.classList.add('hidden');
         }, 200);

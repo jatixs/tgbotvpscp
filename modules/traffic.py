@@ -303,8 +303,8 @@ async def traffic_monitor(bot: Bot):
                 rx_delta = rx_now - prev_rx if rx_now >= prev_rx else rx_now
                 tx_delta = tx_now - prev_tx if tx_now >= prev_tx else tx_now
                 interval = max(effective_interval, 1)
-                rx_speed = rx_delta * 8 / (1024 * 1024) / interval
-                tx_speed = tx_delta * 8 / (1024 * 1024) / interval
+                rx_speed = rx_delta * 8 / 1_000_000 / interval
+                tx_speed = tx_delta * 8 / 1_000_000 / interval
 
                 shared_state.TRAFFIC_PREV[user_id] = (rx_now, tx_now)
 

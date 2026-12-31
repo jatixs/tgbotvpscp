@@ -2451,10 +2451,14 @@ update_bot() {
     if [ "$(stat -c %U "$BOT_INSTALL_PATH/.git")" = "$SERVICE_USER" ]; then exec_cmd="sudo -u ${SERVICE_USER}"; fi
 
     cd "${BOT_INSTALL_PATH}" || return 1
-    if ! run_with_spinner "Git fetch" $exec_cmd git fetch origin; then return 1; fi
-
-    local target
-    target=$(agent_git rev-parse --verify "refs/remotes/origin/${GIT_BRANCH}^{commit}") || return 1
+    # A --depth 1 clone tracks only the original branch by default.
+    local target remote_ref="refs/remotes/origin/$GIT_BRANCH"
+    if ! git check-ref-format "refs/heads/$GIT_BRANCH" ||
+       ! run_with_spinner "Git fetch" $exec_cmd git fetch origin "+refs/heads/$GIT_BRANCH:$remote_ref" ||
+       ! target=$(agent_git rev-parse --verify --quiet "${remote_ref}^{commit}"); then
+        msg_error "Cannot fetch agent branch: origin/$GIT_BRANCH"
+        return 1
+    fi
     # Legacy Docker deployments removed the host sources after building.
     if [ -f "$BOT_INSTALL_PATH/bot.py" ] || ! grep -Eq '^DEPLOY_MODE="?docker"?$' "$ENV_FILE"; then
         local json_report status

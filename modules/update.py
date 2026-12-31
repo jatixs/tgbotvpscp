@@ -430,6 +430,11 @@ async def auto_update_checker(bot: Bot):
                     )
                     + warning,
                     "update",
+                    web_data={
+                        "local": local_v, "remote": remote_v,
+                        "docker": DEPLOY_MODE == "docker",
+                        "logs": {"ru": log_ru, "en": log_en},
+                    },
                 )
                 LAST_NOTIFIED_VERSION = remote_v
         except Exception as e:

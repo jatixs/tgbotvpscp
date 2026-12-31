@@ -57,7 +57,9 @@ async def send_support_message(bot: Bot, user_id: int, lang: str):
         )
 
 
-def _record_web_alert(message_or_func, kwargs, node_token, alert_type):
+async def _record_web_alert(message_or_func, kwargs, node_token, alert_type, recipients, web_data=None):
+    from .web.notification_state import save_notification_history
+
     try:
         web_text_default = ""
         text_map = {}
@@ -89,8 +91,11 @@ def _record_web_alert(message_or_func, kwargs, node_token, alert_type):
                     "time": time.time(),
                     "type": alert_type,
                     "source": source,
+                    "data": web_data,
+                    "recipients": list(recipients),
                 }
             )
+            await save_notification_history()
     except Exception as e:
         logging.error(f"Error saving web notification: {e}")
 
@@ -100,6 +105,7 @@ async def send_alert(
     message_or_func: str | Callable[[str], str],
     alert_type: str,
     node_token: str = None,
+    web_data: dict | None = None,
     **kwargs,
 ):
     if not alert_type:
@@ -121,7 +127,7 @@ async def send_alert(
     if not users_to_alert:
         return
 
-    _record_web_alert(message_or_func, kwargs, node_token, alert_type)
+    await _record_web_alert(message_or_func, kwargs, node_token, alert_type, users_to_alert, web_data)
     for user_id in users_to_alert:
         try:
             lang = get_user_lang(user_id)

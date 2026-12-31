@@ -479,7 +479,8 @@ async def parse_ssh_log_line(line: str) -> dict | None:
             s_now = datetime.now()
             s_tz_label = get_server_timezone_label()
 
-            time_str = f"{s_now.strftime('%H:%M:%S')}{s_tz_label}"
+            server_time = f"{s_now.strftime('%H:%M:%S')}{s_tz_label}"
+            ip_time = ""
             if offset is not None:
                 try:
                     utc_now = datetime.now(timezone.utc)
@@ -489,17 +490,22 @@ async def parse_ssh_log_line(line: str) -> dict | None:
                     sign = "+" if off_h >= 0 else ""
                     ip_tz_label = f"GMT{sign}{off_h}"
 
-                    time_str += f" / 📍 {ip_dt.strftime('%H:%M')} ({ip_tz_label})"
+                    ip_time = f"{ip_dt.strftime('%H:%M')} ({ip_tz_label})"
                 except (TypeError, ValueError, OverflowError) as exc:
                     logging.debug("Invalid SSH login timezone offset %r: %s", offset, exc)
 
             return {
                 "key": "alert_ssh_login_detected",
+                "web_data": {
+                    "user": sshd_match.group(2), "method_key": method_key,
+                    "flag": flag, "ip": sshd_match.group(3),
+                    "server_time": server_time, "ip_time": ip_time,
+                },
                 "params": {
                     "user": user,
                     "flag": flag,
                     "ip": ip,
-                    "time": time_str,
+                    "time": server_time + (f" / 📍 {ip_time}" if ip_time else ""),
                     "tz": "",
                     "method_key": method_key,
                 },
@@ -521,7 +527,8 @@ async def parse_f2b_log_line(line: str) -> dict | None:
             flag, offset = await get_ip_data(ip)
             s_now = datetime.now()
             s_tz_label = get_server_timezone_label()
-            time_str = f"{s_now.strftime('%H:%M:%S')}{s_tz_label}"
+            server_time = f"{s_now.strftime('%H:%M:%S')}{s_tz_label}"
+            ip_time = ""
             if offset is not None:
                 try:
                     utc_now = datetime.now(timezone.utc)
@@ -531,16 +538,20 @@ async def parse_f2b_log_line(line: str) -> dict | None:
                     sign = "+" if off_h >= 0 else ""
                     ip_tz_label = f"GMT{sign}{off_h}"
 
-                    time_str += f" / 📍 {ip_dt.strftime('%H:%M')} ({ip_tz_label})"
+                    ip_time = f"{ip_dt.strftime('%H:%M')} ({ip_tz_label})"
                 except (TypeError, ValueError, OverflowError) as exc:
                     logging.debug("Invalid fail2ban timezone offset %r: %s", offset, exc)
 
             return {
                 "key": "alert_f2b_ban_detected",
+                "web_data": {
+                    "ip": match.group(1), "flag": flag,
+                    "server_time": server_time, "ip_time": ip_time,
+                },
                 "params": {
                     "flag": flag,
                     "ip": ip,
-                    "time": time_str,
+                    "time": server_time + (f" / 📍 {ip_time}" if ip_time else ""),
                     "tz": "",
                 },
             }
@@ -662,6 +673,10 @@ async def resource_monitor(bot: Bot):
                     bot,
                     lambda lang: "\n\n".join([_(k, lang, **p) for k, p in alerts]),
                     "resources",
+                    web_data={"metrics": [
+                        dict(params, metric=key.split("_")[1], state=key.split("_")[-1])
+                        for key, params in alerts
+                    ]},
                 )
         except asyncio.CancelledError:
             raise
@@ -689,6 +704,7 @@ async def _process_alert_line(line, parser, bot, alert_type):
                 bot,
                 msg_gen,
                 alert_type,
+                web_data=data.get("web_data"),
             )
 
 

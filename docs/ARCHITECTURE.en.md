@@ -1037,6 +1037,17 @@ The interface selection for each node is stored in `localStorage` under `chartIn
 
 ## 🗄️ Data Structures
 
+### WebUI notification history
+
+The `bot_config` table in `bot.db` stores an encrypted `web_notification_history_v1`
+record. The panel retains up to 50 events in total from the last 30 days. The bot checks
+expiry at startup, on writes and every 10 minutes. No schema migration is required.
+
+Users see only events addressed to them at delivery and enabled in their current
+settings. Reading, dismissing and clearing notifications affect only the current user.
+Recipient lists stay on the server. The bot restores history before starting the WebUI
+without sending the notifications again.
+
 ### SQLite Database Schema
 
 #### Table: `nodes`

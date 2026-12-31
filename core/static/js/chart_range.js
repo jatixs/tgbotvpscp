@@ -17,7 +17,7 @@
  *   ctl.start(); ctl.stop(); ctl.refresh(); ctl.destroy();
  *
  * series = { range, step, span, points, labels, cpu, ram, swap, disk, rx, tx, isLive }
- * rx/tx are in Kbps (same unit the charts already use), gaps are null-filled.
+ * rx/tx are in Kibit/s (same unit the charts already use), gaps are null-filled.
  */
 (function () {
     'use strict';

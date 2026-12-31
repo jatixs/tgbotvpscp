@@ -1251,8 +1251,8 @@ def _traffic_command():
 
         dt = now - prev_time
         if dt > 0:
-            rx_speed = (net.bytes_recv - prev_rx) * 8 / (1024 * 1024) / dt
-            tx_speed = (net.bytes_sent - prev_tx) * 8 / (1024 * 1024) / dt
+            rx_speed = (net.bytes_recv - prev_rx) * 8 / 1_000_000 / dt
+            tx_speed = (net.bytes_sent - prev_tx) * 8 / 1_000_000 / dt
             speed_rx_val = f"{rx_speed:.2f}"
             speed_tx_val = f"{tx_speed:.2f}"
 
@@ -1419,7 +1419,7 @@ def _selftest_command():
     # Format RAM value
     ram_used = stats.get('ram_used', 0)
     if ram_used > 0:
-        mem_val = f"{ram_used / (1024 * 1024):.1f} MB"
+        mem_val = f"{ram_used / (1024 * 1024):.1f} MiB"
     else:
         mem_val = f"{stats.get('ram', 0):.1f}%"
 
@@ -1428,7 +1428,7 @@ def _selftest_command():
     disk_free = stats.get('disk_free', 0)
     if disk_total > 0:
         disk_used = disk_total - disk_free
-        disk_val = f"{disk_used / (1024 ** 3):.1f} GB"
+        disk_val = f"{disk_used / (1024 ** 3):.1f} GiB"
     else:
         disk_val = f"{stats.get('disk', 0):.1f}%"
 
