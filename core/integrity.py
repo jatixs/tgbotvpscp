@@ -28,6 +28,7 @@ logger = logging.getLogger("core.integrity")
 # Paths & patterns to protect / inspect
 CORE_SYSTEM_PATTERNS = [
     "scripts/runtime_guard.py",
+    "scripts/watchdog_broker.py",
     "core",
     "modules",
     "bot.py",
@@ -113,7 +114,8 @@ INSTALLED_REF = "refs/tgbot/installed"
 
 def _git(root: Path, *args: str) -> bytes:
     return subprocess.run(
-        ["git", *args], cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True
+        ["git", *args], cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True,
+        env=os.environ.copy(),
     ).stdout
 
 
@@ -466,6 +468,7 @@ Automatically loaded by VPS Manager Bot Orchestrator.
 from aiogram import Dispatcher, types, F
 from aiogram.filters import Command
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+from core.config import ADMIN_USER_ID
 
 # Tier configuration:
 # 0 = ALWAYS_ON (loaded at startup, never unloaded)
@@ -476,6 +479,8 @@ def register_handlers(dp: Dispatcher):
     """Register message and callback handlers for this custom module."""
     @dp.message(Command("{clean_name[:-3]}"))
     async def custom_command_handler(message: types.Message):
+        if message.from_user.id != ADMIN_USER_ID:
+            return
         keyboard = InlineKeyboardMarkup(
             inline_keyboard=[
                 [InlineKeyboardButton(text="Ping Custom", callback_data="{clean_name[:-3]}_ping")],
@@ -491,6 +496,9 @@ def register_handlers(dp: Dispatcher):
 
     @dp.callback_query(F.data == "{clean_name[:-3]}_ping")
     async def custom_ping_callback(callback: types.CallbackQuery):
+        if callback.from_user.id != ADMIN_USER_ID:
+            await callback.answer()
+            return
         await callback.answer("Pong! Кастомный модуль работает корректно 🚀", show_alert=True)
 '''
     target_file.write_text(content, encoding="utf-8")

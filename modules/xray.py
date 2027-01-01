@@ -1,7 +1,6 @@
 import asyncio
 import logging
 import re
-import shlex
 
 from aiogram import Dispatcher, F, types
 from aiogram.exceptions import TelegramBadRequest
@@ -87,6 +86,8 @@ async def updatexray_handler(message: types.Message, state: FSMContext):
                 client=client_name_display,
             )
 
+        if client != "3x-ui":
+            detect_text += "\nXray v26.12.31 · SHA-256"
         keyboard = InlineKeyboardMarkup(
             inline_keyboard=[
                 [
@@ -127,86 +128,104 @@ async def updatexray_handler(message: types.Message, state: FSMContext):
             await message.answer(error_msg, parse_mode="HTML")
 
 
-def _xray_commands(client, container_name, setup_variant):
-    update_cmd = ""
-    version_cmd = ""
-    safe_container = shlex.quote(container_name) if container_name else None
-    if client == "amnezia":
-        check_tools = "command -v wget >/dev/null && command -v unzip >/dev/null"
-        try_apk = "command -v apk >/dev/null && apk add --no-cache wget unzip"
-        try_apt = "command -v apt-get >/dev/null && (apt-get update && apt-get install -y wget unzip)"
-        install_chain = f"({check_tools}) || ({try_apk}) || ({try_apt})"
-        clean_apk = "command -v apk >/dev/null && apk del wget unzip"
-        clean_apt = "command -v apt-get >/dev/null && apt-get remove -y wget unzip"
-        clean_chain = f"({clean_apk}) || ({clean_apt}) || true"
-        update_cmd = (
-            f'docker exec {safe_container} /bin/sh -c "{install_chain} && rm -f Xray-linux-64.zip xray geoip.dat '
-            'geosite.dat && wget -q -O Xray-linux-64.zip https://github.com/XTLS/Xray-core/releases/latest/'
-            'download/Xray-linux-64.zip && wget -q -O geoip.dat https://github.com/v2fly/geoip/releases/latest/'
-            'download/geoip.dat && wget -q -O geosite.dat https://github.com/v2fly/domain-list-community/'
-            'releases/latest/download/dlc.dat && unzip -o Xray-linux-64.zip xray && cp xray /usr/bin/xray && cp '
-            'geoip.dat /usr/bin/geoip.dat && cp geosite.dat /usr/bin/geosite.dat && rm Xray-linux-64.zip xray '
-            f'geoip.dat geosite.dat && {clean_chain}" && docker restart {safe_container}'
-        )
-        version_cmd = f"docker exec {safe_container} /usr/bin/xray version"
-    elif client == "3x-ui":
-        if setup_variant == "native":
-            update_cmd = "echo y | x-ui update"
-            version_cmd = "/usr/local/x-ui/bin/xray-linux-* version"
-        else:
-            update_cmd = f"docker exec {safe_container} bash -c 'echo y | x-ui update'"
-            version_cmd = f"docker exec {safe_container} bash -c '/usr/local/x-ui/bin/xray-linux-* version'"
-    elif client == "marzban":
-        check_deps = (
-            "command -v unzip >/dev/null 2>&1 || (DEBIAN_FRONTEND=noninteractive apt-get update -y && apt-get "
-            "install -y unzip wget)"
-        )
+# Static script for both host and container installs. No Telegram input is
+# interpolated into shell commands. Release digests are reviewed with this file.
+_XRAY_INSTALL = r"""
+set -eu
+dest=$1
+env_file=$2
+if ! command -v unzip >/dev/null || ! command -v wget >/dev/null; then
+    if command -v apk >/dev/null; then
+        apk add --no-cache wget unzip
+    else
+        apt-get update
+        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends wget unzip
+    fi
+fi
+mkdir -p "$dest"
+work=$(mktemp -d "$dest/.xray.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+wget -q -O core.zip https://github.com/XTLS/Xray-core/releases/download/v26.12.31/Xray-linux-64.zip
+wget -q -O geoip.dat https://github.com/v2fly/geoip/releases/download/202612300344/geoip.dat
+wget -q -O geosite.dat https://github.com/v2fly/domain-list-community/releases/download/20261231063245/dlc.dat
+sha256sum -c - <<'HASHES'
+0bbcb82064445b3bac014f36769a5edb0450572648663980b37348c4ecd2b6dd  core.zip
+abfb82e23d03573848fd58c2504813a95ad409abec6e2b234f287a69bae54579  geoip.dat
+1348511b7f8711e7c6f533847884f62c48269d86950663f58126c8ff0053468b  geosite.dat
+HASHES
+unzip -o core.zip xray
+chmod 755 xray
+./xray version
+mkdir old
+for item in xray geoip.dat geosite.dat; do
+    if [ -f "$dest/$item" ]; then cp -p "$dest/$item" "old/$item"; fi
+done
+if [ -f "$env_file" ]; then cp -p "$env_file" old/env; fi
+rollback() {
+    for item in xray geoip.dat geosite.dat; do
+        if [ -f "old/$item" ]; then mv -f "old/$item" "$dest/$item"; else rm -f "$dest/$item"; fi
+    done
+    if [ -f old/env ]; then cp -p old/env "$env_file"; fi
+    rm -rf "$work"
+}
+trap rollback EXIT
+for item in geoip.dat geosite.dat xray; do mv -f "$item" "$dest/$item"; done
+if [ -f "$env_file" ]; then
+    if grep -q '^#*XRAY_EXECUTABLE_PATH=' "$env_file"; then
+        sed -i "s|^#*XRAY_EXECUTABLE_PATH=.*|XRAY_EXECUTABLE_PATH=$dest/xray|" "$env_file"
+    else
+        printf '\nXRAY_EXECUTABLE_PATH=%s/xray\n' "$dest" >> "$env_file"
+    fi
+fi
+"$dest/xray" version
+rm -rf "$dest/.xray-previous"
+mv old "$dest/.xray-previous"
+trap - EXIT
+rm -rf "$work"
+"""
 
-        if setup_variant == "akiyamov":
-            # Akiyamov's Marzban setup uses different paths
-            xray_dir = "/opt/xray-vps-setup/marzban_lib/xray-core"
-            env_path = "/opt/xray-vps-setup/.env"
-            xray_path = f"{xray_dir}/xray"
-            dl_cmd = (
-                f"mkdir -p {xray_dir} && cd {xray_dir} && wget -q -O Xray-linux-64.zip https://github.com/XTLS/"
-                "Xray-core/releases/latest/download/Xray-linux-64.zip && wget -q -O geoip.dat https://github.com/"
-                "v2fly/geoip/releases/latest/download/geoip.dat && wget -q -O geosite.dat https://github.com/"
-                "v2fly/domain-list-community/releases/latest/download/dlc.dat && unzip -o Xray-linux-64.zip xray "
-                "&& chmod +x xray && rm Xray-linux-64.zip"
-            )
-            update_env = (
-                f"if [ -f {env_path} ]; then sed -i 's|^#*XRAY_EXECUTABLE_PATH=.*|XRAY_EXECUTABLE_PATH="
-                f"{xray_path}|' {env_path}; if ! grep -q '^XRAY_EXECUTABLE_PATH=' {env_path}; then echo "
-                f"'XRAY_EXECUTABLE_PATH={xray_path}' >> {env_path}; fi; fi"
-            )
-            # Try to find docker-compose directory
-            compose_dir = "/opt/xray-vps-setup"
-            restart_cmd = (
-                f"cd {compose_dir} && (docker compose down && docker compose up -d) || (docker-compose down && "
-                "docker-compose up -d)"
-            )
-            update_cmd = f"{check_deps} && {dl_cmd} && {update_env} && {restart_cmd}"
-            version_cmd = f"docker exec {safe_container} {xray_path} version"
+
+def _xray_commands(client, container, variant):
+    if client == "3x-ui" and variant == "native":
+        return [["x-ui", "update"]], ["sh", "-c", "/usr/local/x-ui/bin/xray-linux-* version"]
+    if not container or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", container):
+        raise ValueError("Invalid container")
+    docker = ["docker", "exec", "-i", container]
+    if client == "3x-ui":
+        return [docker + ["x-ui", "update"]], docker + ["sh", "-c", "/usr/local/x-ui/bin/xray-linux-* version"]
+    restart = ["docker", "restart", container]
+    if client == "amnezia":
+        dest, env_file, prefix = "/usr/bin", "", docker
+    elif client == "marzban":
+        prefix = []
+        if variant == "akiyamov":
+            dest = "/opt/xray-vps-setup/marzban_lib/xray-core"
+            env_file = "/opt/xray-vps-setup/.env"
+            restart = ["sh", "-ec", "cd /opt/xray-vps-setup && (docker compose up -d || docker-compose up -d)"]
         else:
-            # Standard Marzban setup
-            xray_dir = "/var/lib/marzban/xray-core"
-            env_path = "/opt/marzban/.env"
-            xray_path = f"{xray_dir}/xray"
-            dl_cmd = (
-                f"mkdir -p {xray_dir} && cd {xray_dir} && wget -q -O Xray-linux-64.zip https://github.com/XTLS/"
-                "Xray-core/releases/latest/download/Xray-linux-64.zip && wget -q -O geoip.dat https://github.com/"
-                "v2fly/geoip/releases/latest/download/geoip.dat && wget -q -O geosite.dat https://github.com/"
-                "v2fly/domain-list-community/releases/latest/download/dlc.dat && unzip -o Xray-linux-64.zip xray "
-                "&& rm Xray-linux-64.zip"
-            )
-            update_env = (
-                f"if [ -f {env_path} ]; then if ! grep -q '^XRAY_EXECUTABLE_PATH=' {env_path}; then echo "
-                f"'XRAY_EXECUTABLE_PATH={xray_path}' >> {env_path}; fi; fi"
-            )
-            restart_cmd = f"docker restart {safe_container}"
-            update_cmd = f"{check_deps} && {dl_cmd} && {update_env} && {restart_cmd}"
-            version_cmd = f"docker exec {safe_container} {xray_path} version"
-    return update_cmd, version_cmd
+            dest, env_file = "/var/lib/marzban/xray-core", "/opt/marzban/.env"
+    else:
+        raise ValueError("Unsupported Xray client")
+    install = prefix + ["sh", "-ec", _XRAY_INSTALL, "xray-install", dest, env_file]
+    return [install, restart], docker + [f"{dest}/xray", "version"]
+
+
+async def _run_command(argv, input_data=None):
+    process = await asyncio.create_subprocess_exec(
+        *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+    )
+    try:
+        stdout, stderr = await asyncio.wait_for(process.communicate(input_data or b""), 300)
+    except (asyncio.TimeoutError, asyncio.CancelledError):
+        if process.returncode is None:
+            process.kill()
+        await process.wait()
+        raise
+    if process.returncode:
+        logging.warning("Xray operation failed (%s): %s", process.returncode, stderr[-500:].decode(errors="replace"))
+        raise RuntimeError("Xray update failed")
+    return stdout.decode("utf-8", "ignore")
 
 
 async def run_xray_update(callback: types.CallbackQuery, state: FSMContext):
@@ -240,35 +259,11 @@ async def run_xray_update(callback: types.CallbackQuery, state: FSMContext):
 
     try:
         version = _("xray_version_unknown", lang)
-        update_cmd, version_cmd = _xray_commands(client, container_name, setup_variant)
-        process_update = await asyncio.create_subprocess_shell(
-            update_cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
-        )
-        stdout_update, stderr_update = await process_update.communicate()
-        if process_update.returncode != 0:
-            error_output = stderr_update.decode(
-                "utf-8", "ignore"
-            ) or stdout_update.decode("utf-8", "ignore")
-            raise Exception(
-                _(
-                    "xray_update_error",
-                    lang,
-                    client=client_name_display,
-                    error=escape_html(error_output),
-                )
-            )
-        # For 3x-ui, try to parse panel version from update output first
-        if client == "3x-ui":
-            update_output = stdout_update.decode("utf-8", "ignore")
-            panel_match = re.search(r"x-ui\s+v?([\d\.]+)\s+updating finished", update_output)
-            if panel_match:
-                version = panel_match.group(1)
-        process_version = await asyncio.create_subprocess_shell(
-            version_cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
-        )
-        stdout_version, stderr_dummy = await process_version.communicate()
-        version_output = stdout_version.decode("utf-8", "ignore")
-        version_match = re.search("Xray\\s+([\\d\\.]+)", version_output)
+        commands, version_cmd = _xray_commands(client, container_name, setup_variant)
+        for command in commands:
+            await _run_command(command, b"y\n" if client == "3x-ui" else None)
+        version_output = await _run_command(version_cmd)
+        version_match = re.search(r"Xray\s+([\d.]+)", version_output)
         if version_match:
             version = version_match.group(1)
         final_message = _(

@@ -54,6 +54,31 @@ _SHARED_UI_PREFS_I18N_KEYS: Final[tuple[str, ...]] = (
     "web_haptics_unsupported",
 )
 
+_SHARED_PANEL_JS_KEYS: Final[tuple[str, ...]] = (
+    "master_server_name",
+    "web_on",
+    "web_off",
+    "web_json_parse_error",
+)
+
+_DASHBOARD_JS_KEYS: Final[tuple[str, ...]] = (
+    "web_agent_ping_unit",
+    "web_billing_title",
+    "web_searching",
+    "web_system_logs_title",
+    "web_widget_hide",
+    "web_widget_restore",
+    "web_widget_size",
+    "web_uptime_operational",
+    "web_uptime_internet_outage",
+    "web_uptime_physical_outage",
+    "web_uptime_no_data",
+    "web_uptime_no_data_desc",
+    "web_uptime_no_outages",
+    "web_uptime_net_downtime",
+    "web_uptime_phys_downtime",
+)
+
 _SHARED_UPDATE_MODAL_I18N_KEYS: Final[tuple[str, ...]] = (
     "web_update_placeholder",
     "web_update_check_btn",
@@ -439,11 +464,11 @@ def _alerts_for_web(alerts: dict[str, Any], nodes: dict[str, dict[str, Any]]) ->
         key: value for key, value in alerts.items()
         if not key.startswith("node_") or key in {"node_resources", "node_logins"}
     }
-    for token, node in nodes.items():
+    for node in nodes.values():
         for alert_type in ("downtime", "node_resources", "node_logins"):
-            key = f"node_{token}_{alert_type}"
+            key = f"node_{node['id']}_{alert_type}"
             if key in alerts:
-                public_alerts[f"node_{node['id']}_{alert_type}"] = alerts[key]
+                public_alerts[key] = alerts[key]
     return public_alerts
 
 
@@ -813,6 +838,7 @@ async def handle_dashboard(request: web.Request) -> web.StreamResponse:
             "disk_threshold": float(current_config.DISK_THRESHOLD),
         }),
         "i18n_json": json.dumps({
+            **_i18n_bundle(_SHARED_PANEL_JS_KEYS + _DASHBOARD_JS_KEYS, lang),
             "web_cpu": _("web_cpu", lang),
             "web_ram": _("web_ram", lang),
             "web_no_nodes": _("web_no_nodes", lang),
@@ -1143,6 +1169,7 @@ async def handle_nodes_monitor_page(request: web.Request) -> web.StreamResponse:
         "modal_btn_cancel": _("modal_btn_cancel", lang),
         "modal_btn_ok": _("modal_btn_ok", lang),
         "i18n_json": json.dumps({
+            **_i18n_bundle(_SHARED_PANEL_JS_KEYS, lang),
             "web_no_nodes": _("web_nodes_monitor_no_nodes", lang),
             "web_no_nodes_desc": _("web_nodes_monitor_no_nodes_desc", lang),
             "web_chart_range_title": _("web_chart_range_title", lang),
@@ -1355,6 +1382,7 @@ async def handle_settings_page(request: web.Request) -> web.StreamResponse:
         plugins_config_json = "{}"
 
     i18n_data = {
+        **_i18n_bundle(_SHARED_PANEL_JS_KEYS, lang),
         "web_access_denied": _("web_access_denied", lang),
         "access_denied_no_rights": _("access_denied_no_rights", lang),
         "web_error_empty_field": _("pass_is_empty", lang),

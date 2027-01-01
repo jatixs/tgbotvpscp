@@ -1,5 +1,5 @@
 # -- Stage 1: Builder --
-FROM python:3.11-slim-bookworm AS builder
+FROM python:3.11-slim-bookworm@sha256:239247b4474bd06f64928957080b8b3f0e6b889288c1d1c9cbe77ad489628254 AS builder
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -13,11 +13,11 @@ RUN apt-get update \
 WORKDIR /build
 COPY requirements.txt .
 
-RUN pip install --no-cache-dir --upgrade pip 'setuptools>=84.1.0' wheel && \
-    pip wheel --no-cache-dir --wheel-dir /build/wheels -r requirements.txt
+RUN pip install --no-cache-dir pip==26.3.1 setuptools==84.1.0 wheel==0.46.3 && \
+    pip wheel --require-hashes --no-cache-dir --wheel-dir /build/wheels -r requirements.txt
 
 # -- Stage 2: Final --
-FROM python:3.11-slim-bookworm
+FROM python:3.11-slim-bookworm@sha256:239247b4474bd06f64928957080b8b3f0e6b889288c1d1c9cbe77ad489628254
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -43,8 +43,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /build/wheels /wheels
-RUN pip install --no-cache-dir --upgrade pip 'setuptools>=84.1.0' wheel && \
-    pip install --no-cache-dir /wheels/* && \
+RUN pip install --no-cache-dir pip==26.3.1 setuptools==84.1.0 wheel==0.46.3 && \
+    pip install --no-cache-dir --no-index --no-deps /wheels/* && \
     rm -rf /wheels && \
     find /usr/local/lib/python3* -name "ensurepip" -type d -exec rm -rf {} +
 

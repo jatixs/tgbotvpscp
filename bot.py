@@ -14,6 +14,7 @@ from core import auth, config, i18n, keyboards, messaging, node_updates, nodes_d
 from core.i18n import I18nFilter, _, get_language_keyboard, log_text
 from core.log_maintenance import maintain_logs
 from core.telegram_runtime import PollingReadiness, run_polling, _install_shutdown_signal_handlers
+from core.telegram_security import panel, private_chat
 from core.middlewares import (
     AutoDeleteMessageMiddleware,
     CallbackTTLMiddleware,
@@ -46,6 +47,11 @@ config.setup_logging(config.BOT_LOG_DIR, "bot")
 bot = Bot(token=config.TOKEN)
 storage = MemoryStorage()
 dp = Dispatcher(storage=storage)
+panel.dispatcher = dp
+bot.session.middleware.register(panel.outgoing)
+for observer in (dp.message, dp.callback_query):
+    observer.outer_middleware(private_chat)
+    observer.outer_middleware(panel.incoming)
 dp.message.middleware(SpamThrottleMiddleware())
 dp.message.middleware(AutoDeleteMessageMiddleware())
 dp.callback_query.middleware(SpamThrottleMiddleware())
@@ -293,7 +299,7 @@ async def close_kb_settings(callback: types.CallbackQuery):
 async def configure_plugins_handler(message: types.Message):
     user_id = message.from_user.id
     lang = i18n.get_user_lang(user_id)
-    if not auth.is_allowed(user_id, "manage_users"):
+    if not auth.is_allowed(user_id, "configure_plugins"):
         await message.answer(_("access_denied_no_rights", lang))
         return
     discovered = plugins.discover_custom_plugins(include_state=True)
@@ -306,7 +312,7 @@ async def configure_plugins_handler(message: types.Message):
 async def toggle_plugins_all(callback: types.CallbackQuery):
     user_id = callback.from_user.id
     lang = i18n.get_user_lang(user_id)
-    if not auth.is_allowed(user_id, "manage_users"):
+    if not auth.is_allowed(user_id, "configure_plugins"):
         await callback.answer(_("access_denied_no_rights", lang), show_alert=True)
         return
     discovered = plugins.discover_custom_plugins(include_state=True)
@@ -328,7 +334,7 @@ async def toggle_plugins_all(callback: types.CallbackQuery):
 async def toggle_plugins_category(callback: types.CallbackQuery):
     user_id = callback.from_user.id
     lang = i18n.get_user_lang(user_id)
-    if not auth.is_allowed(user_id, "manage_users"):
+    if not auth.is_allowed(user_id, "configure_plugins"):
         await callback.answer(_("access_denied_no_rights", lang), show_alert=True)
         return
     cat_key = callback.data.replace("toggle_plg_cat_", "", 1)
@@ -352,7 +358,7 @@ async def toggle_plugins_category(callback: types.CallbackQuery):
 async def toggle_plugin_config(callback: types.CallbackQuery):
     user_id = callback.from_user.id
     lang = i18n.get_user_lang(user_id)
-    if not auth.is_allowed(user_id, "manage_users"):
+    if not auth.is_allowed(user_id, "configure_plugins"):
         await callback.answer(_("access_denied_no_rights", lang), show_alert=True)
         return
     token = callback.data.replace("toggle_plg_", "", 1)
@@ -374,7 +380,7 @@ async def toggle_plugin_config(callback: types.CallbackQuery):
 async def close_plg_settings(callback: types.CallbackQuery):
     user_id = callback.from_user.id
     lang = i18n.get_user_lang(user_id)
-    if not auth.is_allowed(user_id, "manage_users"):
+    if not auth.is_allowed(user_id, "configure_plugins"):
         await callback.answer(_("access_denied_no_rights", lang), show_alert=True)
         return
     try:
@@ -624,6 +630,7 @@ async def main():
         log_task.add_done_callback(background_tasks.discard)
         await auth.load_users_async()
         await utils.load_alerts_config_async()
+        await utils.migrate_node_preferences()
         await restore_notification_history()
         history_task = asyncio.create_task(maintain_notification_history(), name="NotificationMaintenance")
         background_tasks.add(history_task)

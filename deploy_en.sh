@@ -970,7 +970,7 @@ vendor_asset_valid() {
 }
 
 download_vendor_assets() (
-    # Keep the repository-patched Telegram widget out of the download list.
+    # Keep the repository-patched Telegram auth scripts out of the download list.
     local vendor_dir="$BOT_INSTALL_PATH/core/static/vendor" previous="${1:-}"
     local asset source url tmp
     local -a urls
@@ -1008,7 +1008,6 @@ chartjs-plugin-zoom.min.js chartjs-plugin-zoom@latest/dist/chartjs-plugin-zoom.m
 crypto-js.min.js crypto-js@latest/crypto-js.min.js
 dompurify.min.js dompurify@latest/dist/purify.min.js
 sortable.min.js sortablejs@latest/Sortable.min.js
-telegram-login.js https://oauth.telegram.org/js/telegram-login.js
 telegram-web-app.js https://telegram.org/js/telegram-web-app.js
 TwemojiCountryFlags.woff2 country-flag-emoji-polyfill@latest/dist/TwemojiCountryFlags.woff2
 xterm.js @xterm/xterm@latest/lib/xterm.js
@@ -1257,23 +1256,39 @@ resolve_node_name_defaults() {
     printf '%s\n%s\n' "$resolved_name" "$resolved_mode"
 }
 cleanup_common_trash() {
-    if [ -d "$BOT_INSTALL_PATH/.github" ]; then sudo rm -rf "$BOT_INSTALL_PATH/.github"; fi
-    if [ -d "$BOT_INSTALL_PATH/docs" ]; then sudo rm -rf "$BOT_INSTALL_PATH/docs"; fi
-    if [ -d "$BOT_INSTALL_PATH/tests" ]; then sudo rm -rf "$BOT_INSTALL_PATH/tests"; fi
-    if [ -d "$BOT_INSTALL_PATH/assets" ]; then
-        sudo find "$BOT_INSTALL_PATH/assets" -type f ! -name "web_1.png" ! -name "bot_1.png" -delete
-        sudo find "$BOT_INSTALL_PATH/assets" -mindepth 1 -type d -empty -delete
-    fi
-    sudo find "$BOT_INSTALL_PATH" -maxdepth 1 -type f \( -name "*.txt" ! -name "requirements.txt" -o -name "*.md" -o -name "*.sh" -o -name ".gitignore" -o -name "LICENSE" \) -delete
-    sudo find "$BOT_INSTALL_PATH" -maxdepth 1 -type f -name "*.ini" ! -name "aerich.ini" -delete
-    sudo find "$BOT_INSTALL_PATH" -type d \( -name ".backups" -o -name ".backup" \) -prune -o -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null
+    local root="$BOT_INSTALL_PATH" dir
+    [ -n "$root" ] && [ "$root" != / ] && [ -d "$root" ] && [ ! -L "$root" ] || return 1
+
+    # Limit removal to distribution files. Never sweep arbitrary user scripts or configuration.
+    sudo rm -f -- "$root"/{requirements.in,.env.example,CONTRIBUTING.md,SECURITY.md,README.md,deploy.sh,deploy_en.sh} || return 1
+    for dir in .github docs tests assets node; do
+        [ -d "$root/$dir" ] && [ ! -L "$root/$dir" ] || continue
+        if [ -d "$root/.git" ]; then
+            local file
+            while IFS= read -r -d '' file; do
+                case "$file" in
+                    assets/web_1.png|assets/bot_1.png) continue ;;
+                    */*/*) [ ! -L "$root/${file%/*}" ] || continue ;;
+                esac
+                sudo rm -f -- "$root/$file" || return 1
+            done < <(agent_git ls-files -z -- "$dir/")
+        fi
+        sudo find "$root/$dir" -depth -type d -empty -delete || return 1
+    done
+    # Leave venv, local extensions, logs, backups and state directories untouched.
+    for dir in . core core/web modules scripts tests; do
+        [ ! -L "$root/${dir%%/*}" ] && [ ! -L "$root/$dir" ] || continue
+        [ -d "$root/$dir/__pycache__" ] && [ ! -L "$root/$dir/__pycache__" ] || continue
+        sudo find "$root/$dir/__pycache__" -maxdepth 1 -type f -name '*.pyc' -delete || return 1
+        sudo rmdir "$root/$dir/__pycache__" 2>/dev/null || :
+    done
+    return 0
 }
 cleanup_for_systemd() {
     local action_name=$1
     msg_info "Finishing ${action_name}..."
-    cleanup_common_trash
-    sudo rm -rf "${BOT_INSTALL_PATH}/node"
-    sudo rm -f "${BOT_INSTALL_PATH}/Dockerfile" "${BOT_INSTALL_PATH}/docker-compose.yml"
+    cleanup_common_trash || return 1
+    sudo rm -f -- "$BOT_INSTALL_PATH"/{Dockerfile,docker-compose.yml,.dockerignore}
 }
 cleanup_for_docker() {
     local action_name=$1
@@ -1281,19 +1296,42 @@ cleanup_for_docker() {
     # Keep the host build context for Compose rebuilds, custom extensions and integrity checks.
     cleanup_common_trash
 }
+prepare_node_client() {
+    # Keep only runtime sources in the self-updating checkout. Git must see a clean tree.
+    mkdir client || return 1
+    cp -a node network_validation.py docs README.md scripts .gitignore client/ || return 1
+    mv .git client/ || return 1
+    # Copies get new inodes; refresh the index so sparse-checkout may drop unchanged files.
+    git -C client update-index -q --refresh || return 1
+    git -C client sparse-checkout set --no-cone \
+        '/node/' '!/node/requirements.in' '!/node/requirements.txt' \
+        '!/node/Dockerfile' '!/node/compose.yml' '!/node/.dockerignore' \
+        '/network_validation.py' '/docs/CHANGELOG.md' '/.gitignore' || return 1
+}
+
 cleanup_for_node() {
-    local action_name=$1
-    msg_info "Finishing ${action_name}..."
-    if [ ! -d "${BOT_INSTALL_PATH}/.git" ]; then cleanup_common_trash; fi
-    sudo rm -rf "${BOT_INSTALL_PATH}/core" "${BOT_INSTALL_PATH}/modules" "${BOT_INSTALL_PATH}/bot.py" \
-        "${BOT_INSTALL_PATH}/watchdog.py" "${BOT_INSTALL_PATH}/Dockerfile" \
-        "${BOT_INSTALL_PATH}/docker-compose.yml" "${BOT_INSTALL_PATH}/assets" \
-        "${BOT_INSTALL_PATH}/scripts" "${BOT_INSTALL_PATH}/requirements.txt"
-    sudo rm -rf "${BOT_INSTALL_PATH}/logs/bot" "${BOT_INSTALL_PATH}/logs/watchdog" \
-        "${BOT_INSTALL_PATH}/logs/traffic_backups" "${BOT_INSTALL_PATH}/logs/config_backups" \
-        "${BOT_INSTALL_PATH}/logs/logs_backups" "${BOT_INSTALL_PATH}/logs/nodes_backups"
-    # User configuration and SQLite sidecars survive client updates.
-    return 0
+    (
+        local backend=$1
+        cd -- "$BOT_INSTALL_PATH" || return 1
+        [ -f client/node/node.py ] && [ -d client/.git ] || return 0
+        [ ! -L node ] && [ ! -L docs ] || return 1
+        case "$backend" in
+            systemd)
+                rm -f -- node/Dockerfile node/requirements.txt README.md network_validation.py docs/CHANGELOG.md || return 1
+                rmdir docs 2>/dev/null || :
+                ;;
+            docker) ;;  # Keep the Dockerfile and all COPY inputs for local rebuilds.
+            *) return 1 ;;
+        esac
+        rm -f -- .gitignore node/.dockerignore node/compose.yml node/requirements.in || return 1
+        local source
+        for source in node/*.py; do
+            if [ -f "$source" ] && cmp -s "$source" "client/$source"; then
+                rm -f -- "$source" || return 1
+            fi
+        done
+        rmdir node 2>/dev/null || :
+    )
 }
 
 deploy_text() {
@@ -1613,13 +1651,53 @@ ensure_service_user() {
     fi
 }
 
+run_aerich() (
+    # Translate only known stdout messages. Keep stderr and the command's exit status.
+    set -o pipefail
+    "$@" | {
+    pending=
+    while true; do
+        rc=0
+        IFS= read -r -t 0.2 chunk || rc=$?
+        if (( rc > 128 )); then
+            # A timeout may split a line that is still arriving: keep reading it.
+            # Flush only a prompt that has been waiting for input without a newline.
+            if [ -n "$chunk" ]; then
+                pending+=$chunk
+            elif [ -n "$pending" ]; then
+                printf '%s' "$pending"
+                pending=
+            fi
+            continue
+        fi
+        line=$pending$chunk
+        pending=
+        if (( rc != 0 )); then
+            printf '%s' "$line"
+            break
+        fi
+        line=${line%$'\r'}
+        case "$line" in
+            "No changes detected") line="Database schema has not changed." ;;
+            "No upgrade items found") line="All database migrations are already applied." ;;
+            "Success creating migration file "*) line="Created database migration file: ${line#Success creating migration file }" ;;
+            "Success upgrading to "*) line="Applied database migration: ${line#Success upgrading to }" ;;
+            "Success creating app migration folder "*) line="Created migrations directory: ${line#Success creating app migration folder }" ;;
+            "Success generating initial migration file for app "*) line="Created initial database schema file." ;;
+            "Success writing schemas to database "*) line="Created database tables: ${line#Success writing schemas to database }" ;;
+        esac
+        printf '%s\n' "$line"
+    done
+    }
+)
+
 docker_migrate() {
     local service=$1
     if [ ! -d "$BOT_INSTALL_PATH/migrations/models" ]; then
-        compose_project run --rm --no-deps -T "$service" aerich -c aerich.ini init-db || return 1
+        run_aerich compose_project run --rm --no-deps -T "$service" aerich -c aerich.ini init-db || return 1
     else
-        compose_project run --rm --no-deps -T "$service" aerich -c aerich.ini migrate --name update || return 1
-        compose_project run --rm --no-deps -T "$service" aerich -c aerich.ini upgrade || return 1
+        run_aerich compose_project run --rm --no-deps -T "$service" aerich -c aerich.ini migrate --name update || return 1
+        run_aerich compose_project run --rm --no-deps -T "$service" aerich -c aerich.ini upgrade || return 1
     fi
     compose_project run --rm --no-deps -T "$service" python migrate.py --lang "$TARGET_LANG" $MIGRATE_ARGS || return 1
 }
@@ -2142,10 +2220,10 @@ EOF
         msg_info "Aerich CLI not found, skipping DB migrations."
         return 1
     elif [ ! -d "${BOT_INSTALL_PATH}/migrations/models" ]; then
-        _run "'$aerich_bin' -c '$aerich_cfg' init-db" || return 1
+        run_aerich _run "'$aerich_bin' -c '$aerich_cfg' init-db" || return 1
     else
-        _run "'$aerich_bin' -c '$aerich_cfg' migrate --name update" || return 1
-        _run "'$aerich_bin' -c '$aerich_cfg' upgrade" || return 1
+        run_aerich _run "'$aerich_bin' -c '$aerich_cfg' migrate --name update" || return 1
+        run_aerich _run "'$aerich_bin' -c '$aerich_cfg' upgrade" || return 1
     fi
 
     [ -f "${BOT_INSTALL_PATH}/migrate.py" ] || return 1
@@ -2164,13 +2242,13 @@ install_systemd_logic() {
         ensure_service_user || return 1
         setup_repo_and_dirs "${SERVICE_USER}" || return 1
         sudo -u ${SERVICE_USER} ${PYTHON_BIN} -m venv "${VENV_PATH}" || return 1
-        run_with_spinner "Updating pip" sudo -u ${SERVICE_USER} "${VENV_PATH}/bin/pip" install --upgrade pip 'setuptools>=84.1.0' wheel || return 1
+        run_with_spinner "Updating pip" sudo -u ${SERVICE_USER} "${VENV_PATH}/bin/pip" install --upgrade pip==26.3.1 setuptools==84.1.0 wheel==0.46.3 || return 1
         run_with_spinner "Installing dependencies" sudo -u ${SERVICE_USER} "${VENV_PATH}/bin/pip" install -r "${BOT_INSTALL_PATH}/requirements.txt" || return 1
         exec_cmd="sudo -u ${SERVICE_USER}"
     else
         setup_repo_and_dirs "root" || return 1
         ${PYTHON_BIN} -m venv "${VENV_PATH}" || return 1
-        run_with_spinner "Updating pip" "${VENV_PATH}/bin/pip" install --upgrade pip 'setuptools>=84.1.0' wheel || return 1
+        run_with_spinner "Updating pip" "${VENV_PATH}/bin/pip" install --upgrade pip==26.3.1 setuptools==84.1.0 wheel==0.46.3 || return 1
         run_with_spinner "Installing dependencies" "${VENV_PATH}/bin/pip" install -r "${BOT_INSTALL_PATH}/requirements.txt" || return 1
         exec_cmd=""
     fi
@@ -2179,7 +2257,6 @@ install_systemd_logic() {
     ask_env_details || return 1
     write_env_file "systemd" "$mode" "" || return 1
     run_db_migrations "$exec_cmd" || return 1
-    cleanup_for_systemd "installation"
     create_and_start_service "${WATCHDOG_SERVICE_NAME}" "${BOT_INSTALL_PATH}/watchdog.py" "root" "Watchdog" || return 1
     install -m 755 "$BOT_INSTALL_PATH/scripts/runtime_guard.py" "$BOT_INSTALL_PATH/.runtime_guard.py" || return 1
     launch_attempted=yes
@@ -2197,6 +2274,7 @@ EOF
     local ip=$(curl -s ipinfo.io/ip)
     if [ "$SETUP_HTTPS" == "true" ] && ! setup_nginx_proxy; then return 1; fi
     agent_git update-ref refs/tgbot/installed HEAD || return 1
+    cleanup_for_systemd "installation" || msg_warning "$(deploy_text 'Очистка завершена не полностью' 'Cleanup incomplete')"
     echo ""; msg_success "Installation complete! Panel: http://${ip}:${WEB_PORT}"
     if [ "${ENABLE_WEB}" == "true" ]; then echo -e "${C_CYAN}🔑 PASSWORD: ${C_BOLD}${GEN_PASS}${C_RESET}"; fi
 }
@@ -2226,7 +2304,6 @@ install_docker_logic() {
     compose_project --profile "$mode" up -d --remove-orphans || return 1
     check_runtime "$container_name" docker || return 1
     check_runtime tg-watchdog docker || return 1
-    cleanup_for_docker "installation"
 
     sudo bash -c "cat > /usr/local/bin/tgcp-bot" <<EOF || return 1
 #!/bin/bash
@@ -2258,6 +2335,7 @@ EOF
 
     if [ "$SETUP_HTTPS" == "true" ] && ! setup_nginx_proxy; then return 1; fi
     agent_git update-ref refs/tgbot/installed HEAD || return 1
+    cleanup_for_docker "installation" || msg_warning "$(deploy_text 'Очистка завершена не полностью' 'Cleanup incomplete')"
     msg_success "Docker installation complete!"
     if [ "${ENABLE_WEB}" == "true" ]; then echo -e "${C_CYAN}🔑 PASSWORD: ${C_BOLD}${GEN_PASS}${C_RESET}"; fi
 }
@@ -2279,8 +2357,8 @@ install_node_logic() {
     cd "$BOT_INSTALL_PATH" || return 1
     if [ "$node_backend" = systemd ]; then
     if [ ! -d "${VENV_PATH}" ]; then run_with_spinner "Creating venv" ${PYTHON_BIN} -m venv "${VENV_PATH}" || return 1; fi
-    run_with_spinner "Updating pip" "${VENV_PATH}/bin/pip" install --upgrade pip 'setuptools>=84.1.0' wheel || return 1
-    run_with_spinner "Installing dependencies" "${VENV_PATH}/bin/pip" install psutil requests pyyaml || return 1
+    run_with_spinner "Updating pip" "${VENV_PATH}/bin/pip" install --upgrade pip==26.3.1 setuptools==84.1.0 wheel==0.46.3 || return 1
+    run_with_spinner "Installing dependencies" "${VENV_PATH}/bin/pip" install --require-hashes -r "${BOT_INSTALL_PATH}/node/requirements.txt" || return 1
 
     # Detect node location and install appropriate speedtest tool
     # (must run after setup_repo_and_dirs so config/ directory exists for .speedtest_mode)
@@ -2399,9 +2477,7 @@ EOF
     printf '\nDEPLOY_MODE="%s"\nINSTALL_MODE="%s"\nNODE_UID="%s"\n' "$node_backend" "$node_mode" "$uid" >> "$ENV_FILE" || return 1
     chmod 600 "$ENV_FILE" || return 1
     [ -f scripts/runtime_guard.py ] || return 1
-    mkdir client || return 1
-    cp -a node network_validation.py docs README.md scripts .gitignore client/ || return 1
-    mv .git client/ || return 1
+    prepare_node_client || return 1
     rm -f config/.node-ready || return 1
     if [ "$node_backend" = docker ]; then
         check_docker_deps || return 1
@@ -2436,6 +2512,7 @@ EOF
         systemctl daemon-reload && systemctl enable --now "$NODE_SERVICE_NAME" || return 1
     fi
     check_runtime "$NODE_SERVICE_NAME" "$node_backend" || return 1
+    cleanup_for_node "$node_backend" || msg_warning "$(deploy_text 'Очистка завершена не полностью' 'Cleanup incomplete')"
     msg_success "$(deploy_text 'Нода запущена' 'Node running') ($node_backend/$node_mode)"
 }
 
@@ -2608,7 +2685,6 @@ EOF
          compose_project --profile "$docker_mode" up -d --remove-orphans || return 1
          check_runtime "tg-bot-$docker_mode" docker || return 1
          check_runtime tg-watchdog docker || return 1
-         cleanup_for_docker "update"
     else
          run_db_migrations "$exec_cmd" || return 1
          launch_attempted=yes
@@ -2621,10 +2697,14 @@ EOF
          grep -q '^SuccessExitStatus=75$' "$unit" || printf '\n[Service]\nSuccessExitStatus=75\n' >> "$unit" || return 1
          systemctl daemon-reload && systemctl restart "$SERVICE_NAME" || return 1
          check_runtime "$SERVICE_NAME" systemd || return 1
-         cleanup_for_systemd "update"
     fi
 
     agent_git update-ref refs/tgbot/installed "$target" || return 1
+    if [ "$current_mode" = docker ]; then
+        cleanup_for_docker "update"
+    else
+        cleanup_for_systemd "update"
+    fi || msg_warning "$(deploy_text 'Очистка завершена не полностью' 'Cleanup incomplete')"
     msg_success "Agent updated."
     local node_update_runner=()
     if [ "$current_mode" != "docker" ] && [ -n "$exec_cmd" ]; then

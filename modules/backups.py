@@ -1,5 +1,6 @@
 import asyncio
 import glob
+import hashlib
 import json
 import logging
 import os
@@ -65,13 +66,14 @@ BACKUP_TYPES = {
 
 
 def _is_settings_allowed(user_id: int) -> bool:
-    return is_allowed(user_id, "manage_users")
+    return user_id == config.ADMIN_USER_ID and is_allowed(user_id, "backups")
 
 
 def _list_backup_files(backup_type: str) -> list[str]:
     cfg = BACKUP_TYPES[backup_type]
     return sorted(
-        glob.glob(os.path.join(cfg["dir"], cfg["pattern"])),
+        (path for path in glob.glob(os.path.join(cfg["dir"], cfg["pattern"]))
+         if not os.path.islink(cfg["dir"]) and not os.path.islink(path) and os.path.isfile(path)),
         key=lambda p: os.path.getmtime(p),
         reverse=True,
     )
@@ -264,8 +266,8 @@ def _get_delete_all_confirm_keyboard(lang: str) -> InlineKeyboardMarkup:
 
 def _delete_all_backups() -> int:
     deleted = 0
-    for cfg in BACKUP_TYPES.values():
-        for path in glob.glob(os.path.join(cfg["dir"], cfg["pattern"])):
+    for kind in BACKUP_TYPES:
+        for path in _list_backup_files(kind):
             try:
                 os.remove(path)
                 deleted += 1
@@ -306,18 +308,21 @@ def _restore_backup_file(backup_type: str, filepath: str) -> bool:
 
 
 async def _send_backup_file_to_chat(callback: types.CallbackQuery, backup_type: str, file_path: str | None):
-    if not file_path or not os.path.exists(file_path):
+    if not file_path or file_path not in _list_backup_files(backup_type):
         return
 
     lang = get_user_lang(callback.from_user.id)
     try:
-        with open(file_path, "rb") as f:
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+        with os.fdopen(os.open(file_path, flags), "rb") as f:
             payload = f.read()
         doc = BufferedInputFile(payload, filename=os.path.basename(file_path))
         caption = get_text("backup_file_sent_caption", lang, backup_type=backup_type)
-        await callback.message.answer_document(document=doc, caption=caption)
-    except Exception as exc:
-        logging.error(f"Failed to send backup file to chat: {exc}")
+        await callback.bot.send_document(chat_id=config.ADMIN_USER_ID, document=doc,
+                                         caption=caption, protect_content=True)
+    except Exception:
+        logging.exception("Failed to send backup file to owner")
+        await callback.message.answer(get_text("error_internal", lang))
 
 
 def _format_file_size(size_bytes: int) -> str:
@@ -393,8 +398,61 @@ def register_handlers(dp: Dispatcher):
     dp.callback_query(F.data == "backup_interval_reset")(backup_interval_reset_handler)
     dp.callback_query(F.data == "backup_toggle_enabled")(backup_toggle_enabled_handler)
     dp.callback_query(F.data == "backup_interval_noop")(backup_interval_noop_handler)
-    dp.callback_query(F.data.startswith("restore_backup_"))(restore_backup_handler)
-    dp.callback_query(F.data.startswith("delete_backup_"))(delete_backup_handler)
+    dp.callback_query(F.data.startswith("archive:"))(archive_action)
+
+
+def _archive_ref(path):
+    stat = os.stat(path, follow_symlinks=False)
+    identity = (path, stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns)
+    return hashlib.sha256(repr(identity).encode()).hexdigest()[:24]
+
+
+async def archive_action(callback: types.CallbackQuery):
+    uid = callback.from_user.id
+    lang = get_user_lang(uid)
+    if not _is_settings_allowed(uid) or callback.message.chat.id != uid:
+        await callback.answer(get_text("access_denied_generic", lang), show_alert=True)
+        return
+    _, stage, action, kind, ref = callback.data.split(":")
+    if kind not in BACKUP_TYPES or action not in {"send", "restore", "delete"}:
+        await callback.answer("⌛ /menu")
+        return
+    try:
+        path = next((p for p in _list_backup_files(kind) if _archive_ref(p) == ref), None)
+        if not path:
+            await callback.answer("⌛ /menu", show_alert=True)
+            return
+        if stage == "ask":
+            labels = {"send": (f"Отправить в личный чат {uid}", f"Send to private chat {uid}"),
+                      "restore": ("Восстановить", "Restore"), "delete": ("Удалить", "Delete")}
+            title = labels[action][lang != "ru"]
+            markup = InlineKeyboardMarkup(inline_keyboard=[[
+                InlineKeyboardButton(text=get_text("btn_confirm", lang),
+                                     callback_data=f"archive:do:{action}:{kind}:{ref}"),
+                InlineKeyboardButton(text=get_text("btn_cancel", lang), callback_data=f"open_{kind}_backups"),
+            ]])
+            await callback.message.edit_text(f"{title} — {os.path.basename(path)}?", reply_markup=markup,
+                                             parse_mode=None)
+            await callback.answer()
+            return
+        if stage != "do":
+            return
+        if action == "delete":
+            os.remove(path)
+            await callback.answer(get_text("backup_deleted", lang))
+        elif action == "send":
+            await callback.answer()
+            await _send_backup_file_to_chat(callback, kind, path)
+        else:
+            if not await asyncio.to_thread(_restore_backup_file, kind, path):
+                raise ValueError("Unsupported backup")
+            if kind == "config":
+                await core_utils.migrate_node_preferences()
+            await callback.answer(get_text("backup_restored", lang), show_alert=True)
+    except Exception:
+        logging.exception("Archive operation failed")
+        await callback.answer(get_text("error_internal", lang), show_alert=True)
+    await _show_backup_ui(callback, kind)
 
 
 async def backups_main_menu_handler(message: types.Message):
@@ -416,6 +474,9 @@ async def backups_main_menu_handler(message: types.Message):
 
 async def backups_main_menu_callback(callback: types.CallbackQuery):
     """Return to backups main menu (Back button)"""
+    if not _is_settings_allowed(callback.from_user.id):
+        await callback.answer()
+        return
     user_id = callback.from_user.id
     lang = get_user_lang(user_id)
     text = _get_backups_menu_text(lang)
@@ -577,17 +638,20 @@ async def _show_backup_ui(callback: types.CallbackQuery, backup_type: str):
         text += "\n"
         for backup_path in backups:
             try:
-                filename = os.path.basename(backup_path)
+                ref = _archive_ref(backup_path)
                 text += _format_backup_line(backup_path, lang, backup_type) + "\n"
                 buttons.append(
                     [
                         InlineKeyboardButton(
+                            text="📤", callback_data=f"archive:ask:send:{backup_type}:{ref}",
+                        ),
+                        InlineKeyboardButton(
                             text=f"♻️ {get_text('btn_restore_backup', lang)}",
-                            callback_data=f"restore_backup_{backup_type}_{filename}",
+                            callback_data=f"archive:ask:restore:{backup_type}:{ref}",
                         ),
                         InlineKeyboardButton(
                             text=f"🗑 {get_text('btn_delete', lang)}",
-                            callback_data=f"delete_backup_{backup_type}_{filename}",
+                            callback_data=f"archive:ask:delete:{backup_type}:{ref}",
                         ),
                     ]
                 )
@@ -648,7 +712,6 @@ async def _create_backup_and_refresh(callback: types.CallbackQuery, backup_type:
         await callback.answer(message, show_alert=True)
         return
     await callback.answer(get_text("backup_created", get_user_lang(user_id)))
-    await _send_backup_file_to_chat(callback, backup_type, created_path)
     await _show_backup_ui(callback, backup_type)
 
 
@@ -666,71 +729,6 @@ async def create_logs_backup_handler(callback: types.CallbackQuery):
 
 async def create_nodes_backup_handler(callback: types.CallbackQuery):
     await _create_backup_and_refresh(callback, "nodes")
-
-
-async def delete_backup_handler(callback: types.CallbackQuery):
-    user_id = callback.from_user.id
-    if not _is_settings_allowed(user_id):
-        await callback.answer(get_text("access_denied_generic", get_user_lang(user_id)), show_alert=True)
-        return
-
-    payload = callback.data.replace("delete_backup_", "", 1)
-    parts = payload.split("_", 1)
-    if len(parts) != 2:
-        await callback.answer("Invalid backup identifier", show_alert=True)
-        return
-
-    backup_type, filename = parts
-    cfg = BACKUP_TYPES.get(backup_type)
-    if not cfg:
-        await callback.answer("Unknown backup type", show_alert=True)
-        return
-
-    filepath = os.path.join(cfg["dir"], filename)
-    if os.path.exists(filepath):
-        try:
-            os.remove(filepath)
-            await callback.answer(get_text("backup_deleted", get_user_lang(callback.from_user.id)))
-        except Exception as e:
-            await callback.answer(f"Error: {e}", show_alert=True)
-    else:
-        await callback.answer("File not found")
-    await _show_backup_ui(callback, backup_type)
-
-
-async def restore_backup_handler(callback: types.CallbackQuery):
-    user_id = callback.from_user.id
-    if not _is_settings_allowed(user_id):
-        await callback.answer(get_text("access_denied_generic", get_user_lang(user_id)), show_alert=True)
-        return
-
-    payload = callback.data.replace("restore_backup_", "", 1)
-    parts = payload.split("_", 1)
-    if len(parts) != 2:
-        await callback.answer("Invalid backup identifier", show_alert=True)
-        return
-
-    backup_type, filename = parts
-    cfg = BACKUP_TYPES.get(backup_type)
-    if not cfg:
-        await callback.answer("Unknown backup type", show_alert=True)
-        return
-
-    filepath = os.path.join(cfg["dir"], filename)
-    if not os.path.exists(filepath):
-        await callback.answer("File not found", show_alert=True)
-        return
-
-    lang = get_user_lang(user_id)
-    try:
-        if not await asyncio.to_thread(_restore_backup_file, backup_type, filepath):
-            raise ValueError("Unsupported backup type")
-        await callback.answer(get_text("backup_restored", lang), show_alert=True)
-    except Exception as exc:
-        logging.error(f"Failed to restore backup {filepath}: {exc}")
-        await callback.answer(get_text("backup_restore_failed", lang), show_alert=True)
-
-    await _show_backup_ui(callback, backup_type)
 
 
 async def close_menu_handler(callback: types.CallbackQuery):

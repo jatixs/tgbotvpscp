@@ -25,6 +25,7 @@ from core.keyboards import (
     get_self_delete_confirmation_keyboard,
 )
 from core.messaging import delete_previous_message
+from core.telegram_security import revoke_context
 from core.shared_state import ALERTS_CONFIG, ALLOWED_USERS, LAST_MESSAGE_IDS, USER_NAMES
 from core.utils import AuditEvent, log_audit_event
 
@@ -84,7 +85,7 @@ async def manage_users_handler(message: types.Message):
         if uid == ADMIN_USER_ID:
             continue
         group_display = (
-            _("group_admins", lang) if group_key == "admins" else _("group_users", lang)
+            _("group_admins", lang) if is_allowed(uid, "manage_users") else _("group_users", lang)
         )
         user_name = USER_NAMES.get(str(uid), f"ID: {uid}")
         user_list_items.append(f" • {user_name} (<b>{group_display}</b>)")
@@ -93,7 +94,7 @@ async def manage_users_handler(message: types.Message):
         user_list = _("users_list_empty", lang)
     sent_message = await message.answer(
         _("users_menu_header", lang, user_list=user_list),
-        reply_markup=get_manage_users_keyboard(lang),
+        reply_markup=get_manage_users_keyboard(lang, owner=user_id == ADMIN_USER_ID),
         parse_mode="HTML",
     )
     LAST_MESSAGE_IDS.setdefault(user_id, {})[command] = sent_message.message_id
@@ -158,7 +159,7 @@ async def cq_back_to_manage_users(callback: types.CallbackQuery, state: FSMConte
                 continue
             group_display = (
                 _("group_admins", lang)
-                if group_key == "admins"
+                if (group_key.get("group") if isinstance(group_key, dict) else group_key) == "admins"
                 else _("group_users", lang)
             )
             user_name = USER_NAMES.get(str(uid), f"ID: {uid}")
@@ -168,7 +169,7 @@ async def cq_back_to_manage_users(callback: types.CallbackQuery, state: FSMConte
             user_list = _("users_list_empty", lang)
         await callback.message.edit_text(
             _("users_menu_header", lang, user_list=user_list),
-            reply_markup=get_manage_users_keyboard(lang),
+            reply_markup=get_manage_users_keyboard(lang, owner=user_id == ADMIN_USER_ID),
             parse_mode="HTML",
         )
         await callback.answer()
@@ -213,7 +214,7 @@ async def process_add_user_id(message: types.Message, state: FSMContext):
             return
         await state.update_data(new_user_id=new_user_id)
         prompt_text = _("users_add_group_prompt", lang)
-        keyboard = get_group_selection_keyboard(lang)
+        keyboard = get_group_selection_keyboard(lang, allow_admin=user_id == ADMIN_USER_ID)
         if original_question_msg_id:
             try:
                 await message.bot.edit_message_text(
@@ -254,7 +255,17 @@ async def process_add_user_group(callback: types.CallbackQuery, state: FSMContex
         new_user_id = user_data.get("new_user_id")
         if not new_user_id:
             raise ValueError(_("users_add_fsm_error", lang))
-        ALLOWED_USERS[new_user_id] = group_key
+        if (new_user_id <= 0 or new_user_id in ALLOWED_USERS
+                or (group_key == "admins" and user_id != ADMIN_USER_ID)):
+            await state.clear()
+            await callback.answer(_("access_denied_generic", lang), show_alert=True)
+            return
+        ALLOWED_USERS[new_user_id] = {"group": group_key, "password_hash": None}
+        try:
+            await save_users_async()
+        except Exception:
+            ALLOWED_USERS.pop(new_user_id, None)
+            raise
         new_user_name = await get_user_name(callback.bot, new_user_id)
         logging.info(
             f"Admin {user_id} added user {new_user_name} ({new_user_id}) to group '{group_key}'"
@@ -315,6 +326,9 @@ async def cq_delete_user_confirm(callback: types.CallbackQuery):
         if user_id_to_delete == ADMIN_USER_ID:
             await callback.answer(_("users_delete_cant_admin", lang), show_alert=True)
             return
+        if admin_id != ADMIN_USER_ID and is_allowed(user_id_to_delete, "manage_users"):
+            await callback.answer(_("access_denied_generic", lang), show_alert=True)
+            return
         if user_id_to_delete not in ALLOWED_USERS:
             await callback.answer(_("users_delete_not_found", lang), show_alert=True)
             keyboard = get_delete_users_keyboard(admin_id)
@@ -327,6 +341,7 @@ async def cq_delete_user_confirm(callback: types.CallbackQuery):
         USER_NAMES.pop(str(user_id_to_delete), None)
         ALERTS_CONFIG.pop(user_id_to_delete, None)
         shared_state.USER_SETTINGS.pop(user_id_to_delete, None)
+        await revoke_context(user_id_to_delete, callback.bot)
         await save_users_async()
         from core.utils import save_alerts_config_async
 
@@ -410,6 +425,7 @@ async def cq_confirm_self_delete(callback: types.CallbackQuery):
         USER_NAMES.pop(str(user_id_to_delete), None)
         ALERTS_CONFIG.pop(user_id_to_delete, None)
         shared_state.USER_SETTINGS.pop(user_id_to_delete, None)
+        await revoke_context(user_id_to_delete, callback.bot)
         await save_users_async()
         from core.utils import save_alerts_config_async
 
@@ -459,6 +475,8 @@ async def cq_select_user_for_group_change(callback: types.CallbackQuery):
             return
         user_name = USER_NAMES.get(str(user_id_to_change), f"ID: {user_id_to_change}")
         current_group_key = ALLOWED_USERS[user_id_to_change]
+        if isinstance(current_group_key, dict):
+            current_group_key = current_group_key["group"]
         current_group_display = (
             _("group_admins", lang)
             if current_group_key == "admins"
@@ -507,8 +525,14 @@ async def cq_set_group_existing(callback: types.CallbackQuery, state: FSMContext
             )
             return
         old_group_key = ALLOWED_USERS[user_id_to_change]
-        ALLOWED_USERS[user_id_to_change] = new_group_key
-        await save_users_async()
+        previous = old_group_key if isinstance(old_group_key, dict) else {}
+        ALLOWED_USERS[user_id_to_change] = {**previous, "group": new_group_key}
+        try:
+            await save_users_async()
+        except Exception:
+            ALLOWED_USERS[user_id_to_change] = old_group_key
+            raise
+        await revoke_context(user_id_to_change, callback.bot)
         user_name = USER_NAMES.get(str(user_id_to_change), f"ID: {user_id_to_change}")
         logging.info(
             f"Admin {admin_id} changed group for {user_name} ({user_id_to_change}) from '{old_group_key}' to '"

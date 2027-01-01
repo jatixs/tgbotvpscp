@@ -77,8 +77,8 @@ async def reboot_execute_handler(callback: types.CallbackQuery):
             severity="CRITICAL"
         )
         shared_state.IS_RESTARTING = True
-        cmd = "nohup sh -c 'sleep 5 && /sbin/reboot' >/dev/null 2>&1 &"
-        await asyncio.create_subprocess_shell(cmd)
+        await asyncio.sleep(5)
+        await asyncio.create_subprocess_exec("/sbin/reboot", start_new_session=True)
     except Exception as e:
         logging.error(f"Reboot command failed: {e}")
         await callback.message.edit_text(_("reboot_error", lang, error=str(e)))

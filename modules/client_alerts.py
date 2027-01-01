@@ -23,6 +23,7 @@ import json
 import logging
 import os
 import time
+import uuid
 
 from aiogram import Bot, Dispatcher, F, types
 from aiogram.filters import Command
@@ -100,8 +101,11 @@ def _save_subscribers(subscribers: dict[int, dict]) -> None:
     """Save subscribers dictionary to JSON file."""
     try:
         os.makedirs(os.path.dirname(SUBSCRIBERS_FILE), exist_ok=True)
-        with open(SUBSCRIBERS_FILE, "w", encoding="utf-8") as f:
+        import tempfile
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=os.path.dirname(SUBSCRIBERS_FILE),
+                                         delete=False) as f:
             json.dump(subscribers, f, ensure_ascii=False, indent=2)
+        os.replace(f.name, SUBSCRIBERS_FILE)
     except Exception as e:
         logging.error(f"[client_alerts] Failed to save subscribers: {e}")
 
@@ -151,15 +155,32 @@ async def _add_subscriber(user_id: int, user_name: str, tg_lang: str | None = No
     return is_new
 
 
-def is_node_muted_for_user(user_id: int, node_token: str) -> bool:
+def _migrate_subscriptions(subscribers, nodes):
+    """Replace legacy token lists with stable numeric IDs before polling."""
+    changed = False
+    for settings in subscribers.values():
+        old = settings.get("muted_nodes", [])
+        if any(isinstance(item, str) for item in old):
+            settings["muted_nodes"] = [
+                nodes[item]["id"] if isinstance(item, str) else item
+                for item in old if isinstance(item, int) or item in nodes
+            ]
+            changed = True
+    if changed:
+        _save_subscribers(subscribers)
+
+
+def is_node_muted_for_user(user_id: int, node_token: str, node_id=None) -> bool:
     """Check if a user has muted a specific node (or all of them at once)."""
-    subscribers = _load_subscribers()
-    s_data = subscribers.get(user_id)
+    return _node_muted(_load_subscribers().get(user_id), node_token, node_id)
+
+
+def _node_muted(s_data: dict | None, node_token: str, node_id=None) -> bool:
     if not s_data:
         return False
     if s_data.get("mute_all", False):
         return True
-    if node_token in s_data.get("muted_nodes", []):
+    if node_token in s_data.get("muted_nodes", []) or node_id in s_data.get("muted_nodes", []):
         return True
     return False
 
@@ -226,7 +247,7 @@ def _record_broadcast(
 ) -> str:
     """Saves record of sent broadcast and returns broadcast_id."""
     import datetime
-    bc_id = f"bc_{int(time.time())}"
+    bc_id = f"bc_{uuid.uuid4().hex}"
     now_str = datetime.datetime.now().strftime("%d.%m %H:%M")
     entry = {
         "id": bc_id,
@@ -284,15 +305,6 @@ async def _unpin_broadcast(uid, mid):
         await alert_bot.unpin_chat_message(chat_id=uid, message_id=mid)
     except Exception as unpin_id_err:
         logging.debug("Unable to unpin message %s for %s: %s", mid, uid, unpin_id_err)
-        try:
-            await alert_bot.unpin_chat_message(chat_id=uid)
-        except Exception as unpin_last_err:
-            logging.debug("Unable to unpin latest message for %s: %s", uid, unpin_last_err)
-
-    try:
-        await alert_bot.unpin_all_chat_messages(chat_id=uid)
-    except Exception as unpin_all_err:
-        logging.debug("Unable to unpin all messages for %s: %s", uid, unpin_all_err)
 
 
 async def _delete_broadcast_for_all(broadcast_id: str) -> tuple[int, int]:
@@ -301,11 +313,9 @@ async def _delete_broadcast_for_all(broadcast_id: str) -> tuple[int, int]:
         return 0, 0
     history = _load_broadcast_history()
     target_entry = None
-    target_idx = -1
-    for idx, entry in enumerate(history):
+    for entry in history:
         if entry.get("id") == broadcast_id:
             target_entry = entry
-            target_idx = idx
             break
 
     if not target_entry:
@@ -329,29 +339,29 @@ async def _delete_broadcast_for_all(broadcast_id: str) -> tuple[int, int]:
             except Exception as e:
                 logging.debug("[client_alerts] Could not delete message %s for %s: %s", mid, uid_str, e)
 
-            if is_pinned:
-                try:
-                    await alert_bot.delete_message(chat_id=uid, message_id=mid + 1)
-                except Exception as del_bubble_err:
-                    logging.debug("No pin service bubble to delete for %s: %s", uid, del_bubble_err)
-
             return deleted
 
-    tasks = [
-        _delete_for_subscriber(uid_str, mid)
-        for uid_str, mid in sent_map.items()
-    ]
-    if tasks:
-        results = await asyncio.gather(*tasks, return_exceptions=True)
-        del_ok = sum(1 for r in results if r is True)
-        del_fail = len(results) - del_ok
-    else:
-        del_ok = 0
-        del_fail = 0
+    recipients = list(sent_map.items())
+    results = await asyncio.gather(
+        *(_delete_for_subscriber(uid, mid) for uid, mid in recipients),
+        return_exceptions=True,
+    )
+    removed = [pair for pair, result in zip(recipients, results, strict=True) if result is True]
+    del_ok = len(removed)
+    del_fail = len(results) - del_ok
 
-    if target_idx >= 0:
-        history.pop(target_idx)
-        _save_broadcast_history(history)
+    # Other broadcasts and votes may have arrived while Telegram was responding.
+    history = _load_broadcast_history()
+    for idx, entry in enumerate(history):
+        if entry.get("id") == broadcast_id and entry.get("timestamp") == target_entry.get("timestamp"):
+            remaining = entry.get("sent", {})
+            for uid, mid in removed:
+                if remaining.get(uid) == mid:
+                    remaining.pop(uid)
+            if not remaining:
+                history.pop(idx)
+            _save_broadcast_history(history)
+            break
 
     return del_ok, del_fail
 
@@ -606,10 +616,6 @@ async def broadcast_system_alert(
                         message_id=sent.message_id,
                         disable_notification=True
                     )
-                    try:
-                        await alert_bot.delete_message(chat_id=uid, message_id=sent.message_id + 1)
-                    except Exception as bubble_err:
-                        logging.debug("Unable to delete system alert bubble for %s: %s", uid, bubble_err)
                 except Exception as pe:
                     logging.debug(f"[client_alerts] System alert pin failed for {uid}: {pe}")
             await asyncio.sleep(0.05)
@@ -625,7 +631,10 @@ alert_dp: Dispatcher | None = None
 if ALERT_BOT_TOKEN:
     try:
         alert_bot = Bot(token=ALERT_BOT_TOKEN)
+        from core.telegram_security import private_chat
         alert_dp = Dispatcher(storage=MemoryStorage())
+        alert_dp.message.outer_middleware(private_chat)
+        alert_dp.callback_query.outer_middleware(private_chat)
         logging.info("[client_alerts] Alert Bot initialized successfully.")
     except Exception as _init_err:
         logging.error(f"[client_alerts] Alert Bot initialization error: {_init_err}")
@@ -834,13 +843,13 @@ def _get_client_main_keyboard(lang: str | None = None) -> types.ReplyKeyboardMar
 
 async def _get_client_settings_keyboard(user_id: int) -> InlineKeyboardMarkup:
     lang = _get_client_lang(user_id)
+    from core import nodes_db
+    all_nodes = await nodes_db.get_all_nodes()
     subscribers = _load_subscribers()
     s_data = subscribers.get(user_id, {})
     mute_all = s_data.get("mute_all", False)
+    _migrate_subscriptions(subscribers, all_nodes)
     muted_nodes = s_data.get("muted_nodes", [])
-
-    from core import nodes_db
-    all_nodes = await nodes_db.get_all_nodes()
 
     keyboard = []
     mute_broadcasts = s_data.get("mute_broadcasts", False)
@@ -856,11 +865,12 @@ async def _get_client_settings_keyboard(user_id: int) -> InlineKeyboardMarkup:
         bc_text = _("alert_btn_broadcasts_off", lang) if mute_broadcasts else _("alert_btn_broadcasts_on", lang)
         keyboard.append([InlineKeyboardButton(text=bc_text, callback_data="cst_toggle_broadcasts")])
 
-        for token, n_data in all_nodes.items():
+        for n_data in all_nodes.values():
+            node_id = n_data["id"]
             name = n_data.get("name", "Unknown")
-            is_muted = token in muted_nodes
+            is_muted = node_id in muted_nodes
             btn_text = f"🔕 {name}" if is_muted else f"🔔 {name}"
-            keyboard.append([InlineKeyboardButton(text=btn_text, callback_data=f"cst_node_{token}")])
+            keyboard.append([InlineKeyboardButton(text=btn_text, callback_data=f"cst_id_{node_id}")])
 
     # Language toggle button
     keyboard.append([InlineKeyboardButton(text=_("alert_btn_client_lang", lang), callback_data="cst_toggle_lang")])
@@ -1057,14 +1067,22 @@ async def _cq_client_settings_toggle_broadcasts(callback: types.CallbackQuery):
 
 async def _cq_client_settings_toggle_node(callback: types.CallbackQuery):
     user_id = callback.from_user.id
-    token = callback.data.replace("cst_node_", "")
+    from core import nodes_db
+    value = callback.data.removeprefix("cst_id_")
+    if not value.isascii() or not value.isdecimal() or len(value) > 18:
+        await callback.answer("⌛ /start")
+        return
+    node_id = int(value)
+    if not await nodes_db.get_node_by_id(node_id):
+        await callback.answer("⌛ /start")
+        return
     subscribers = _load_subscribers()
     if user_id in subscribers:
         muted_nodes = subscribers[user_id].setdefault("muted_nodes", [])
-        if token in muted_nodes:
-            muted_nodes.remove(token)
+        if node_id in muted_nodes:
+            muted_nodes.remove(node_id)
         else:
-            muted_nodes.append(token)
+            muted_nodes.append(node_id)
         _save_subscribers(subscribers)
         try:
             await callback.message.edit_reply_markup(reply_markup=await _get_client_settings_keyboard(user_id))
@@ -1327,7 +1345,7 @@ if alert_dp is not None:
     alert_dp.callback_query(F.data == 'cst_confirm_mute_all')(_cq_client_confirm_mute_all)
     alert_dp.callback_query(F.data == 'cst_cancel_mute_all')(_cq_client_cancel_mute_all)
     alert_dp.callback_query(F.data == 'cst_toggle_broadcasts')(_cq_client_settings_toggle_broadcasts)
-    alert_dp.callback_query(F.data.startswith('cst_node_'))(_cq_client_settings_toggle_node)
+    alert_dp.callback_query(F.data.startswith(('cst_id_', 'cst_node_')))(_cq_client_settings_toggle_node)
     alert_dp.message()(alert_message_handler)
     alert_dp.message_reaction()(alert_reaction_handler)
     alert_dp.poll_answer()(alert_poll_answer_handler)
@@ -1684,11 +1702,6 @@ async def _deliver_broadcast(subscribers, payload, custom_kb, silent, pin, is_po
                             message_id=sent.message_id,
                             disable_notification=True
                         )
-                        # Delete Telegram pin service bubble (sent.message_id + 1) to leave no trace in chat
-                        try:
-                            await alert_bot.delete_message(chat_id=uid, message_id=sent.message_id + 1)
-                        except Exception as bubble_err:
-                            logging.debug("Unable to delete broadcast service bubble for %s: %s", uid, bubble_err)
                     except Exception as pe:
                         logging.debug(f"[client_alerts] Pin failed for {uid}: {pe}")
             sent_ok += 1
@@ -1718,7 +1731,7 @@ async def _broadcast_confirm(
     await state.clear()
 
     if not payload or payload.get("type") == "unsupported":
-        await callback.answer(_("alert_broadcast_err_unsupported", lang), show_alert=True)
+        await callback.answer(_("alert_broadcast_err_unsupported_notice", lang), show_alert=True)
         return
 
     if alert_bot is None:
@@ -1928,7 +1941,13 @@ async def _cq_confirm_delete_broadcast(callback: types.CallbackQuery) -> None:
         return
 
     bc_id = callback.data.replace("alert_confirm_del_bc_", "")
-    await callback.answer(_("alert_deleting_progress", lang))
+    if alert_bot is None:
+        await callback.answer(_("alert_bot_not_active", lang), show_alert=True)
+        return
+    if not any(item.get("id") == bc_id for item in _load_broadcast_history()):
+        await callback.answer(_("alert_broadcast_not_found", lang), show_alert=True)
+        return
+    await callback.answer(_("alert_deleting_progress_notice", lang))
     try:
         await callback.message.edit_text(
             _("alert_deleting_progress", lang),
@@ -2164,6 +2183,9 @@ def start_background_tasks(bot: Bot) -> list[asyncio.Task]:
         """Starts Alert Bot polling with graceful shutdown."""
         logging.info(log_text("client_alerts_polling_start"))
         try:
+            from core import nodes_db
+            nodes = await nodes_db.get_all_nodes()
+            _migrate_subscriptions(_load_subscribers(), nodes)
             # handle_signals=False: the main bot owns the single process-wide SIGINT/SIGTERM
             # handler (see bot.py); a second dispatcher registering its own would silently
             # steal the signal and prevent the main bot from shutting down gracefully.

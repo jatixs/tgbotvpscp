@@ -640,6 +640,9 @@ STRINGS = {
         "web_node_rename_success": "Имя обновлено",
         "web_node_rename_error": "Ошибка обновления имени",
         "web_billing_modal_title": "Детали аренды",
+        "web_billing_title": "Срок аренды",
+        "web_searching": "Поиск…",
+        "web_json_parse_error": "Ошибка сервера. Получен ответ в неверном формате. Проверьте соединение и войдите снова.",
         "web_billing_amount": "Стоимость аренды:",
         "web_billing_date": "Ближайший платёж:",
         "web_billing_days_left": "Осталось дней: {days}",
@@ -1410,7 +1413,10 @@ STRINGS = {
         ),
         "btn_billing": "💳 Биллинг",
         "billing_toggle_reminder": "Уведомление об оплате",
+        "billing_payment_reminder": "⚠️ <b>Напоминание об оплате</b>\nСервер: {name}\nСумма: {amount}\nДата оплаты: {date}",
         "billing_date_not_set": "Не установлена",
+        "billing_invalid_amount": "Введите сумму числом.",
+        "billing_invalid_date": "Введите число дней или корректную дату (ДД.ММ.ГГГГ).",
         "billing_free": "Бесплатно",
         "billing_date_past_error": "Дата не может быть в прошлом. Введите дату не раньше сегодняшней.",
         "billing_menu_text": "💳 <b>{name}</b>\n\n💰 <b>Сумма к оплате:</b> {amount}\n📅 <b>Дата оплаты:</b> {date}",
@@ -1420,9 +1426,14 @@ STRINGS = {
         ),
         "billing_menu_header": "💳 <b>Биллинг серверов</b>\nВыберите сервер для настройки оплаты:",
         "master_server_name": "Мой сервер (агент)",
+        "alert_agent_name": "Основной сервер",
+        "alert_agent_network_issue": "🟠 Проблемы с сетью",
         "alert_node_status_restarting": "🔄 Перезагрузка",
         "alert_node_status_offline": "🔴 Недоступен",
         "alert_node_status_online": "🟢 Онлайн",
+        "alert_nodes_back": "✅ <b>Снова в сети:</b> {names}",
+        "alert_nodes_unavailable": "⚠️ <b>Временно недоступны:</b> {names}",
+        "alert_nodes_summary": "<b>Текущий статус серверов:</b>",
         "alert_node_broadcast_down": (
             "⚠️ <b>Внимание, технические неполадки!</b>\nУзел <b>{node_name}</b> стал временно "
             "недоступен.\n\n<b>Текущий статус серверов:</b>\n{list}"
@@ -1578,10 +1589,12 @@ STRINGS = {
             "Получателей: <b>{recipients}</b>{extra}\n\n⚠️ Это сообщение будет безвозвратно удалено у всех "
             "{recipients} подписчиков. Продолжить?"
         ),
+        "alert_deleting_progress_notice": "⏳ Удаляю рассылку у всех подписчиков…",
+        "alert_broadcast_err_unsupported_notice": "⚠️ Этот тип сообщения не поддерживается для рассылки.",
         "alert_deleting_progress": "⏳ <b>Удаление сообщений у всех подписчиков...</b>\nПожалуйста, подождите.",
         "alert_delete_result": (
-            "✅ <b>Рассылка удалена у клиентов</b>\n\n🗑 Удалено сообщений: <b>{del_ok}</b>\n⚠️ Не удалось (уже удалено "
-            "пользователем): <b>{del_fail}</b>\n\nВыберите действие:"
+            "<b>Результат удаления рассылки</b>\n\n🗑 Удалено сообщений: <b>{del_ok}</b>\n"
+            "⚠️ Не удалось удалить: <b>{del_fail}</b>\n\nВыберите действие:"
         ),
         "alert_reply_prompt": (
             "✏️ <b>Ответ клиенту</b> <code>{user_id}</code>\n\nОтправьте ваш ответ (текст, фото, голосовое и т.д.):"
@@ -1843,6 +1856,7 @@ STRINGS = {
         ),
         "alert_cpu_high_repeat": (
             "‼️ <b>CPU Still HIGH!</b>\nCurrent usage: <b>{usage:.1f}%</b> (Threshold: {threshold}%)"
+            "\n\n🔥 <b>Processes (% of total CPU capacity):</b>\n{processes}"
         ),
         "alert_cpu_normal": "✅ <b>CPU load normalized.</b>\nCurrent usage: <b>{usage:.1f}%</b>",
         "alert_ram_high": (
@@ -2191,6 +2205,9 @@ STRINGS = {
         "web_node_rename_success": "Name updated",
         "web_node_rename_error": "Error updating name",
         "web_billing_modal_title": "Rental Details",
+        "web_billing_title": "Rental period",
+        "web_searching": "Searching…",
+        "web_json_parse_error": "Invalid server response. Check your connection and sign in again.",
         "web_billing_amount": "Rental cost:",
         "web_billing_date": "Next payment:",
         "web_billing_days_left": "Days left: {days}",
@@ -2967,7 +2984,10 @@ STRINGS = {
         ),
         "btn_billing": "💳 Billing",
         "billing_toggle_reminder": "Payment Reminder",
+        "billing_payment_reminder": "⚠️ <b>Payment reminder</b>\nServer: {name}\nAmount: {amount}\nDue date: {date}",
         "billing_date_not_set": "Not set",
+        "billing_invalid_amount": "Enter a valid number for the amount.",
+        "billing_invalid_date": "Enter a number of days or a valid date (DD.MM.YYYY).",
         "billing_free": "Free",
         "billing_date_past_error": "Date cannot be in the past. Please enter a date starting from today.",
         "billing_menu_text": "💳 <b>{name}</b>\n\n💰 <b>Amount due:</b> {amount}\n📅 <b>Payment date:</b> {date}",
@@ -2977,9 +2997,14 @@ STRINGS = {
         ),
         "billing_menu_header": "💳 <b>Server Billing</b>\nSelect a server to manage payments:",
         "master_server_name": "My Server (Agent)",
+        "alert_agent_name": "Main server",
+        "alert_agent_network_issue": "🟠 Network issues",
         "alert_node_status_restarting": "🔄 Restarting",
         "alert_node_status_offline": "🔴 Offline",
         "alert_node_status_online": "🟢 Online",
+        "alert_nodes_back": "✅ <b>Back online:</b> {names}",
+        "alert_nodes_unavailable": "⚠️ <b>Temporarily unavailable:</b> {names}",
+        "alert_nodes_summary": "<b>Current Server Status:</b>",
         "alert_node_broadcast_down": (
             "⚠️ <b>Attention, technical issues!</b>\nNode <b>{node_name}</b> is temporarily unavailable.\n\n<b>Current "
             "Server Status:</b>\n{list}"
@@ -3132,10 +3157,12 @@ STRINGS = {
             "Recipients: <b>{recipients}</b>{extra}\n\n⚠️ This message will be permanently deleted for all "
             "{recipients} subscribers. Proceed?"
         ),
+        "alert_deleting_progress_notice": "⏳ Deleting the broadcast for all subscribers…",
+        "alert_broadcast_err_unsupported_notice": "⚠️ This message type is not supported for broadcasts.",
         "alert_deleting_progress": "⏳ <b>Deleting messages for all subscribers...</b>\nPlease wait.",
         "alert_delete_result": (
-            "✅ <b>Broadcast Deleted for Clients</b>\n\n🗑 Deleted messages: <b>{del_ok}</b>\n⚠️ Failed (already deleted "
-            "by user): <b>{del_fail}</b>\n\nChoose an action:"
+            "<b>Broadcast deletion results</b>\n\n🗑 Deleted messages: <b>{del_ok}</b>\n"
+            "⚠️ Failed to delete: <b>{del_fail}</b>\n\nChoose an action:"
         ),
         "alert_reply_prompt": (
             "✏️ <b>Reply to client</b> <code>{user_id}</code>\n\nSend your reply (text, photo, voice, etc.):"

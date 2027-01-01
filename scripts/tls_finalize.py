@@ -32,7 +32,7 @@ def update_env(path: Path, values: dict[str, str]) -> None:
     seen: set[str] = set()
     for line in lines:
         stripped = line.strip()
-        key = stripped.split("=", 1)[0] if "=" in stripped else ""
+        key = stripped.split("=", 1)[0].strip() if "=" in stripped else ""
         if key in values:
             if key not in seen:
                 updated.append(f'{key}="{values[key]}"')
@@ -48,7 +48,7 @@ def update_env(path: Path, values: dict[str, str]) -> None:
         with os.fdopen(fd, "w", encoding="utf-8") as output:
             output.write("\n".join(updated) + "\n")
         os.chmod(temporary, 0o600)
-        if os.geteuid() == 0:
+        if hasattr(os, "geteuid") and os.geteuid() == 0:
             owner = path.stat()
             os.chown(temporary, owner.st_uid, owner.st_gid)
         os.replace(temporary, path)

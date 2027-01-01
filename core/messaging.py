@@ -112,16 +112,24 @@ async def send_alert(
         logging.warning("send_alert called without alert_type")
         return
 
+    from .shared_state import ALLOWED_USERS
+    node_id = (web_data or {}).get("node_id")
+    if node_token and not node_id:
+        from . import nodes_db
+        node = await nodes_db.get_node_by_token(node_token)
+        if not node:
+            return
+        node_id = node["id"]
     users_to_alert = []
     for uid, cfg in ALERTS_CONFIG.items():
         is_enabled = cfg.get(alert_type, False)
 
         if node_token:
-            override_key = f"node_{node_token}_{alert_type}"
+            override_key = f"node_{node_id}_{alert_type}"
             if override_key in cfg:
                 is_enabled = cfg[override_key]
 
-        if is_enabled:
+        if is_enabled and uid in ALLOWED_USERS:
             users_to_alert.append(uid)
 
     if not users_to_alert:
@@ -129,6 +137,8 @@ async def send_alert(
 
     await _record_web_alert(message_or_func, kwargs, node_token, alert_type, users_to_alert, web_data)
     for user_id in users_to_alert:
+        if user_id not in ALLOWED_USERS:
+            continue
         try:
             lang = get_user_lang(user_id)
             text_to_send = (
@@ -145,7 +155,7 @@ async def send_alert(
         from .web.webpush import send_web_push_for_alert
         asyncio.create_task(
             send_web_push_for_alert(
-                user_ids=users_to_alert,
+                user_ids=[uid for uid in users_to_alert if uid in ALLOWED_USERS],
                 alert_type=alert_type,
                 message_or_func=message_or_func,
                 node_token=node_token,

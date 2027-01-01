@@ -182,6 +182,25 @@ def save_alerts_config():
         logging.error(f"Error saving alerts config: {e}")
 
 
+async def migrate_node_preferences():
+    """Convert existing per-node alert keys once, after the node DB is ready."""
+    from . import nodes_db
+    nodes = await nodes_db.get_all_nodes()
+    changed = False
+    for settings in shared_state.ALERTS_CONFIG.values():
+        for key in list(settings):
+            parts = key.split("_", 2)
+            if len(parts) != 3 or parts[0] != "node" or len(parts[1]) != 32:
+                continue
+            node = nodes.get(parts[1])
+            value = settings.pop(key)
+            if node:
+                settings.setdefault(f"node_{node['id']}_{parts[2]}", value)
+            changed = True
+    if changed:
+        await save_alerts_config_async()
+
+
 async def load_alerts_config_async():
     try:
         loaded_data = await config.get_bot_config("alerts_config", {})

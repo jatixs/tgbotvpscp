@@ -6,6 +6,7 @@ each native test runner keeps its original assertions, imports and isolation.
 
 Run: python -m unittest discover -s tests -v
 """
+import os
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TEST_DIR = ROOT / "tests"
+
+
+def setUpModule():
+    if sys.platform == "win32":
+        from unittest.mock import patch
+
+        git_bin = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git/bin"
+        if (git_bin / "bash.exe").is_file():
+            path = str(git_bin) + os.pathsep + os.environ.get("PATH", "")
+            unittest.enterModuleContext(patch.dict(os.environ, {"PATH": path}))
+
 
 # Complete original sources. Do not drop a case when modifying this bundle.
 _BUNDLED_CASES = {
@@ -1834,12 +1846,15 @@ test('CPU and RAM share a connection with independent periods and rolling update
         "\"muted_nodes\": [\"tok2\"]}\n"
         "        }\n"
         "        all_nodes = {\n"
-        "            \"tok1\": {\"name\": \"Node Alpha\"},\n"
-        "            \"tok2\": {\"name\": \"Node Beta\"}\n"
+        "            \"tok1\": {\"id\": 1, \"name\": \"Node Alpha\"},\n"
+        "            \"tok2\": {\"id\": 2, \"name\": \"Node Beta\"}\n"
         "        }\n"
         "        with patch(\"modules.client_alerts._load_subscribers\", return_value=fake_subscribers), \\\n"
         "             patch(\"core.nodes_db.get_all_nodes\", AsyncMock(return_value=all_nodes)):\n"
-        "            kb = await self.alerts._get_client_settings_keyboard(1002)\n"
+        "            with patch(\"modules.client_alerts._save_subscribers\") as save:\n"
+        "                kb = await self.alerts._get_client_settings_keyboard(1002)\n"
+        "            save.assert_called_once()\n"
+        "            self.assertEqual(fake_subscribers[1002][\"muted_nodes\"], [2])\n"
         "            btn_texts = [btn.text for row in kb.inline_keyboard for btn in row]\n"
         "            callback_datas = [btn.callback_data for row in kb.inline_keyboard for btn in row]\n"
         "\n"
@@ -1847,8 +1862,9 @@ test('CPU and RAM share a connection with independent periods and rolling update
         "            self.assertTrue(any(\"включены\" in t or \"Active\" in t for t in btn_texts))\n"
         "            # Sub-toggles should be visible\n"
         "            self.assertIn(\"cst_toggle_broadcasts\", callback_datas)\n"
-        "            self.assertIn(\"cst_node_tok1\", callback_datas)\n"
-        "            self.assertIn(\"cst_node_tok2\", callback_datas)\n"
+        "            self.assertIn(\"cst_id_1\", callback_datas)\n"
+        "            self.assertIn(\"cst_id_2\", callback_datas)\n"
+        "            self.assertFalse(any(token in str(callback_datas) for token in all_nodes))\n"
         "\n"
         "            # Node Beta should be shown as muted (🔕), Node Alpha as active (🔔)\n"
         "            self.assertTrue(any(\"🔕 Node Beta\" in t for t in btn_texts))\n"
@@ -2020,6 +2036,48 @@ test('CPU and RAM share a connection with independent periods and rolling update
         "            self.assertEqual(len(call_args), 2)\n"
         "            self.assertEqual(call_args[1].args[1], \"alert_bot_cached_file_id\")\n"
         "\n"
+        "    async def test_history_updates_during_delete(self):\n"
+        "        history = []\n"
+        "        bot = AsyncMock()\n"
+        "\n"
+        "        def save(entries):\n"
+        "            history[:] = entries\n"
+        "\n"
+        "        with patch.object(self.alerts, \"alert_bot\", bot), patch.object(\n"
+        "            self.alerts, \"_load_broadcast_history\", side_effect=lambda: list(history)\n"
+        "        ), patch.object(self.alerts, \"_save_broadcast_history\", side_effect=save), patch.object(\n"
+        "            self.alerts.time, \"time\", return_value=12345\n"
+        "        ):\n"
+        "            first = self.alerts._record_broadcast(\"first\", {111: 501})\n"
+        "            second = self.alerts._record_broadcast(\"second\", {111: 502})\n"
+        "            self.assertNotEqual(first, second)\n"
+        "            self.assertLessEqual(len(f\"alert_confirm_del_bc_{second}\".encode()), 64)\n"
+        "\n"
+        "            async def during_delete(**kwargs):\n"
+        "                self.alerts._record_broadcast(\"third\", {111: 503})\n"
+        "\n"
+        "            bot.delete_message.side_effect = during_delete\n"
+        "            self.assertEqual(await self.alerts._delete_broadcast_for_all(first), (1, 0))\n"
+        "            self.assertEqual([item[\"preview\"] for item in history], [\"second\", \"third\"])\n"
+        "\n"
+        "    async def test_delete_retries_only_failed_recipients(self):\n"
+        "        history = []\n"
+        "        bot = AsyncMock()\n"
+        "        bot.delete_message.side_effect = [True, RuntimeError(\"offline\"), True]\n"
+        "\n"
+        "        def save(entries):\n"
+        "            history[:] = entries\n"
+        "\n"
+        "        with patch.object(self.alerts, \"alert_bot\", bot), patch.object(\n"
+        "            self.alerts, \"_load_broadcast_history\", side_effect=lambda: list(history)\n"
+        "        ), patch.object(self.alerts, \"_save_broadcast_history\", side_effect=save):\n"
+        "            key = self.alerts._record_broadcast(\"retry\", {111: 501, 222: 502})\n"
+        "            self.assertEqual(await self.alerts._delete_broadcast_for_all(key), (1, 1))\n"
+        "            self.assertEqual(history[0][\"sent\"], {\"222\": 502})\n"
+        "            self.assertEqual(await self.alerts._delete_broadcast_for_all(key), (1, 0))\n"
+        "            bot.delete_message.assert_awaited_with(chat_id=222, message_id=502)\n"
+        "            self.assertEqual(history, [])\n"
+        "\n"
         "    async def test_broadcast_deletion(self):\n"
         "        history_store = []\n"
         "\n"
@@ -2044,9 +2102,10 @@ test('CPU and RAM share a connection with independent periods and rolling update
         "            self.assertEqual(del_ok, 2)\n"
         "            self.assertEqual(del_fail, 0)\n"
         "            self.assertEqual(mock_bot.unpin_chat_message.call_count, 2)\n"
-        "            self.assertEqual(mock_bot.unpin_all_chat_messages.call_count, 2)\n"
-        "            # 2 messages + 2 service messages (mid+1) = 4 delete calls\n"
-        "            self.assertEqual(mock_bot.delete_message.call_count, 4)\n"
+        "            mock_bot.unpin_all_chat_messages.assert_not_called()\n"
+        "            self.assertEqual(mock_bot.delete_message.call_count, 2)\n"
+        "            mock_bot.delete_message.assert_any_await(chat_id=111, message_id=501)\n"
+        "            mock_bot.delete_message.assert_any_await(chat_id=222, message_id=502)\n"
         "\n"
         "    async def test_broadcast_deletion_unpinned(self):\n"
         "        history_store = []\n"
@@ -2932,7 +2991,7 @@ test('CPU and RAM share a connection with independent periods and rolling update
         "    async def run_cleanup(self, root, program, saved):\n"
         "        process = await asyncio.create_subprocess_exec(\n"
         "            BASH, \"-c\", program, cwd=root,\n"
-        "            env={**os.environ, \"BOT_INSTALL_PATH\": root.as_posix()},\n"
+        "            env={**os.environ, \"BOT_INSTALL_PATH\": root.as_posix(), \"MSYS_NO_PATHCONV\": \"1\"},\n"
         "            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,\n"
         "        )\n"
         "        try:\n"
@@ -2964,6 +3023,80 @@ test('CPU and RAM share a connection with independent periods and rolling update
         "                # Only a repository-defined function executes in a disposable directory; no external input.\n"
         "                await self.run_cleanup(root, program, saved)\n"
         "                self.assertEqual(trash.read_text(), \"remove\")\n"
+        "\n"
+        "    async def test_node_cleanup_keeps_clean_updatable_client_and_build_inputs(self):\n"
+        "        for script in (\"deploy.sh\", \"deploy_en.sh\"):\n"
+        "            source = (ROOT / script).read_text(encoding=\"utf-8\")\n"
+        "            self.assertIn('check_runtime \"$NODE_SERVICE_NAME\" \"$node_backend\" || return 1\\n    cleanup_for_node', source)\n"
+        "            helpers = source[source.index(\"prepare_node_client() {\"):source.index(\"deploy_text() {\")]\n"
+        "            for backend in (\"systemd\", \"docker\"):\n"
+        "                with self.subTest(script=script, backend=backend), tempfile.TemporaryDirectory() as directory:\n"
+        "                    root = Path(directory).resolve()\n"
+        "                    paths = [\"node/node.py\", \"node/software_update.py\", \"node/Dockerfile\", \"node/compose.yml\",\n"
+        "                             \"node/requirements.in\", \"node/requirements.txt\", \"node/.dockerignore\", \"README.md\",\n"
+        "                             \"scripts/runtime_guard.py\", \"network_validation.py\", \"docs/CHANGELOG.md\", \".gitignore\"]\n"
+        "                    for name in paths:\n"
+        "                        path = root / name\n"
+        "                        path.parent.mkdir(parents=True, exist_ok=True)\n"
+        "                        path.write_text(\"fixture\\n\", encoding=\"utf-8\")\n"
+        "                    program = \"set -e\\n\" + helpers + \"\"\"\n"
+        "git init -q\n"
+        "git add -- node scripts network_validation.py docs README.md .gitignore\n"
+        "git -c user.email=test@example.invalid -c user.name=Test -c commit.gpgsign=false commit -qm fixture\n"
+        "git sparse-checkout set --no-cone '/node/' '/scripts/runtime_guard.py' '/network_validation.py' '/docs/CHANGELOG.md' '/README.md' '/.gitignore'\n"
+        "prepare_node_client\n"
+        "\"\"\"\n"
+        "                    if backend == \"docker\":\n"
+        "                        program += \"cp node/compose.yml docker-compose.yml\\ncp node/.dockerignore .dockerignore\\n\"\n"
+        "                    program += f\"cleanup_for_node {backend}\\ncleanup_for_node {backend}\\n\"\n"
+        "                    program += 'test -z \"$(git -C client status --porcelain --untracked-files=no)\"\\n'\n"
+        "                    saved = [root / name for name in (\".env\", \"config/state.db-wal\", \"logs/node/node.log\",\n"
+        "                             \"logs/config_backups/old.zip\", \"custom/extension.py\", \"venv/bin/python\", \".backup/data\")]\n"
+        "                    for path in saved:\n"
+        "                        path.parent.mkdir(parents=True, exist_ok=True)\n"
+        "                        path.write_text(\"preserve\", encoding=\"utf-8\")\n"
+        "                    await self.run_cleanup(root, program, saved)\n"
+        "                    for name in (\"client/node/node.py\", \"client/network_validation.py\", \"client/docs/CHANGELOG.md\",\n"
+        "                                 \"client/.git/HEAD\", \"scripts/runtime_guard.py\"):\n"
+        "                        self.assertTrue((root / name).is_file(), name)\n"
+        "                    for name in (\"node/node.py\", \"node/requirements.in\", \"client/node/requirements.in\",\n"
+        "                                 \"client/node/requirements.txt\", \"client/node/Dockerfile\", \"client/scripts/runtime_guard.py\"):\n"
+        "                        self.assertFalse((root / name).exists(), name)\n"
+        "                    for name in (\"node/requirements.txt\", \"node/Dockerfile\", \".dockerignore\", \"docker-compose.yml\",\n"
+        "                                 \"network_validation.py\", \"README.md\", \"docs/CHANGELOG.md\"):\n"
+        "                        self.assertEqual((root / name).is_file(), backend == \"docker\", name)\n"
+        "\n"
+        "    async def test_agent_cleanup_preserves_local_files_and_dependencies(self):\n"
+        "        for script in (\"deploy.sh\", \"deploy_en.sh\"):\n"
+        "            source = (ROOT / script).read_text(encoding=\"utf-8\")\n"
+        "            helpers = source[source.index(\"cleanup_common_trash() {\"):source.index(\"prepare_node_client() {\")]\n"
+        "            for backend in (\"systemd\", \"docker\"):\n"
+        "                with self.subTest(script=script, backend=backend), tempfile.TemporaryDirectory() as directory:\n"
+        "                    root = Path(directory).resolve()\n"
+        "                    for name in (\"requirements.in\", \".env.example\", \"tests/file.py\", \"docs/guide.md\", \"node/node.py\",\n"
+        "                                 \"node/requirements.txt\", \"Dockerfile\", \".dockerignore\", \"docker-compose.yml\"):\n"
+        "                        path = root / name\n"
+        "                        path.parent.mkdir(parents=True, exist_ok=True)\n"
+        "                        path.touch()\n"
+        "                    saved = [root / name for name in (\"requirements.txt\", \".env\", \"custom.ini\", \"local.sh\",\n"
+        "                             \"notes.md\", \"venv/__pycache__/keep.pyc\", \"custom/__pycache__/keep.pyc\", \"config/bot.db\")]\n"
+        "                    for path in saved:\n"
+        "                        path.parent.mkdir(parents=True, exist_ok=True)\n"
+        "                        path.write_text(\"preserve\", encoding=\"utf-8\")\n"
+        "                    program = \"\"\"set -e\n"
+        "sudo() { \"$@\"; }\n"
+        "msg_info() { :; }\n"
+        "agent_git() { git \"$@\"; }\n"
+        "git init -q\n"
+        "git add .\n"
+        "echo keep > docs/local.md\n"
+        "\"\"\" + helpers + f\"\\ncleanup_for_{backend} test\\n\"\n"
+        "                    await self.run_cleanup(root, program, saved)\n"
+        "                    self.assertTrue((root / \"docs/local.md\").exists())\n"
+        "                    for name in (\"requirements.in\", \".env.example\", \"tests/file.py\", \"docs/guide.md\", \"node\"):\n"
+        "                        self.assertFalse((root / name).exists(), name)\n"
+        "                    for name in (\"Dockerfile\", \".dockerignore\", \"docker-compose.yml\"):\n"
+        "                        self.assertEqual((root / name).is_file(), backend == \"docker\", name)\n"
         "\n"
         "    async def test_both_installers_preserve_backup_contents_during_cleanup(self):\n"
         "        for script in (\"deploy.sh\", \"deploy_en.sh\"):\n"
@@ -3380,7 +3513,7 @@ test('CPU and RAM share a connection with independent periods and rolling update
         "        tag = \"tg-node-test-\" + uuid.uuid4().hex\n"
         "        with tempfile.TemporaryDirectory() as directory:\n"
         "            root = Path(directory)\n"
-        "            for name in (\"node/Dockerfile\", \"scripts/runtime_guard.py\", \"docs/CHANGELOG.md\",\n"
+        "            for name in (\"node/Dockerfile\", \"node/requirements.txt\", \"scripts/runtime_guard.py\", \"docs/CHANGELOG.md\",\n"
         "                         \"network_validation.py\", \"README.md\", \"node/compose.yml\"):\n"
         "                (root / name).parent.mkdir(exist_ok=True)\n"
         "                shutil.copyfile(ROOT / name, root / name)\n"
@@ -3556,6 +3689,20 @@ test('CPU and RAM share a connection with independent periods and rolling update
         "OLD = \"a\" * 40\n"
         "NEW = \"b\" * 40\n"
         "TEST_GIT = shutil.which(\"git\")\n"
+        "\n"
+        "\n"
+        "def guard_command(role, setup=\"\"):\n"
+        "    # Run the actual guard in a child, with the host's Git and Python on Windows.\n"
+        "    script = \"\"\"\n"
+        "import sys\n"
+        "sys.path.insert(0, sys.argv[1])\n"
+        "import runtime_guard\n"
+        "if sys.platform == 'win32':\n"
+        "    runtime_guard.GIT = sys.argv[2]\n"
+        "    runtime_guard.AGENT_PYTHON = sys.executable\n"
+        "\"\"\"\n"
+        "    return [sys.executable, \"-c\", script + setup + f\"\\nsys.exit(runtime_guard.launch({role!r}))\",\n"
+        "            str(ROOT / \"scripts\"), TEST_GIT]\n"
         "\n"
         "\n"
         "def load_subject(name, path, dependencies):\n"
@@ -3867,7 +4014,7 @@ test('CPU and RAM share a connection with independent periods and rolling update
         "        # The executable is resolved on the test host. Arguments come from the temporary repo fixture.\n"
         "        return subprocess.check_output(  # nosec B603, B607\n"
         "            [\"git\", \"-C\", str(path), *args], executable=TEST_GIT, shell=False,\n"
-        "            stderr=subprocess.PIPE, text=True,\n"
+        "            stderr=subprocess.PIPE, text=True, env=software_update.os.environ.copy(),\n"
         "        ).strip()\n"
         "\n"
         "    def commit(self, message):\n"
@@ -3904,11 +4051,14 @@ test('CPU and RAM share a connection with independent periods and rolling update
         "    def update(self, updater, commit):\n"
         "        with patch.object(software_update, \"REPOSITORY\", self.origin.as_uri()):\n"
         "            updater.offer({\"id\": 1, \"branch\": \"main\", \"commit\": commit, \"expires_at\": time.time() + 100})\n"
+        "            self.assertIsNotNone(updater.worker, \"ClientUpdater rejected the test update before starting\")\n"
         "            updater.worker.join(15)\n"
         "            self.assertFalse(updater.worker.is_alive())\n"
         "\n"
         "    def test_trial_stays_busy_until_guard_accepts_heartbeat(self):\n"
-        "        with patch.dict(software_update.os.environ, {\"TGBOT_GUARD\": \"node\"}):\n"
+        "        with patch.object(software_update, \"GIT\", TEST_GIT), patch.dict(\n"
+        "            software_update.os.environ, {\"TGBOT_GUARD\": \"node\"}\n"
+        "        ):\n"
         "            updater = software_update.ClientUpdater(str(self.checkout))\n"
         "        pending = self.checkout / \".release-rollback/pending\"\n"
         "        pending.parent.mkdir()\n"
@@ -3931,7 +4081,8 @@ test('CPU and RAM share a connection with independent periods and rolling update
         "            (root / name).mkdir()\n"
         "            (root / name / \"state\").write_text(\"original\")\n"
         "        (root / \"venv/bin\").mkdir()\n"
-        "        (root / \"venv/bin/python\").symlink_to(sys.executable)\n"
+        "        if sys.platform != \"win32\":\n"
+        "            (root / \"venv/bin/python\").symlink_to(sys.executable)\n"
         "        (root / \".env\").write_text(\"original\")\n"
         "        self.git(root, \"init\", \"-b\", \"main\")\n"
         "        self.git(root, \"config\", \"user.name\", \"Guard test\")\n"
@@ -3952,20 +4103,17 @@ test('CPU and RAM share a connection with independent periods and rolling update
         "            \"previous\": old, \"commit\": new, \"expires\": time.time() + 120,\n"
         "        }))\n"
         "        test = \"\"\"\n"
-        "import sys\n"
-        "sys.path.insert(0, sys.argv[1])\n"
-        "import runtime_guard\n"
         "def fail(root):\n"
         "    for name in ('config/state', 'venv/state', 'migrations/state', '.env'):\n"
         "        (root / name).write_text('changed')\n"
-        "    if sys.argv[2] == 'migration':\n"
+        "    if sys.argv[3] == 'migration':\n"
         "        raise RuntimeError('migration failed')\n"
         "runtime_guard.migrate = fail\n"
-        "runtime_guard.launch('agent')\n"
         "\"\"\"\n"
-        "        result = subprocess.run([sys.executable, \"-c\", test, str(ROOT / \"scripts\"),\n"
-        "                                 \"crash\" if crash else \"migration\"],\n"
-        "                                cwd=root, check=True, capture_output=True, text=True, timeout=15)\n"
+        "        result = subprocess.run([*guard_command(\"agent\", test), \"crash\" if crash else \"migration\"],\n"
+        "                                cwd=root, capture_output=True, text=True, timeout=15,\n"
+        "                                env=software_update.os.environ.copy())\n"
+        "        self.assertEqual(result.returncode, 0, result.stderr)\n"
         "        self.assertIn(\"stopped during startup\" if crash else \"migration failed\", result.stderr)\n"
         "        self.assertIn(\"previous agent\", result.stdout)\n"
         "        self.assertEqual(self.git(root, \"rev-parse\", \"HEAD\"), old)\n"
@@ -3975,12 +4123,14 @@ test('CPU and RAM share a connection with independent periods and rolling update
         "    def guarded_update(self, source):\n"
         "        (self.origin / \"node/node.py\").write_text(source)\n"
         "        approved = self.commit(\"guarded candidate\")\n"
-        "        with patch.dict(software_update.os.environ, {\"TGBOT_GUARD\": \"node\"}):\n"
+        "        with patch.object(software_update, \"GIT\", TEST_GIT), patch.dict(\n"
+        "            software_update.os.environ, {\"TGBOT_GUARD\": \"node\"}\n"
+        "        ):\n"
         "            updater = software_update.ClientUpdater(str(self.checkout))\n"
-        "        self.update(updater, approved)\n"
+        "            self.update(updater, approved)\n"
         "        self.assertTrue(updater.restart_requested.is_set())\n"
         "        self.assertEqual(self.git(self.checkout, \"rev-parse\", \"HEAD\"), updater.commit)\n"
-        "        subprocess.run([sys.executable, str(ROOT / \"scripts/runtime_guard.py\"), \"node\"],\n"
+        "        subprocess.run(guard_command(\"node\"), env=software_update.os.environ.copy(),\n"
         "                       cwd=self.checkout.parent, timeout=15, check=True, capture_output=True)\n"
         "        self.assertEqual((self.checkout / \"config/state\").read_text(), \"state\")\n"
         "        self.assertFalse((self.checkout / \".release-rollback\").exists())\n"
@@ -5906,6 +6056,81 @@ test('CPU and RAM share a connection with independent periods and rolling update
         "    assert.equal(parsedRoot, listEl);\n"
         "    assert.ok(sanitized[0].includes('<span class=\"country-flag\">🇩🇪</span>'));\n"
         "});\n"
+        "\n"
+        "test('local telegram-login.js opens oauth.telegram.org and safely dispatches onTelegramAuth', () => {\n"
+        "    const script = fs.readFileSync(path.join(__dirname, '..', 'core', 'static', 'vendor', 'telegram-login.js'), "
+        "'utf8');\n"
+        "    const listeners = new Map();\n"
+        "    const addListener = (target) => (event, handler) => {\n"
+        "        const key = target + ':' + event;\n"
+        "        if (!listeners.has(key)) listeners.set(key, new Set());\n"
+        "        listeners.get(key).add(handler);\n"
+        "    };\n"
+        "    const removeListener = (target) => (event, handler) => {\n"
+        "        listeners.get(target + ':' + event)?.delete(handler);\n"
+        "    };\n"
+        "    const attrs = {\n"
+        "        'data-client-id': '9026498271',\n"
+        "        'data-onauth': 'onTelegramAuth(data)',\n"
+        "        'data-request-access': 'write',\n"
+        "    };\n"
+        "    const popup = { closed: false, focus() {} };\n"
+        "    let openedUrl = null;\n"
+        "    const win = {\n"
+        "        addEventListener: addListener('window'),\n"
+        "        removeEventListener: removeListener('window'),\n"
+        "        open(url) { openedUrl = url; return popup; },\n"
+        "    };\n"
+        "    const ctx = {\n"
+        "        window: win,\n"
+        "        location: {\n"
+        "            origin: 'https://dashboard.jatixpanel.com:2083',\n"
+        "            pathname: '/login',\n"
+        "            href: 'https://dashboard.jatixpanel.com:2083/login',\n"
+        "        },\n"
+        "        document: {\n"
+        "            readyState: 'complete',\n"
+        "            currentScript: {\n"
+        "                src: 'https://dashboard.jatixpanel.com:2083/static/vendor/telegram-login.js?v=1',\n"
+        "                getAttribute: name => Object.hasOwn(attrs, name) ? attrs[name] : null,\n"
+        "            },\n"
+        "            head: { appendChild() {} },\n"
+        "            createElement: () => ({ textContent: '' }),\n"
+        "            querySelectorAll: () => [],\n"
+        "            addEventListener: addListener('document'),\n"
+        "        },\n"
+        "        screen: { width: 1920, height: 1080, availLeft: 0, availTop: 0 },\n"
+        "        URL,\n"
+        "        atob: str => Buffer.from(str, 'base64').toString('binary'),\n"
+        "        setTimeout: () => 0,\n"
+        "    };\n"
+        "    runBrowserCode(script, ctx);\n"
+        "    win.Telegram.Login.open();\n"
+        "    assert.equal(\n"
+        "        openedUrl,\n"
+        "        'https://oauth.telegram.org/auth?response_type=post_message&client_id=9026498271'\n"
+        "        + '&redirect_uri=https%3A%2F%2Fdashboard.jatixpanel.com%3A2083%2Flogin'\n"
+        "        + '&scope=openid%20profile%20telegram%3Abot_access',\n"
+        "    );\n"
+        "    const calls = [];\n"
+        "    win.onTelegramAuth = result => calls.push(result);\n"
+        "    const payload = Buffer.from(JSON.stringify({ id: 42 })).toString('base64url');\n"
+        "    const idToken = 'header.' + payload + '.sig';\n"
+        "    const msgHandlers = [...(listeners.get('window:message') || [])];\n"
+        "    assert.equal(msgHandlers.length, 1);\n"
+        "    msgHandlers[0]({\n"
+        "        origin: 'https://evil.example',\n"
+        "        source: popup,\n"
+        "        data: JSON.stringify({ event: 'auth_result', result: idToken }),\n"
+        "    });\n"
+        "    assert.equal(calls.length, 0);\n"
+        "    msgHandlers[0]({\n"
+        "        origin: 'https://oauth.telegram.org',\n"
+        "        source: popup,\n"
+        "        data: JSON.stringify({ event: 'auth_result', result: idToken }),\n"
+        "    });\n"
+        "    assert.deepEqual(JSON.parse(JSON.stringify(calls)), [{ id_token: idToken, user: { id: 42 } }]);\n"
+        "});\n"
     ),
     "test_service_worker.cjs": (
         "const assert = require('node:assert/strict');\n"
@@ -5934,7 +6159,7 @@ test('CPU and RAM share a connection with independent periods and rolling update
         "        caches: {\n"
         "            open: async (name) => {\n"
         "                calls.cache++;\n"
-        "                assert.equal(name, 'tgbotvpscp-v1.29.0');\n"
+        "                assert.equal(name, 'tgbotvpscp-v1.29.1');\n"
         "                if (cacheError) throw new Error('Cache unavailable');\n"
         "                return { match: async () => cached };\n"
         "            },\n"
@@ -6318,6 +6543,20 @@ test('CPU and RAM share a connection with independent periods and rolling update
         "            httponly=False,\n"
         "            samesite=\"Lax\",\n"
         "        )\n"
+        "\n"
+        "    def test_installers_do_not_overwrite_patched_telegram_scripts(self):\n"
+        "        from pathlib import Path\n"
+        "        root = Path(__file__).resolve().parents[1]\n"
+        "        for filename in (\"deploy.sh\", \"deploy_en.sh\"):\n"
+        "            with self.subTest(script=filename):\n"
+        "                source = (root / filename).read_text(encoding=\"utf-8\")\n"
+        "                start = source.index(\"<<'WEBUI_ASSETS'\")\n"
+        "                end = source.index(\"\\nWEBUI_ASSETS\", start)\n"
+        "                assets = source[start:end]\n"
+        "                self.assertNotIn(\"telegram-login.js\", assets)\n"
+        "                self.assertNotIn(\"telegram-widget.js\", assets)\n"
+        "        tg_login = (root / \"core\" / \"static\" / \"vendor\" / \"telegram-login.js\").read_text(encoding=\"utf-8\")\n"
+        "        self.assertNotIn(\"new Function\", tg_login)\n"
         "\n"
         "\n"
         "if __name__ == \"__main__\":\n"
@@ -6826,7 +7065,7 @@ test('CPU and RAM share a connection with independent periods and rolling update
         "        with tempfile.TemporaryDirectory() as temp_dir:\n"
         "            env_file = Path(temp_dir) / \".env\"\n"
         "            env_file.write_text(\n"
-        "                'TG_BOT_TOKEN=\"keep-me\"\\nLEGACY_NODE_BRIDGE=\"true\"\\nLEGACY_NODE_BRIDGE=\"true\"\\n',"
+        "                'TG_BOT_TOKEN=\"keep-me\"\\nLEGACY_NODE_BRIDGE=\"true\"\\nLEGACY_NODE_BRIDGE = \"true\"\\n',"
         "\n"
         "                encoding=\"utf-8\",\n"
         "            )\n"
@@ -6891,6 +7130,34 @@ test('CPU and RAM share a connection with independent periods and rolling update
         "        self.traffic._state_loaded = False\n"
         "        if os.path.exists(self.traffic.TRAFFIC_MONITORS_FILE):\n"
         "            os.remove(self.traffic.TRAFFIC_MONITORS_FILE)\n"
+        "\n"
+        "    def test_stop_only_current_monitor(self):\n"
+        "        import asyncio\n"
+        "        from unittest.mock import AsyncMock\n"
+        "\n"
+        "        cb = AsyncMock()\n"
+        "        cb.from_user.id = 42\n"
+        "        cb.message.chat.id = 42\n"
+        "        cb.message.message_id = 6\n"
+        "        cb.bot.delete_message.side_effect = RuntimeError(\"already gone\")\n"
+        "        self.shared_state.TRAFFIC_MESSAGE_IDS[42] = 7\n"
+        "        with patch.object(self.traffic, \"get_user_lang\", return_value=\"en\"), patch.object(\n"
+        "            self.traffic, \"get_main_reply_keyboard\", return_value=None\n"
+        "        ), patch.dict(self.shared_state.LAST_MESSAGE_IDS, {}):\n"
+        "            asyncio.run(self.traffic.stop_traffic_handler(cb))\n"
+        "            cb.bot.delete_message.assert_not_awaited()\n"
+        "            cb.answer.assert_awaited_once()\n"
+        "            self.assertEqual(self.shared_state.TRAFFIC_MESSAGE_IDS[42], 7)\n"
+        "            cb.message.message_id = 7\n"
+        "            asyncio.run(self.traffic.stop_traffic_handler(cb))\n"
+        "            self.assertEqual(cb.answer.await_count, 2)\n"
+        "            cb.message.answer.assert_awaited_once()\n"
+        "            self.assertNotIn(42, self.shared_state.TRAFFIC_MESSAGE_IDS)\n"
+        "\n"
+        "    def test_old_edit_failure_preserves_new_monitor(self):\n"
+        "        self.shared_state.TRAFFIC_MESSAGE_IDS[42] = 7\n"
+        "        self.traffic._remove_monitor(42, 6)\n"
+        "        self.assertEqual(self.shared_state.TRAFFIC_MESSAGE_IDS[42], 7)\n"
         "\n"
         "    def test_active_monitors_save_and_load(self):\n"
         "        monitors = {12345: 9988, 67890: 1122}\n"
@@ -7795,6 +8062,295 @@ test('Mini App uses one native impact per toggle and older clients use browser f
         "    assert.equal(item.copy.getAttribute('data-ip'), ipv4);\n"
         "});\n"
     ),
+    "test_security.py": (
+        "\"\"\"Security regression checks with synthetic users and local, disposable services.\"\"\"\n"
+        "import base64\n"
+        "import os\n"
+        "import tempfile\n"
+        "import unittest\n"
+        "from pathlib import Path\n"
+        "from unittest.mock import AsyncMock, patch\n"
+        "\n"
+        "import asyncssh\n"
+        "from aiogram import Bot, Dispatcher, F\n"
+        "from aiogram.methods import SendMessage\n"
+        "from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Update\n"
+        "\n"
+        "from core.telegram_security import ControlPanel, private_chat\n"
+        "\n"
+        "\n"
+        "class SecurityTests(unittest.IsolatedAsyncioTestCase):\n"
+        "    @classmethod\n"
+        "    def setUpClass(cls):\n"
+        "        super().setUpClass()\n"
+        "        cls.enterClassContext(patch.dict(os.environ, {\n"
+        "            \"TG_ADMIN_ID\": \"12345\", \"TG_BOT_TOKEN\": \"123456:example\",\n"
+        "            \"DATA_ENCRYPTION_KEY\": base64.b64encode(bytes(32)).decode(),\n"
+        "        }))\n"
+        "        from core import auth, config\n"
+        "        cls.auth = auth\n"
+        "        cls.config = config\n"
+        "\n"
+        "    def setUp(self):\n"
+        "        self.enterContext(patch.dict(self.auth.ALLOWED_USERS, {\n"
+        "            12345: {\"group\": \"admins\"}, 22: {\"group\": \"admins\"}, 33: \"users\",\n"
+        "        }, clear=True))\n"
+        "\n"
+        "    def test_owner_policy(self):\n"
+        "        for mode in (\"secure\", \"root\"):\n"
+        "            with patch.object(self.auth, \"INSTALL_MODE\", mode):\n"
+        "                for uid in (12345, 22, 33, 44):\n"
+        "                    for key in (\"reboot\", \"restart\", \"update\", \"optimize\"):\n"
+        "                        self.assertEqual(self.auth.is_allowed(uid, key), uid == 12345 and mode == \"root\")\n"
+        "                    for key in (\"backups\", \"set_group_22_admins\", \"updatexray\", \"configure_plugins\"):\n"
+        "                        self.assertEqual(self.auth.is_allowed(uid, key), uid == 12345)\n"
+        "                    self.assertEqual(self.auth.is_allowed(uid, \"add_user\"), uid in {12345, 22})\n"
+        "                    self.assertEqual(self.auth.is_allowed(uid, \"uptime\"), uid != 44)\n"
+        "\n"
+        "    async def test_real_dispatcher_resolves_only_private_actions(self):\n"
+        "        panel = ControlPanel()\n"
+        "        bot = Bot(\"123456:example\")\n"
+        "        dispatcher = Dispatcher()\n"
+        "        observer = dispatcher.callback_query\n"
+        "        observer.outer_middleware(private_chat)\n"
+        "        observer.outer_middleware(panel.incoming)\n"
+        "        seen = []\n"
+        "        secret = \"synthetic-node-secret\"\n"
+        "\n"
+        "        @observer(F.data == secret)\n"
+        "        async def receive(callback):\n"
+        "            seen.append(callback.data)\n"
+        "\n"
+        "        markup = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=\"Node\", callback_data=secret)]])\n"
+        "        request = SendMessage(chat_id=22, text=\"menu\", reply_markup=markup)\n"
+        "        send = AsyncMock()\n"
+        "        await panel.outgoing(send, bot, request)\n"
+        "        wire = send.await_args.args[1]\n"
+        "        self.assertNotIn(secret, wire.reply_markup.model_dump_json(exclude_unset=True))\n"
+        "        key = wire.reply_markup.inline_keyboard[0][0].callback_data\n"
+        "        self.assertIsNone(panel.resolve(33, key))\n"
+        "        with patch.object(bot.session, \"make_request\", AsyncMock(return_value=True)):\n"
+        "            for kind in (\"group\", \"private\", \"private\"):\n"
+        "                event = Update.model_validate({\"update_id\": 1, \"callback_query\": {\n"
+        "                    \"id\": \"test\", \"from\": {\"id\": 22, \"first_name\": \"A\", \"is_bot\": False},\n"
+        "                    \"chat_instance\": \"example\", \"data\": key, \"message\": {\n"
+        "                        \"message_id\": 5, \"date\": 12345, \"chat\": {\"id\": 22, \"type\": kind}},\n"
+        "                }}, context={\"bot\": bot})\n"
+        "                await dispatcher.feed_update(bot, event)\n"
+        "        self.assertEqual(seen, [secret])\n"
+        "        await bot.session.close()\n"
+        "\n"
+        "    def test_expired_and_revoked_actions(self):\n"
+        "        panel = ControlPanel()\n"
+        "        key = panel.issue(22, \"reboot\")\n"
+        "        panel.revoke(22)\n"
+        "        self.assertIsNone(panel.resolve(22, key))\n"
+        "        with patch(\"core.telegram_security.time.monotonic\", return_value=0):\n"
+        "            key = panel.issue(22, \"test\")\n"
+        "        with patch(\"core.telegram_security.time.monotonic\", return_value=301):\n"
+        "            self.assertIsNone(panel.resolve(22, key))\n"
+        "\n"
+        "    def test_file_limits(self):\n"
+        "        from modules import vless, backups\n"
+        "        with patch.object(vless, \"MAX_UPLOAD\", 4), vless.LimitedUpload() as buf:\n"
+        "            buf.write(b\"ok\")\n"
+        "            with self.assertRaises(ValueError):\n"
+        "                buf.write(b\"extra\")\n"
+        "        with tempfile.TemporaryDirectory() as directory:\n"
+        "            good = Path(directory, \"config_backup_1.zip\")\n"
+        "            good.write_bytes(b\"archive\")\n"
+        "            Path(directory, \"unrelated.zip\").touch()\n"
+        "            with patch.dict(backups.BACKUP_TYPES[\"config\"], {\"dir\": directory}):\n"
+        "                self.assertEqual(backups._list_backup_files(\"config\"), [str(good)])\n"
+        "                ref = backups._archive_ref(good)\n"
+        "                good.write_bytes(b\"replacement\")\n"
+        "                self.assertNotEqual(backups._archive_ref(good), ref)\n"
+        "\n"
+        "    async def test_ssh_trust_and_rotation(self):\n"
+        "        from core.web.streaming import _terminal_ssh_options\n"
+        "\n"
+        "        class LocalServer(asyncssh.SSHServer):\n"
+        "            def begin_auth(self, username):\n"
+        "                return False\n"
+        "\n"
+        "        key = asyncssh.generate_private_key(\"ssh-ed25519\")\n"
+        "        other = asyncssh.generate_private_key(\"ssh-ed25519\")\n"
+        "        async with asyncssh.listen(\"127.0.0.1\", 0, server_factory=LocalServer, server_host_keys=[key]) as server:\n"
+        "            port = server.get_port()\n"
+        "            with tempfile.TemporaryDirectory() as directory, patch.object(self.config, \"CONFIG_DIR\", directory):\n"
+        "                options = _terminal_ssh_options(\"127.0.0.1\", port, \"example\")\n"
+        "                path = Path(directory, \"ssh_known_hosts\")\n"
+        "                with self.assertRaises(FileNotFoundError):\n"
+        "                    await asyncssh.connect(**options)\n"
+        "                path.write_bytes(f\"[127.0.0.1]:{port} \".encode() + other.export_public_key())\n"
+        "                with self.assertRaises(asyncssh.HostKeyNotVerifiable):\n"
+        "                    await asyncssh.connect(**options)\n"
+        "                path.write_bytes(f\"[127.0.0.1]:{port} \".encode() + key.export_public_key())\n"
+        "                async with asyncssh.connect(**options) as connection:\n"
+        "                    self.assertEqual(connection.get_server_host_key(), key.convert_to_public())\n"
+        "\n"
+        "    async def test_preference_migration_is_idempotent(self):\n"
+        "        from core import shared_state, utils, nodes_db\n"
+        "        from core.web.views import _alerts_for_web\n"
+        "        token = \"a\" * 32\n"
+        "        nodes = {token: {\"id\": 8}}\n"
+        "        prefs = {22: {\"node_\" + token + \"_node_resources\": False, \"node_resources\": True}}\n"
+        "        with patch.object(shared_state, \"ALERTS_CONFIG\", prefs), patch.object(\n"
+        "            nodes_db, \"get_all_nodes\", AsyncMock(return_value=nodes)\n"
+        "        ), patch.object(utils, \"save_alerts_config_async\", AsyncMock()) as save:\n"
+        "            await utils.migrate_node_preferences()\n"
+        "            await utils.migrate_node_preferences()\n"
+        "            save.assert_awaited_once()\n"
+        "            self.assertEqual(prefs[22], {\"node_8_node_resources\": False, \"node_resources\": True})\n"
+        "            self.assertEqual(_alerts_for_web(prefs[22], nodes), prefs[22])\n"
+        "\n"
+        "    async def test_revoked_subscriber_skipped(self):\n"
+        "        from core import messaging\n"
+        "        bot = AsyncMock()\n"
+        "        with patch.object(messaging, \"ALERTS_CONFIG\", {44: {\"logins\": True}}):\n"
+        "            await messaging.send_alert(bot, \"test\", \"logins\")\n"
+        "        bot.send_message.assert_not_awaited()\n"
+        "\n"
+        "    async def test_backup_creation_never_auto_exports(self):\n"
+        "        from types import SimpleNamespace\n"
+        "        from modules import backups\n"
+        "        event = SimpleNamespace(from_user=SimpleNamespace(id=12345), answer=AsyncMock())\n"
+        "        with patch.object(backups, \"_create_backup_file\", return_value=\"example.zip\") as create, patch.object(\n"
+        "            backups, \"_show_backup_ui\", AsyncMock()\n"
+        "        ), patch.object(backups, \"_send_backup_file_to_chat\", AsyncMock()) as send:\n"
+        "            await backups._create_backup_and_refresh(event, \"config\")\n"
+        "            create.assert_called_once()\n"
+        "            event.from_user.id = 22\n"
+        "            await backups._create_backup_and_refresh(event, \"config\")\n"
+        "            create.assert_called_once()\n"
+        "            send.assert_not_awaited()\n"
+        "\n"
+        "    def test_direct_xray_assets_checked_before_replacement(self):\n"
+        "        from modules.xray import _xray_commands, _XRAY_INSTALL\n"
+        "        self.assertNotIn(\"/latest/\", _XRAY_INSTALL)\n"
+        "        self.assertLess(_XRAY_INSTALL.index(\"sha256sum\"), _XRAY_INSTALL.index(\"unzip -o core.zip\"))\n"
+        "        for client in (\"amnezia\", \"marzban\"):\n"
+        "            commands, _ = _xray_commands(client, \"test-container\", None)\n"
+        "            self.assertIn(_XRAY_INSTALL, commands[0])\n"
+        "\n"
+        "    def test_watchdog_operation_is_bound_to_configured_target(self):\n"
+        "        from scripts.watchdog_broker import Handler\n"
+        "        from unittest.mock import MagicMock\n"
+        "        request = MagicMock(path=\"/restart\")\n"
+        "        request.server.target = \"tg-bot-secure\"\n"
+        "        lookup = request.server.engine.containers.get\n"
+        "        lookup.return_value.status = \"exited\"\n"
+        "        Handler.do_POST(request)\n"
+        "        lookup.assert_called_once_with(\"tg-bot-secure\")\n"
+        "        lookup.return_value.restart.assert_called_once_with(timeout=10)\n"
+        "        request.path = \"/restart?target=other\"\n"
+        "        Handler.do_POST(request)\n"
+        "        request.send_error.assert_called_once_with(404)\n"
+        "        self.assertEqual(lookup.call_count, 1)\n"
+        "\n"
+        "    def test_log_secrets_are_redacted_in_diagnostics(self):\n"
+        "        import logging\n"
+        "        formatter = self.config.RedactingFormatter(logging.Formatter())\n"
+        "        secret = \"1\" * 32\n"
+        "        record = logging.LogRecord(\"test\", 20, \"\", 1, \"%s %s\", (secret, self.config.TOKEN), None)\n"
+        "        with patch.object(self.config, \"UNSAFE_LOGGING\", True):\n"
+        "            rendered = formatter.format(record)\n"
+        "        self.assertNotIn(secret, rendered)\n"
+        "        self.assertNotIn(self.config.TOKEN, rendered)\n"
+        "\n"
+        "    def test_watchdog_targets(self):\n"
+        "        from scripts.watchdog_broker import target\n"
+        "        self.assertEqual(target(\"secure\"), \"tg-bot-secure\")\n"
+        "        self.assertEqual(target(\"root\"), \"tg-bot-root\")\n"
+        "        with self.assertRaises(ValueError):\n"
+        "            target(\"other\")\n"
+    ),
+    "telegram-widget.test.cjs": (
+        "const test = require('node:test');\n"
+        "const assert = require('node:assert/strict');\n"
+        "const fs = require('node:fs');\n"
+        "const vm = require('node:vm');\n"
+        "const path = require('node:path');\n"
+        "\n"
+        "const source = fs.readFileSync(path.join(__dirname, '../core/static/vendor/telegram-widget.js'), 'utf8');\n"
+        "\n"
+        "function loadWidget(attrs) {\n"
+        "    const listeners = {};\n"
+        "    const users = [];\n"
+        "    const location = new URL('https://panel.example/login');\n"
+        "    const script = {\n"
+        "        tagName: 'SCRIPT',\n"
+        "        src: 'https://panel.example/static/vendor/telegram-widget.js',\n"
+        "        getAttribute: name => attrs[name] ?? null,\n"
+        "        hasAttribute: name => Object.hasOwn(attrs, name),\n"
+        "    };\n"
+        "    const document = {\n"
+        "        currentScript: script,\n"
+        "        getElementById: () => null,\n"
+        "        querySelectorAll: () => [],\n"
+        "        createElement(tag) {\n"
+        "            assert.equal(tag, 'iframe');\n"
+        "            return { style: {}, contentWindow: {}, addEventListener() {}, setAttribute() {} };\n"
+        "        }\n"
+        "    };\n"
+        "    const window = {\n"
+        "        onTelegramAuth: user => users.push(user.id),\n"
+        "        addEventListener: (name, fn) => { listeners[name] = fn; },\n"
+        "    };\n"
+        "    vm.runInNewContext(source, { window, document, location, URL });\n"
+        "    const frame = script._iframe;\n"
+        "    function auth(origin, sender = frame.contentWindow) {\n"
+        "        listeners.message({ origin, source: sender, data: JSON.stringify({\n"
+        "            event: 'auth_user', auth_data: { id: 42 }\n"
+        "        }) });\n"
+        "    }\n"
+        "    return { frame, users, auth, location };\n"
+        "}\n"
+        "\n"
+        "const telegram = 'https://oauth.telegram.org';\n"
+        "\n"
+        "test('panel login accepts only its Telegram frame and expected origin', () => {\n"
+        "    const { frame, users, auth } = loadWidget({\n"
+        "        'data-telegram-login': 'Demo_Bot', 'data-onauth': 'onTelegramAuth(user)'\n"
+        "    });\n"
+        "    const url = new URL(frame.src);\n"
+        "    assert.equal(url.origin, telegram);\n"
+        "    assert.equal(url.pathname, '/embed/Demo_Bot');\n"
+        "    assert.equal(url.searchParams.get('return_to'), 'https://panel.example/login');\n"
+        "    auth('https://other.example');\n"
+        "    auth(telegram, {});\n"
+        "    assert.deepEqual(users, []);\n"
+        "    auth(telegram);\n"
+        "    assert.deepEqual(users, [42]);\n"
+        "});\n"
+        "\n"
+        "test('the local widget ignores redirect and arbitrary callback attributes', () => {\n"
+        "    for (const attr of ['data-auth-url', 'data-onauth']) {\n"
+        "        const { auth, users, location } = loadWidget({\n"
+        "            'data-telegram-login': 'Demo_Bot',\n"
+        "            [attr]: attr === 'data-auth-url' ? '/other' : 'window.onTelegramAuth(user)'\n"
+        "        });\n"
+        "        auth(telegram);\n"
+        "        assert.equal(location.href, 'https://panel.example/login');\n"
+        "        assert.deepEqual(users, []);\n"
+        "    }\n"
+        "});\n"
+        "\n"
+        "test('login rejects invalid names and post paths keep query data separate', () => {\n"
+        "    assert.equal(loadWidget({ 'data-telegram-login': 'bad/name' }).frame, undefined);\n"
+        "    for (const kind of ['post', 'discussion']) {\n"
+        "        const { frame } = loadWidget({\n"
+        "            ['data-telegram-' + kind]: 'channel/12?extra=1',\n"
+        "            'data-page-url': 'https://panel.example/page'\n"
+        "        });\n"
+        "        const url = new URL(frame.src);\n"
+        "        assert.equal(url.origin, 'https://t.me');\n"
+        "        assert.equal(url.pathname, '/channel/12%3Fextra%3D1');\n"
+        "        assert.equal(url.searchParams.get('embed'), '1');\n"
+        "        assert.equal(url.searchParams.has('extra'), false);\n"
+        "    }\n"
+        "});\n"
+    ),
 }
 
 _PYTHON_MODULES = [
@@ -7822,6 +8378,7 @@ _PYTHON_MODULES = [
     "tests.test_web_notifications",
 ]
 _JAVASCRIPT_FILES = [
+    "tests/telegram-widget.test.cjs",
     "tests/test_notice_cards.cjs",
     "tests/test_plugin_sync.cjs",
     "tests/test_login_feedback.cjs",
@@ -7882,9 +8439,15 @@ def _run_suite(command):
 
 class AerichMigrationTest(unittest.TestCase):
     def test_russian_installer_translates_only_known_aerich_messages(self):
-        source = (ROOT / "deploy.sh").read_text(encoding="utf-8")
-        script = source[source.index("run_aerich() ("):source.index("docker_migrate() {")]
-        script += """
+        installers = (
+            ("deploy.sh", "Структура базы данных не изменилась.", "Все обновления базы данных уже применены."),
+            ("deploy_en.sh", "Database schema has not changed.", "All database migrations are already applied."),
+        )
+        for filename, no_changes, no_upgrades in installers:
+            with self.subTest(script=filename):
+                source = (ROOT / filename).read_text(encoding="utf-8")
+                script = source[source.index("run_aerich() ("):source.index("docker_migrate() {")]
+                script += """
 fake_aerich() {
     echo 'No changes detected'
     printf 'No upgrade items found\\r\\n'
@@ -7894,14 +8457,40 @@ fake_aerich() {
 }
 run_aerich fake_aerich
 """
-        result = subprocess.run(["bash", "-c", script], capture_output=True, encoding="utf-8", timeout=5)
-        self.assertEqual(result.returncode, 17)
-        self.assertEqual(result.stderr.strip(), "database error")
-        self.assertEqual(result.stdout.splitlines(), [
-            "Структура базы данных не изменилась.",
-            "Все обновления базы данных уже применены.",
-            "unknown diagnostic",
-        ])
+                result = subprocess.run(["bash", "-c", script], capture_output=True, encoding="utf-8", timeout=5)
+                self.assertEqual(result.returncode, 17)
+                self.assertEqual(result.stderr.strip(), "database error")
+                self.assertEqual(result.stdout.splitlines(), [
+                    no_changes,
+                    no_upgrades,
+                    "unknown diagnostic",
+                ])
+
+    def test_russian_installer_translates_delayed_aerich_output_and_prompts(self):
+        installers = (
+            ("deploy.sh", "Структура базы данных не изменилась.", "Все обновления базы данных уже применены."),
+            ("deploy_en.sh", "Database schema has not changed.", "All database migrations are already applied."),
+        )
+        for filename, no_changes, no_upgrades in installers:
+            with self.subTest(script=filename):
+                source = (ROOT / filename).read_text(encoding="utf-8")
+                script = "set -e\n" + source[source.index("run_aerich() ("):source.index("docker_migrate() {")]
+                # Read timeouts may fire while a line is arriving; such lines must still be translated.
+                script += """
+fake_aerich() {
+    for _ in 1 2 3 4 5 6 7 8; do sleep 0.25; echo 'No upgrade items found'; done
+    printf 'Continue? '
+    sleep 0.5
+    echo 'No changes detected'
+}
+run_aerich fake_aerich
+"""
+                result = subprocess.run(["bash", "-c", script], capture_output=True, encoding="utf-8", timeout=20)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.splitlines(), [
+                    *[no_upgrades] * 8,
+                    f"Continue? {no_changes}",
+                ])
 
     def test_existing_sqlite_comments_are_repaired_before_import(self):
         import os
@@ -8048,7 +8637,7 @@ class InstalledIntegrityTest(unittest.TestCase):
             def git(*args):
                 return subprocess.check_output(
                     ["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
-                     "-c", "commit.gpgsign=false", *args], cwd=root, text=True,
+                     "-c", "commit.gpgsign=false", *args], cwd=root, text=True, env=os.environ.copy(),
                 ).strip()
 
             git("init", "-q")
@@ -8067,7 +8656,7 @@ class InstalledIntegrityTest(unittest.TestCase):
             (root / "deploy.sh").unlink()  # systemd cleanup
 
             report = integrity.check_project_integrity(repo_root=root)
-            self.assertEqual(report.status, "OK")
+            self.assertEqual(report.status, "OK", report)
             self.assertEqual(report.baseline, installed)
             self.assertEqual(report.incoming_files, ["bot.py", "manage.py"])
             self.assertEqual(integrity.backup_modified_files(root), (True, "", []))
@@ -8103,7 +8692,141 @@ class ConfiguredAsyncTest(unittest.IsolatedAsyncioTestCase):
         from core import config  # noqa: F401
 
 
+class GatewayStatusTest(ConfiguredAsyncTest):
+    async def test_recoveries_share_one_following_poll(self):
+        await self._check_recovery_batch(same_poll=False)
+
+    async def test_simultaneous_recoveries_share_one_message(self):
+        await self._check_recovery_batch(same_poll=True)
+
+    async def _check_recovery_batch(self, same_poll):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, patch
+        from modules import client_alerts, nodes
+
+        first = {
+            "a": dict(id=1, name="Saint & Petersburg", last_seen=999, is_offline_alert_sent=True),
+            "b": dict(id=2, name="Frankfurt", last_seen=999 if same_poll else 900, is_offline_alert_sent=True),
+        }
+        second = {
+            "a": dict(first["a"], last_seen=1019, is_offline_alert_sent=False),
+            "b": dict(first["b"], last_seen=1019, is_offline_alert_sent=not same_poll),
+        }
+        bot = AsyncMock()
+        subscribers = {1: {}, 2: {"muted_nodes": [2], "lang": "ru"}, 3: {"mute_all": True}}
+        original_sleep = asyncio.sleep
+        polls = 0
+
+        async def tick(seconds):
+            nonlocal polls
+            await original_sleep(0)
+            if seconds != 20:
+                return
+            polls += 1
+            if polls == 1:
+                bot.send_message.assert_not_awaited()
+                self.assertEqual(admin.await_count, 2 if same_poll else 1)
+            else:
+                raise asyncio.CancelledError
+
+        with (
+            patch.object(nodes, "AGENT_START_TIME", 0),
+            patch.dict(os.environ, {"ALERT_AGENT_NAME": ""}),
+            patch.object(nodes.shared_state, "AGENT_FLAG", "🇳🇱"),
+            patch.object(nodes.shared_state, "IS_RESTARTING", False),
+            patch.object(nodes.shared_state, "AGENT_AVAILABILITY", {}),
+            patch.object(nodes.config, "NODE_OFFLINE_TIMEOUT", 20),
+            patch.object(nodes, "time", SimpleNamespace(time=iter((1000, 1020)).__next__)),
+            patch.object(nodes.nodes_db, "get_all_nodes", AsyncMock(side_effect=[first, second])),
+            patch.object(nodes.nodes_db, "mark_node_offline", AsyncMock()),
+            patch.object(nodes.nodes_db, "update_node_extra", AsyncMock()),
+            patch.object(nodes, "_check_node_resources", AsyncMock()),
+            patch.object(nodes, "send_alert", AsyncMock()) as admin,
+            patch.object(nodes, "get_user_lang", return_value="en"),
+            patch.object(client_alerts, "_load_subscribers", return_value=subscribers),
+            patch.object(client_alerts, "alert_bot", bot),
+            patch.object(nodes, "asyncio", SimpleNamespace(sleep=tick, create_task=asyncio.create_task)),
+        ):
+            with self.assertRaises(asyncio.CancelledError):
+                await nodes.nodes_monitor(AsyncMock())
+            await original_sleep(0)
+            await original_sleep(0)
+        self.assertEqual(admin.await_count, 2)
+        self.assertEqual(bot.send_message.await_count, 2)
+        messages = {call.args[0]: call.args[1] for call in bot.send_message.await_args_list}
+        self.assertIn("Saint &amp; Petersburg, Frankfurt", messages[1])
+        self.assertEqual(messages[1].count("🟢"), 3)
+        self.assertEqual(messages[1].count("🇳🇱 Main server"), 1)
+        self.assertIn("🇳🇱 Основной сервер</b> — 🟢 Онлайн", messages[2])
+        self.assertNotIn("Основной сервер", messages[2].split("\n\n")[0])
+        self.assertNotIn("Frankfurt", messages[2].split("\n\n")[0])
+        self.assertNotIn("&amp;amp;", messages[2])
+
+    def test_reversal_and_mixed_statuses(self):
+        from functools import partial
+        from unittest.mock import patch
+        from modules import nodes
+
+        snapshot = {
+            "a": dict(name="A", last_seen=999),
+            "b": dict(name="B", last_seen=900),
+            "c": dict(name="C", last_seen=999, global_mute=True),
+        }
+        with patch.object(nodes.config, "NODE_OFFLINE_TIMEOUT", 20):
+            render = partial(nodes._gateway_status_text, agent=nodes._gateway_agent_snapshot())
+            self.assertIsNone(render(snapshot, {"a": "down", "c": "up"}, {}, 1000, "ru"))
+            self.assertIsNone(render(snapshot, {"b": "down"}, {"muted_nodes": ["b"]}, 1000, "ru"))
+            text = render(snapshot, {"a": "up", "b": "down"}, {}, 1000, "ru")
+            self.assertIn("Снова в сети:</b> A", text)
+            self.assertIn("Временно недоступны:</b> B", text)
+            self.assertEqual(text.count("Текущий статус серверов"), 1)
+
+    def test_agent_display_name_and_status(self):
+        from unittest.mock import patch
+        from modules import nodes
+
+        def summary():
+            return nodes._gateway_status_text(
+                {"a": dict(name="A", last_seen=999)}, {"a": "up"}, {}, 1000, "ru",
+                nodes._gateway_agent_snapshot(),
+            )
+
+        with (
+            patch.object(nodes.config, "NODE_OFFLINE_TIMEOUT", 20),
+            patch.object(nodes.shared_state, "AGENT_FLAG", "❓"),
+            patch.object(nodes.shared_state, "IS_RESTARTING", False),
+            patch.object(nodes.shared_state, "AGENT_AVAILABILITY", {"active_internet_down_since": 998}),
+            patch.dict(os.environ, {"ALERT_AGENT_NAME": ""}),
+        ):
+            self.assertIn("Основной сервер</b> — 🟠 Проблемы с сетью", summary())
+            self.assertNotIn("❓", summary())
+            os.environ["ALERT_AGENT_NAME"] = "🇫🇮 Helsinki & <West>"
+            nodes.shared_state.IS_RESTARTING = True
+            self.assertIn("🇫🇮 Helsinki &amp; &lt;West&gt;</b> — 🔄 Перезагрузка", summary())
+
+
 class StreamAndBillingTest(ConfiguredAsyncTest):
+    async def test_master_reminder_accepts_naive_dates_and_distinguishes_free(self):
+        from datetime import datetime, timedelta, timezone
+        from unittest.mock import AsyncMock, patch
+        from modules import nodes
+
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        for amount, label in ((0, "Free"), (None, "Not set")):
+            data = {
+                "reminder_enabled": True, "amount": amount,
+                "next_payment_date": (now + timedelta(days=1)).isoformat(),
+                "last_notified": (now - timedelta(days=2)).isoformat(),
+            }
+            bot = AsyncMock()
+            with patch("core.config.get_bot_config", new=AsyncMock(return_value=data)), patch(
+                "core.config.set_bot_config", new=AsyncMock()
+            ), patch.object(nodes, "get_user_lang", return_value="en"):
+                await nodes._notify_master_billing(bot)
+                bot.send_message.assert_awaited_once()
+                self.assertIn("Amount: " + label, bot.send_message.await_args.args[1])
+
     async def test_bot_log_history_and_updates(self):
         from core.web.streaming import _BotLogReader
 
@@ -8152,6 +8875,30 @@ class StreamAndBillingTest(ConfiguredAsyncTest):
             self.assertEqual(await reader.poll(), ["first"])
             self.assertEqual(fetch.call_args.kwargs["cursor"], "a")
             self.assertEqual(await reader.poll(), [])
+
+    def test_panel_and_callback_translations(self):
+        from core.i18n import get_text
+        from core.web.views import _SHARED_PANEL_JS_KEYS, _DASHBOARD_JS_KEYS
+
+        for lang in ("ru", "en"):
+            for key in _SHARED_PANEL_JS_KEYS + _DASHBOARD_JS_KEYS:
+                self.assertNotEqual(get_text(key, lang), key)
+            for key in ("alert_deleting_progress_notice", "alert_broadcast_err_unsupported_notice"):
+                text = get_text(key, lang)
+                self.assertNotEqual(text, key)
+                self.assertNotIn("<", text)
+                self.assertLessEqual(len(text), 200)
+
+    def test_billing_rejects_invalid_input(self):
+        from modules.nodes import _parse_billing_amount, _parse_billing_shift
+
+        self.assertEqual(_parse_billing_amount("1,25"), 1.25)
+        self.assertEqual(_parse_billing_amount("0"), 0)
+        for value in (None, "NaN", "inf", "-Infinity", "1e9999"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                _parse_billing_amount(value)
+        with self.assertRaises(ValueError):
+            _parse_billing_shift("01.01.2030.1")
 
     def test_billing_offsets_and_calendar_dates(self):
         from datetime import datetime, timezone
@@ -8384,6 +9131,8 @@ class DashboardLayoutTest(unittest.TestCase):
 
         chrome = shutil.which("/opt/google/chrome/chrome") or shutil.which("google-chrome")
         chrome = chrome or shutil.which("/usr/lib/chromium/chromium") or shutil.which("chromium-browser")
+        if not chrome and sys.platform == "win32":
+            chrome = shutil.which(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
         if not chrome:
             self.skipTest("Chrome is unavailable")
 
@@ -8484,6 +9233,11 @@ class AllComponentsTest(unittest.TestCase):
     def test_01_python_and_integrations(self):
         with _stage_cases():
             _run_suite([sys.executable, "-m", "unittest", "-v", *_PYTHON_MODULES])
+
+    def test_security(self):
+        # The integration suite installs aiogram mocks. Security checks need the real dispatcher.
+        with _stage_cases():
+            _run_suite([sys.executable, "-m", "unittest", "-v", "tests.test_security"])
 
     def test_02_javascript_and_spa(self):
         with _stage_cases():

@@ -7,23 +7,38 @@ on:
     branches: [ "main", "develop", "release/*", "feature/*", "hotfix/*" ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   safety-check:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        lock: [requirements.txt, node/requirements.txt]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version: '3.11'
 
-      - name: Install dependencies
+      - name: Audit locked dependencies including transitive packages
         run: |
-          python -m pip install --upgrade pip
-          pip install safety
-          pip install -r requirements.txt
-
-      - name: Run Safety Check
-        # Scans dependencies from requirements.txt against the vulnerability database
-        run: safety check -r requirements.txt
+          python -m pip install pip-audit
+          status=0
+          pip-audit --require-hashes --disable-pip -r "${{ matrix.lock }}" -f json -o audit.json || status=$?
+          if [ "$status" -gt 1 ]; then exit "$status"; fi
+          python - "$status" <<'PY'
+          import json, sys
+          report = json.load(open("audit.json"))
+          findings = [(pkg, issue) for pkg in report["dependencies"] for issue in pkg["vulns"]]
+          if int(sys.argv[1]) and not findings:
+              sys.exit("Dependency scan failed")
+          for pkg, issue in findings:
+              print(f"::warning::{pkg['name']} {pkg['version']} {issue['id']} fixes {issue['fix_versions']}")
+          if any(issue["fix_versions"] for _, issue in findings):
+              sys.exit("A dependency has a security update")
+          PY

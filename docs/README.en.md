@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="CHANGELOG.en.md"><img src="https://img.shields.io/badge/version-v1.29.0-blue?style=for-the-badge" alt="Version 1.29.0"/></a>
+  <a href="CHANGELOG.en.md"><img src="https://img.shields.io/badge/version-v1.29.1-blue?style=for-the-badge" alt="Version 1.29.1"/></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-%233670A0.svg?style=for-the-badge&logo=python&logoColor=ffdd54" alt="Python"/></a>
   <a href="https://github.com/jatixs/tgbotvpscp/stargazers"><img src="https://img.shields.io/github/stars/jatixs/tgbotvpscp?style=for-the-badge&logo=github&color=gold" alt="GitHub Stars"/></a>
   <a href="https://github.com/jatixs/tgbotvpscp/releases"><img src="https://img.shields.io/github/downloads/jatixs/tgbotvpscp/total?style=for-the-badge&logo=github&color=blue" alt="Downloads"/></a>
@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <b>v1.29.0</b> — a professional ecosystem for monitoring and managing server infrastructure<br>
+  <b>v1.29.1</b> — a professional ecosystem for monitoring and managing server infrastructure<br>
   (Systemd / Docker / API / WebUI / PWA / Multi-Node / Remote SSH / Backup Manager)
 </p>
 
@@ -28,6 +28,8 @@
 </p>
 
 ---
+
+> **Upgrading to 1.29.1.** The web terminal requires trusted SSH keys in `config/ssh_known_hosts` (OpenSSH format). Verify each key independently, reopen Telegram menus and rotate previously distributed node tokens after subscription migration.
 
 ## 📋 Table of Contents
 
@@ -656,7 +658,7 @@ If you find this project useful, support it:
 ---
 
 <p align="center">
-  <b>Version:</b> v1.29.0<br>
+  <b>Version:</b> v1.29.1<br>
   <b>License:</b> GPL-3.0 license<br>
   <br>
   Made with ❤️ for the DevOps community

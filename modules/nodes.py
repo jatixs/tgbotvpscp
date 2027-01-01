@@ -5,6 +5,8 @@ Provides interface (Inline keyboards) for adding, editing, and monitoring nodes 
 import asyncio
 import html
 import logging
+import math
+import os
 import shlex
 import time
 import uuid
@@ -17,7 +19,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton
 
-from core import config, nodes_db
+from core import config, nodes_db, shared_state
 from core.auth import is_allowed, send_access_denied_message
 from core.i18n import I18nFilter, _, get_user_lang, log_text
 from core.keyboards import (
@@ -60,6 +62,13 @@ class MasterBillingStates(StatesGroup):
     waiting_for_date_shift = State()
 
 
+def _parse_billing_amount(text: str | None) -> float:
+    amount = float((text or "").replace(",", "."))
+    if not math.isfinite(amount):
+        raise ValueError("Non-finite billing amount")
+    return amount
+
+
 def _fmt_billing_amount(amount, currency: str, lang: str) -> str:
     """Format billing amount: None→not-set, 0→free, else '{amount} {currency}'."""
     if amount is None:
@@ -72,62 +81,81 @@ def _fmt_billing_amount(amount, currency: str, lang: str) -> str:
     return f"{amount} {currency}"
 
 
-async def _broadcast_node_status_to_clients(
-    event_type: str, changed_node_token: str, changed_node_name: str, current_now: float
-) -> None:
-    """
-    Broadcasts system alerts through Gateway bot to all subscribers
-    with an updated summary of server statuses.
-    """
+def _gateway_agent_snapshot() -> tuple[str, str, str]:
+    """The local agent can report its own network checks while Gateway is running."""
+    name = os.getenv("ALERT_AGENT_NAME", "").strip()
+    flag = shared_state.AGENT_FLAG
+    if shared_state.IS_RESTARTING:
+        status = "alert_node_status_restarting"
+    elif shared_state.AGENT_AVAILABILITY.get("active_internet_down_since"):
+        status = "alert_agent_network_issue"
+    else:
+        status = "alert_node_status_online"
+    return name, flag, status
+
+
+def _gateway_status_text(nodes, changes, subscriber, now, lang, agent):
+    from modules.client_alerts import _node_muted
+
+    agent_name, flag, agent_status = agent
+    if not agent_name:
+        prefix = f"{flag} " if flag and flag not in ("🏳️", "❓") else ""
+        agent_name = prefix + _("alert_agent_name", lang)
+    rows = [f"  • <b>{html.escape(agent_name)}</b> — {_(agent_status, lang)}"]
+    groups = {"down": [], "up": []}
+    for token, node in nodes.items():
+        name = html.escape(node.get("name") or "Unknown")
+        seen = node.get("last_seen") or 0
+        if node.get("is_restarting"):
+            status = "alert_node_status_restarting"
+        elif seen > 0 and now - seen >= config.NODE_OFFLINE_TIMEOUT:
+            status = "alert_node_status_offline"
+        else:
+            status = "alert_node_status_online"
+        rows.append(f"  • <b>{name}</b> — {_(status, lang)}")
+
+        event = changes.get(token)
+        if not event or node.get("global_mute") or _node_muted(subscriber, token, node.get("id")):
+            continue
+        # A reversal during the cooldown cancels the original change.
+        expected = "alert_node_status_offline" if event == "down" else "alert_node_status_online"
+        if seen > 0 and status == expected:
+            groups[event].append(name)
+
+    count = len(groups["down"]) + len(groups["up"])
+    if not count:
+        return None
+    summary = "\n".join(rows)
+    if count == 1:
+        event = "down" if groups["down"] else "up"
+        return _(f"alert_node_broadcast_{event}", lang, node_name=groups[event][0], list=summary)
+
+    lines = []
+    for event, key in (("down", "alert_nodes_unavailable"), ("up", "alert_nodes_back")):
+        if groups[event]:
+            lines.append(_(key, lang, names=", ".join(groups[event])))
+    return "\n".join([*lines, "", _("alert_nodes_summary", lang), summary])
+
+
+async def _broadcast_node_status_to_clients(nodes, changes, now):
+    """Use one completed monitor snapshot for both the headlines and the status list."""
     try:
-        from modules.client_alerts import (
-            _load_subscribers,
-            alert_bot,
-            is_node_muted_for_user,
-        )
+        from modules.client_alerts import _load_subscribers, alert_bot
+
         if alert_bot is None:
             return
-
-        all_nodes = await nodes_db.get_all_nodes()
-        if all_nodes.get(changed_node_token, {}).get("global_mute", False):
-            return
-
-        subscribers = _load_subscribers()
-
-        for uid in subscribers:
-            if is_node_muted_for_user(uid, changed_node_token):
-                continue
-
-            lang = get_user_lang(uid)
-
-            node_list_text = []
-            for n_token, n_data in all_nodes.items():
-                n_name = n_data.get("name", "Unknown")
-                n_last_seen = n_data.get("last_seen", 0)
-                n_restarting = n_data.get("is_restarting", False)
-                n_dead = current_now - n_last_seen >= config.NODE_OFFLINE_TIMEOUT and n_last_seen > 0
-
-                if n_restarting:
-                    n_status = _("alert_node_status_restarting", lang)
-                elif n_dead:
-                    n_status = _("alert_node_status_offline", lang)
-                else:
-                    n_status = _("alert_node_status_online", lang)
-                node_list_text.append(f"  • <b>{n_name}</b> — {n_status}")
-
-            if event_type == "down":
-                text = _("alert_node_broadcast_down", lang, node_name=changed_node_name, list="\n".join(node_list_text))
-            else:
-                text = _("alert_node_broadcast_up", lang, node_name=changed_node_name, list="\n".join(node_list_text))
-
+        agent = _gateway_agent_snapshot()
+        for uid, subscriber in _load_subscribers().items():
             try:
-                await alert_bot.send_message(uid, text, parse_mode="HTML")
-                await asyncio.sleep(0.05)
-            except Exception as e:
-                logging.warning(f"[nodes] Error sending server status to client {uid}: {e}")
-
-    except Exception as e:
-        logging.warning(f"[nodes] Error generating system alert: {e}")
+                lang = subscriber.get("lang") or get_user_lang(uid)
+                text = _gateway_status_text(nodes, changes, subscriber, now, lang, agent)
+                if text:
+                    await alert_bot.send_message(uid, text, parse_mode="HTML")
+                    await asyncio.sleep(0.05)
+            except Exception as exc:
+                logging.warning("[nodes] Error sending server status to client %s: %s", uid, exc)
+    except Exception as exc:
+        logging.warning("[nodes] Error generating system alert: %s", exc)
 
 
 def get_button() -> KeyboardButton:
@@ -424,7 +452,7 @@ async def cq_node_rename(callback: types.CallbackQuery, state: FSMContext):
 async def cq_node_global_mute(callback: types.CallbackQuery):
     if callback.from_user.id != config.ADMIN_USER_ID:
         from core.i18n import _, get_user_lang
-        await callback.answer(_("access_denied", get_user_lang(callback.from_user.id)), show_alert=True)
+        await callback.answer(_("access_denied_generic", get_user_lang(callback.from_user.id)), show_alert=True)
         return
     token = callback.data.replace("node_global_mute_", "")
     node = await nodes_db.get_node_by_token(token)
@@ -892,12 +920,16 @@ async def _check_node_resources(bot, node, alerts, now, name, token):
 
 async def nodes_monitor(bot: Bot):
     logging.info(log_text("nodes_monitor_started"))
+    pending = {}
+    broadcasts = set()
     grace_period = config.NODE_OFFLINE_TIMEOUT + 15
     await asyncio.sleep(10)
     while True:
         try:
             now = time.time()
             is_startup_grace = (now - AGENT_START_TIME) < grace_period
+            # Include the following poll so nearby transitions share a single notification.
+            flush_after_poll = bool(pending)
             nodes = await nodes_db.get_all_nodes()
             for token, node in nodes.items():
                 name = html.escape(node.get("name", "Unknown"))
@@ -938,8 +970,7 @@ async def nodes_monitor(bot: Bot):
                     await nodes_db.update_node_extra(
                         token, "is_offline_alert_sent", True
                     )
-                    # Broadcast to clients
-                    asyncio.create_task(_broadcast_node_status_to_clients("down", token, name, now))
+                    pending.setdefault(token, "down")
                 elif not is_dead and is_offline_alert_sent:
                     await send_alert(
                         bot,
@@ -951,12 +982,17 @@ async def nodes_monitor(bot: Bot):
                     await nodes_db.update_node_extra(
                         token, "is_offline_alert_sent", False
                     )
-                    # Broadcast to clients
-                    asyncio.create_task(_broadcast_node_status_to_clients("up", token, name, now))
+                    pending.setdefault(token, "up")
                 if not is_dead and is_restarting:
                     await nodes_db.update_node_extra(token, "is_restarting", False)
+                    node["is_restarting"] = False
                 if not is_dead and last_seen > 0:
                     await _check_node_resources(bot, node, alerts, now, name, token)
+            if flush_after_poll:
+                task = asyncio.create_task(_broadcast_node_status_to_clients(nodes, pending, now))
+                broadcasts.add(task)
+                task.add_done_callback(broadcasts.discard)
+                pending = {}
         except Exception as e:
             logging.error(f"Error in nodes_monitor: {e}", exc_info=True)
         await asyncio.sleep(20)
@@ -1169,14 +1205,14 @@ async def cq_node_billing(callback: types.CallbackQuery):
     lang = get_user_lang(user_id)
     keyboard = get_node_billing_keyboard(token, node, lang)
 
-    provider = node.get("provider_name") or "Unknown"
+    provider = html.escape(node.get("provider_name") or "Unknown")
     amount = node.get("billing_amount")
     currency = node.get("currency") or "$"
     date = node.get("next_payment_date")
     date_str = date.strftime("%d.%m.%Y") if date else _("billing_date_not_set", lang)
 
     amount_str = _fmt_billing_amount(amount, currency, lang)
-    node_name = node.get("name", "Unknown")
+    node_name = html.escape(node.get("name") or "Unknown")
     text = _("billing_menu_text_node", lang, name=node_name, provider=provider, amount=amount_str, date=date_str)
 
     await callback.message.edit_text(text, reply_markup=keyboard, parse_mode="HTML")
@@ -1228,9 +1264,9 @@ async def process_billing_amount(message: types.Message, state: FSMContext):
 
     import asyncio
     try:
-        amount = float(message.text.replace(",", "."))
+        amount = _parse_billing_amount(message.text)
     except ValueError:
-        temp = await message.answer("Invalid format. Please enter a number.")
+        temp = await message.answer(_("billing_invalid_amount", lang))
 
         asyncio.create_task(_delete_billing_notice(temp))
         return
@@ -1250,11 +1286,11 @@ async def process_billing_amount(message: types.Message, state: FSMContext):
                 date_val = getattr(node_obj, "next_payment_date", None)
                 date_str = date_val.strftime("%d.%m.%Y") if date_val else _("billing_date_not_set", lang)
 
-                provider = node_obj.provider_name or "Unknown"
+                provider = html.escape(node_obj.provider_name or "Unknown")
                 clean_text = _(
                     "billing_menu_text_node",
                     lang,
-                    name=node_obj.name,
+                    name=html.escape(node_obj.name or "Unknown"),
                     provider=provider,
                     amount=amount_str,
                     date=date_str,
@@ -1304,7 +1340,7 @@ def _parse_billing_shift(text):
 
     if "." in text:
         parts = text.split(".")
-        if len(parts) >= 2:
+        if len(parts) in (2, 3):
             try:
                 day = int(parts[0])
                 month = int(parts[1])
@@ -1327,9 +1363,9 @@ async def _read_billing_shift(message, lang):
     import datetime
 
     try:
-        target_date, days = _parse_billing_shift(message.text.strip())
-    except ValueError:
-        temp = await message.answer("Неверный формат. Введите число дней или дату (ДД.ММ.ГГГГ).")
+        target_date, days = _parse_billing_shift((message.text or "").strip())
+    except (ValueError, OverflowError):
+        temp = await message.answer(_("billing_invalid_date", lang))
         asyncio.create_task(_delete_billing_notice(temp))
         return None
 
@@ -1370,7 +1406,12 @@ async def process_billing_date_shift(message: types.Message, state: FSMContext):
                 current_date = getattr(node_obj, "next_payment_date", None) or datetime.datetime.now(
                     datetime.timezone.utc
                 )
-                new_date = current_date + datetime.timedelta(days=days)
+                try:
+                    new_date = current_date + datetime.timedelta(days=days)
+                except OverflowError:
+                    temp = await message.answer(_("billing_invalid_date", lang))
+                    asyncio.create_task(_delete_billing_notice(temp))
+                    return
                 if new_date.date() < today:
                     temp = await message.answer(_("billing_date_past_error", lang))
 
@@ -1387,11 +1428,11 @@ async def process_billing_date_shift(message: types.Message, state: FSMContext):
                 amount_str = _fmt_billing_amount(amount_val, currency, lang)
                 date_str = node_obj.next_payment_date.strftime("%d.%m.%Y")
 
-                provider = node_obj.provider_name or "Unknown"
+                provider = html.escape(node_obj.provider_name or "Unknown")
                 clean_text = _(
                     "billing_menu_text_node",
                     lang,
-                    name=node_obj.name,
+                    name=html.escape(node_obj.name or "Unknown"),
                     provider=provider,
                     amount=amount_str,
                     date=date_str,
@@ -1497,9 +1538,9 @@ async def process_master_billing_amount(message: types.Message, state: FSMContex
 
     import asyncio
     try:
-        amount = float(message.text.replace(",", "."))
+        amount = _parse_billing_amount(message.text)
     except ValueError:
-        temp = await message.answer("Invalid format. Please enter a number.")
+        temp = await message.answer(_("billing_invalid_amount", lang))
 
         asyncio.create_task(_delete_billing_notice(temp))
         return
@@ -1585,7 +1626,12 @@ async def process_master_billing_date_shift(message: types.Message, state: FSMCo
         else:
             current_date = datetime.datetime.now(datetime.timezone.utc)
 
-        new_date = current_date + datetime.timedelta(days=days)
+        try:
+            new_date = current_date + datetime.timedelta(days=days)
+        except OverflowError:
+            temp = await message.answer(_("billing_invalid_date", lang))
+            asyncio.create_task(_delete_billing_notice(temp))
+            return
         if new_date.date() < today:
             temp = await message.answer(_("billing_date_past_error", lang))
 
@@ -1654,6 +1700,8 @@ async def _notify_master_billing(bot):
             next_date_iso = master_billing.get("next_payment_date")
             if next_date_iso:
                 next_date = datetime.datetime.fromisoformat(next_date_iso)
+                if next_date.tzinfo is None:
+                    next_date = next_date.replace(tzinfo=datetime.timezone.utc)
                 now = datetime.datetime.now(datetime.timezone.utc)
                 time_left = next_date - now
                 if datetime.timedelta(days=0) < time_left <= datetime.timedelta(days=3):
@@ -1662,18 +1710,19 @@ async def _notify_master_billing(bot):
                     should_notify = True
                     if last_notified:
                         ln_dt = datetime.datetime.fromisoformat(last_notified)
+                        if ln_dt.tzinfo is None:
+                            ln_dt = ln_dt.replace(tzinfo=datetime.timezone.utc)
                         if now - ln_dt < datetime.timedelta(hours=24):
                             should_notify = False
 
                     if should_notify:
-                        amount = master_billing.get("amount", 0.0)
-                        currency = master_billing.get("currency", "$")
-                        master_name = _("master_server_name", config.DEFAULT_LANGUAGE)
-                        text = (
-                            f"⚠️ Напоминание об оплате! Сервер: 💻 {master_name}.\n"
-                            f"К оплате: {amount} {currency} до {next_date.strftime('%d.%m.%Y')}."
+                        lang = get_user_lang(config.ADMIN_USER_ID)
+                        amount = _fmt_billing_amount(
+                            master_billing.get("amount"), master_billing.get("currency") or "$", lang
                         )
-                        await bot.send_message(config.ADMIN_USER_ID, text)
+                        text = _("billing_payment_reminder", lang, name=_("master_server_name", lang),
+                                 amount=amount, date=next_date.strftime("%d.%m.%Y"))
+                        await bot.send_message(config.ADMIN_USER_ID, text, parse_mode="HTML")
                         master_billing["last_notified"] = now.isoformat()
                         await set_bot_config("master_billing", master_billing)
     except Exception as e:
@@ -1722,15 +1771,14 @@ async def billing_reminders_task(bot: Bot):
                     if datetime.timedelta(0) < delta <= datetime.timedelta(days=3):
                         lang = get_user_lang(config.ADMIN_USER_ID)
                         date_str = payment_date.strftime("%d.%m.%Y")
-                        node_name = getattr(node_obj, "name", "Unknown")
-                        billing_amount = getattr(node_obj, "billing_amount", 0.0)
-                        currency = getattr(node_obj, "currency", "$")
-                        amount_str = (
-                            f"{billing_amount} {currency}" if billing_amount else _("billing_date_not_set", lang)
+                        node_name = getattr(node_obj, "name", None) or "Unknown"
+                        amount_str = _fmt_billing_amount(
+                            getattr(node_obj, "billing_amount", None), getattr(node_obj, "currency", None) or "$", lang
                         )
-                        node_title = f"{node_name} ({provider_name})"
-                        text = _("billing_menu_text", lang, name=node_title, amount=amount_str, date=date_str)
-                        await bot.send_message(config.ADMIN_USER_ID, text)
+                        node_title = f"{node_name} ({provider_name})" if provider_name else node_name
+                        text = _("billing_payment_reminder", lang, name=html.escape(node_title),
+                                 amount=amount_str, date=date_str)
+                        await bot.send_message(config.ADMIN_USER_ID, text, parse_mode="HTML")
                         node_obj.reminder_enabled = False
                         await node_obj.save(update_fields=["reminder_enabled"])
         except Exception as e:
@@ -1774,12 +1822,12 @@ async def cq_billing_set_currency(callback: types.CallbackQuery, state: FSMConte
         node = await nodes_db.get_node_by_token(token)
         if node:
             keyboard = get_node_billing_keyboard(token, node, lang)
-            provider = node.get("provider_name") or "Unknown"
+            provider = html.escape(node.get("provider_name") or "Unknown")
             amount = node.get("billing_amount")
             date = node.get("next_payment_date")
             date_str = date.strftime("%d.%m.%Y") if date else _("billing_date_not_set", lang)
             amount_str = _fmt_billing_amount(amount, currency, lang)
-            node_name = node.get("name", "Unknown")
+            node_name = html.escape(node.get("name") or "Unknown")
             text = _(
                 "billing_menu_text_node", lang, name=node_name, provider=provider, amount=amount_str, date=date_str
             )
@@ -1802,7 +1850,7 @@ async def cq_master_billing_set_currency(callback: types.CallbackQuery, state: F
     await callback.answer(_("billing_currency_success", lang, currency=currency))
 
     keyboard = get_master_billing_keyboard(mb, lang)
-    amount = mb.get("amount") or 0.0
+    amount = mb.get("amount")
     date = mb.get("next_payment_date")
     if date:
         try:

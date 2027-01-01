@@ -189,7 +189,7 @@ async def _apply_notification_preferences(data, user, uid):
                     node_obj.reminder_enabled = bool(value)
                     await node_obj.save(update_fields=["reminder_enabled"])
             elif setting in {"downtime", "node_resources", "node_logins"}:
-                ALERTS_CONFIG[uid][f"node_{node['token']}_{setting}"] = bool(value)
+                ALERTS_CONFIG[uid][f"node_{node_id}_{setting}"] = bool(value)
         else:
             ALERTS_CONFIG[uid][key] = bool(value)
 
@@ -272,7 +272,7 @@ async def handle_save_plugins_config(request: web.Request) -> web.StreamResponse
     user = get_current_user(request)
     if not user:
         return web.json_response({"error": "Unauthorized"}, status=401)
-    if not _is_admin(user):
+    if int(user["id"]) != ADMIN_USER_ID:
         return web.json_response({"error": "Admin required"}, status=403)
 
     try:
@@ -358,14 +358,21 @@ async def handle_user_action(request: web.Request) -> web.StreamResponse:
         data = await decrypt_request_payload(request)
         action = data.get("action")
         target_id = int(data.get("id", 0))
-        if not target_id or target_id == ADMIN_USER_ID:
+        if target_id <= 0 or target_id == ADMIN_USER_ID:
             return encrypted_json_response({"error": "Invalid ID"}, status=400)
 
+        owner = int(user["id"]) == ADMIN_USER_ID
         if action == "delete":
             if target_id in ALLOWED_USERS:
+                from ..telegram_security import revoke_context
+                record = ALLOWED_USERS[target_id]
+                group = record.get("group") if isinstance(record, dict) else record
+                if group == "admins" and not owner:
+                    return encrypted_json_response({"error": "Owner required"}, status=403)
                 del ALLOWED_USERS[target_id]
                 USER_NAMES.pop(str(target_id), None)
                 ALERTS_CONFIG.pop(target_id, None)
+                await revoke_context(target_id, request.app.get("bot"))
                 await save_users_async()
                 await save_alerts_config_async()
                 return encrypted_json_response({"status": "ok"})
@@ -375,14 +382,21 @@ async def handle_user_action(request: web.Request) -> web.StreamResponse:
             if target_id in ALLOWED_USERS:
                 return encrypted_json_response({"error": "Exists"}, status=400)
 
-            ALLOWED_USERS[target_id] = build_user_record(data.get("role", "users"))
+            role = data.get("role", "users")
+            if role not in ("admins", "users") or (role == "admins" and not owner):
+                return encrypted_json_response({"error": "Role not allowed"}, status=403)
+            ALLOWED_USERS[target_id] = build_user_record(role)
+            try:
+                await save_users_async()
+            except Exception:
+                ALLOWED_USERS.pop(target_id, None)
+                raise
             bot = request.app.get("bot")
             if bot:
                 await get_user_name(bot, target_id)
             else:
                 USER_NAMES[str(target_id)] = f"User {target_id}"
 
-            await save_users_async()
             return encrypted_json_response({"status": "ok", "name": USER_NAMES.get(str(target_id))})
 
         return encrypted_json_response({"error": "Unknown"}, status=400)
@@ -433,8 +447,8 @@ async def api_check_update(request: web.Request) -> web.StreamResponse:
 @routes.post("/api/update/run")
 async def api_run_update(request: web.Request) -> web.StreamResponse:
     user = get_current_user(request)
-    if not user or not _is_admin(user):
-        return encrypted_json_response({"error": "Unauthorized"}, status=401)
+    if not user or int(user["id"]) != ADMIN_USER_ID:
+        return encrypted_json_response({"error": "Owner required"}, status=403)
 
     try:
         data = await decrypt_request_payload(request)
@@ -450,8 +464,6 @@ async def api_run_update(request: web.Request) -> web.StreamResponse:
         node_ids = ()
         confirmation = data.get("node_confirmation")
         if confirmation is not None:
-            if user_id != ADMIN_USER_ID:
-                return web.json_response({"error": "Unauthorized"}, status=403)
             plan = node_updates.consume(confirmation, user_id, branch) if isinstance(confirmation, str) else None
             if not plan:
                 return web.json_response(

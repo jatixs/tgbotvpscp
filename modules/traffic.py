@@ -195,6 +195,15 @@ async def periodic_backup_task():
         await asyncio.to_thread(save_backup_file, rx, tx)
 
 
+def _remove_monitor(user_id: int, message_id: int) -> None:
+    if shared_state.TRAFFIC_MESSAGE_IDS.get(user_id) != message_id:
+        return
+    shared_state.TRAFFIC_MESSAGE_IDS.pop(user_id, None)
+    shared_state.TRAFFIC_PREV.pop(user_id, None)
+    MESSAGE_EDIT_THROTTLE.pop(user_id, None)
+    _save_active_monitors(shared_state.TRAFFIC_MESSAGE_IDS)
+
+
 async def traffic_handler(message: types.Message):
     """Start active traffic monitor."""
     user_id = message.from_user.id
@@ -207,8 +216,8 @@ async def traffic_handler(message: types.Message):
 
     # Clear old monitor messages
     if user_id in shared_state.TRAFFIC_MESSAGE_IDS:
-        msg_id = shared_state.TRAFFIC_MESSAGE_IDS.pop(user_id, None)
-        shared_state.TRAFFIC_PREV.pop(user_id, None)
+        msg_id = shared_state.TRAFFIC_MESSAGE_IDS[user_id]
+        _remove_monitor(user_id, msg_id)
         if msg_id:
             try:
                 await message.bot.delete_message(chat_id=chat_id, message_id=msg_id)
@@ -218,7 +227,7 @@ async def traffic_handler(message: types.Message):
 
     try:
         counters = await asyncio.to_thread(psutil.net_io_counters)
-        shared_state.TRAFFIC_PREV[user_id] = (counters.bytes_recv, counters.bytes_sent)
+        sample_time = time.monotonic()
 
         row_actions = [InlineKeyboardButton(text=get_text("btn_stop_traffic", lang), callback_data="stop_traffic")]
 
@@ -229,13 +238,14 @@ async def traffic_handler(message: types.Message):
             )
 
         keyboard = InlineKeyboardMarkup(inline_keyboard=[row_actions])
-        msg_text = get_text("traffic_start", lang, interval=config.TRAFFIC_INTERVAL)
+        msg_text = get_text("traffic_start", lang, interval=max(config.TRAFFIC_INTERVAL, int(MIN_UPDATE_INTERVAL)))
         sent_message = await message.answer(
             msg_text, reply_markup=keyboard, parse_mode="HTML"
         )
         shared_state.TRAFFIC_MESSAGE_IDS[user_id] = sent_message.message_id
         _save_active_monitors(shared_state.TRAFFIC_MESSAGE_IDS)
-        MESSAGE_EDIT_THROTTLE[sent_message.message_id] = time.time()
+        shared_state.TRAFFIC_PREV[user_id] = (counters.bytes_recv, counters.bytes_sent)
+        MESSAGE_EDIT_THROTTLE[user_id] = sample_time
     except Exception as e:
         logging.error(f"Error starting traffic monitor for {user_id}: {e}")
         await message.answer(get_text("traffic_start_fail", lang, error=e))
@@ -247,22 +257,23 @@ async def stop_traffic_handler(callback: types.CallbackQuery):
     chat_id = callback.message.chat.id
     lang = get_user_lang(user_id)
     bot = callback.bot
-    message_id_to_delete = shared_state.TRAFFIC_MESSAGE_IDS.pop(user_id, None)
-    _save_active_monitors(shared_state.TRAFFIC_MESSAGE_IDS)
-    shared_state.TRAFFIC_PREV.pop(user_id, None)
-    if message_id_to_delete:
-        try:
-            await bot.delete_message(chat_id=chat_id, message_id=message_id_to_delete)
-
-            reply_markup = get_main_reply_keyboard(user_id)
-            sent_menu_message = await callback.message.answer(
-                get_text("traffic_menu_return", lang), reply_markup=reply_markup
-            )
-            shared_state.LAST_MESSAGE_IDS.setdefault(user_id, {})["menu"] = sent_menu_message.message_id
-        except Exception as e:
-            logging.debug(f"Error stopping traffic (delete msg): {e}")
-    else:
+    message_id = callback.message.message_id
+    if shared_state.TRAFFIC_MESSAGE_IDS.get(user_id) != message_id:
+        await callback.answer()
+        return
+    _remove_monitor(user_id, message_id)
+    try:
         await callback.answer(get_text("traffic_stopped_alert", lang))
+    except Exception as exc:
+        logging.debug("Unable to acknowledge traffic stop: %s", exc)
+    try:
+        await bot.delete_message(chat_id=chat_id, message_id=message_id)
+    except Exception as exc:
+        logging.debug("Unable to delete traffic monitor: %s", exc)
+    sent_menu_message = await callback.message.answer(
+        get_text("traffic_menu_return", lang), reply_markup=get_main_reply_keyboard(user_id)
+    )
+    shared_state.LAST_MESSAGE_IDS.setdefault(user_id, {})["menu"] = sent_menu_message.message_id
 
 
 async def traffic_monitor(bot: Bot):
@@ -276,6 +287,7 @@ async def traffic_monitor(bot: Bot):
 
         try:
             counters_now = psutil.net_io_counters()
+            now = time.monotonic()
             rx_total, tx_total = get_current_traffic_total()
         except Exception:
             await asyncio.sleep(1)
@@ -288,10 +300,9 @@ async def traffic_monitor(bot: Bot):
             if not message_id:
                 continue
 
-            now = time.time()
-            last_update = MESSAGE_EDIT_THROTTLE.get(message_id, 0)
+            last_update = MESSAGE_EDIT_THROTTLE.get(user_id)
             effective_interval = max(config.TRAFFIC_INTERVAL, MIN_UPDATE_INTERVAL)
-            if now - last_update < effective_interval:
+            if last_update is not None and now - last_update < effective_interval:
                 continue
 
             lang = get_user_lang(user_id)
@@ -302,11 +313,12 @@ async def traffic_monitor(bot: Bot):
 
                 rx_delta = rx_now - prev_rx if rx_now >= prev_rx else rx_now
                 tx_delta = tx_now - prev_tx if tx_now >= prev_tx else tx_now
-                interval = max(effective_interval, 1)
+                interval = now - last_update if last_update is not None else effective_interval
                 rx_speed = rx_delta * 8 / 1_000_000 / interval
                 tx_speed = tx_delta * 8 / 1_000_000 / interval
 
                 shared_state.TRAFFIC_PREV[user_id] = (rx_now, tx_now)
+                MESSAGE_EDIT_THROTTLE[user_id] = now
 
                 row_actions = [
                     InlineKeyboardButton(text=get_text("btn_stop_traffic", lang), callback_data="stop_traffic")
@@ -337,18 +349,15 @@ async def traffic_monitor(bot: Bot):
                     text=msg_text,
                     reply_markup=keyboard,
                 )
-                MESSAGE_EDIT_THROTTLE[message_id] = now
             except TelegramRetryAfter as e:
                 await asyncio.sleep(e.retry_after)
             except TelegramBadRequest as e:
                 if "message is not modified" in str(e).lower():
                     continue
-                shared_state.TRAFFIC_MESSAGE_IDS.pop(user_id, None)
-                _save_active_monitors(shared_state.TRAFFIC_MESSAGE_IDS)
+                _remove_monitor(user_id, message_id)
             except Exception as e:
                 logging.error(f"Traffic monitor generic error: {e}")
-                shared_state.TRAFFIC_MESSAGE_IDS.pop(user_id, None)
-                _save_active_monitors(shared_state.TRAFFIC_MESSAGE_IDS)
+                _remove_monitor(user_id, message_id)
         await asyncio.sleep(1)
 
 

@@ -7,6 +7,10 @@ on:
     branches: [ "main", "develop", "release/*", "feature/*", "hotfix/*" ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+  pull-requests: read
+
 jobs:
   scan:
     name: gitleaks

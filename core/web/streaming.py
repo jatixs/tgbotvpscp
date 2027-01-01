@@ -1411,6 +1411,18 @@ async def _report_terminal_error(ws_client, exc, lang):
             logging.debug("Failed to send WebSocket error message: %s", send_exc)
 
 
+def _terminal_ssh_options(host, port, username):
+    return {
+        "host": host,
+        "port": port,
+        "username": username,
+        "known_hosts": os.path.join(current_config.CONFIG_DIR, "ssh_known_hosts"),
+        "config": None,
+        "agent_path": None,
+        "client_keys": [],
+    }
+
+
 @routes.get("/api/terminal/ws")
 async def handle_terminal_ws(request: web.Request) -> web.StreamResponse:
     ws_probe = web.WebSocketResponse()
@@ -1463,19 +1475,20 @@ async def handle_terminal_ws(request: web.Request) -> web.StreamResponse:
 
         import asyncssh
 
-        connect_kwargs: dict[str, Any] = {
-            "host": host,
-            "port": port,
-            "username": username,
-            "known_hosts": None,
-        }
+        connect_kwargs = _terminal_ssh_options(host, port, username)
 
         if not await _configure_terminal_auth(
             connect_kwargs, auth_type, private_key, passphrase, password, ws_client, lang
         ):
             return ws_client
 
-        conn = await asyncssh.connect(**connect_kwargs)
+        try:
+            conn = await asyncssh.connect(**connect_kwargs)
+        except (FileNotFoundError, asyncssh.HostKeyNotVerifiable):
+            message = ("Проверьте ключ сервера в config/ssh_known_hosts" if lang == "ru"
+                       else "Verify the host key in config/ssh_known_hosts")
+            await ws_client.send_json({"type": "error", "message": message})
+            return ws_client
         process = await conn.create_process(term_type="xterm", term_size=(cols, rows))
         await ws_client.send_json({"type": "connected"})
 

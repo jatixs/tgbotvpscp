@@ -22,7 +22,7 @@ x-bot-base: &bot-base
 
 services:
   docker-proxy-ro:
-    image: tecnativa/docker-socket-proxy:0.3.0
+    image: tecnativa/docker-socket-proxy:0.3.0@sha256:9e4b9e7517a6b660f2cc903a19b257b1852d5b3344794e3ea334ff00ae677ac2
     container_name: tg-docker-proxy-ro
     restart: always
     read_only: true
@@ -55,7 +55,7 @@ services:
       - docker-api-ro
 
   docker-proxy-root:
-    image: tecnativa/docker-socket-proxy:0.3.0
+    image: tecnativa/docker-socket-proxy:0.3.0@sha256:9e4b9e7517a6b660f2cc903a19b257b1852d5b3344794e3ea334ff00ae677ac2
     container_name: tg-docker-proxy-root
     restart: always
     read_only: true
@@ -144,26 +144,46 @@ services:
       - app
       - docker-api-root
 
+  watchdog-broker:
+    build: .
+    command: python scripts/watchdog_broker.py
+    user: "1001:1001"
+    restart: always
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    depends_on: [docker-proxy-root]
+    environment:
+      INSTALL_MODE: ${INSTALL_MODE:-secure}
+      DOCKER_HOST: tcp://docker-proxy-root:2375
+    networks: [docker-api-root, watchdog-control]
+
   watchdog:
-    <<: *bot-base
+    build: .
     container_name: tg-watchdog
     command: python watchdog.py
-    user: "${WATCHDOG_UID:-0}:${WATCHDOG_UID:-0}"
-    depends_on:
-      docker-proxy-root:
-        condition: service_started
+    user: "${WATCHDOG_UID:-1001}:${WATCHDOG_UID:-1001}"
+    restart: always
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    depends_on: [watchdog-broker]
     environment:
-      DOCKER_HOST: tcp://docker-proxy-root:2375
+      WATCHDOG_BROKER: "1"
+      TG_BOT_TOKEN: ${TG_BOT_TOKEN}
+      TG_ADMIN_ID: ${TG_ADMIN_ID}
+      TG_BOT_NAME: ${TG_BOT_NAME:-VPS Bot}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY}
+      DEFAULT_LANGUAGE: ${DEFAULT_LANGUAGE:-ru}
+      INSTALL_MODE: ${INSTALL_MODE:-secure}
       DEPLOY_MODE: docker
-      WEB_SERVER_HOST: 0.0.0.0
     volumes:
       - ./config:/opt/tg-bot/config
       - ./logs:/opt/tg-bot/logs
-    networks:
-      - app
-      - docker-api-root
+    networks: [app, watchdog-control]
 
 networks:
+  watchdog-control:
+    internal: true
   app:
     driver: bridge
   docker-api-ro:

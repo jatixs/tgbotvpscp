@@ -563,6 +563,12 @@ class RedactingFormatter(logging.Formatter):
 
     def format(self, record):
         msg = self.orig_formatter.format(record)
+        # Credentials stay private even when diagnostic logging is enabled.
+        for secret in (TOKEN, os.getenv("ALERT_BOT_TOKEN"), os.getenv("TG_CLIENT_SECRET"),
+                       os.getenv("DATA_ENCRYPTION_KEY")):
+            if secret:
+                msg = msg.replace(secret, "[REDACTED]")
+        msg = re.sub(r"(?<![a-fA-F0-9])[a-fA-F0-9]{32}(?![a-fA-F0-9])", "[REDACTED]", msg)
         if UNSAFE_LOGGING:
             return msg
         msg = re.sub("\\d{8,10}:[\\w-]{35}", "[TOKEN_REDACTED]", msg)
@@ -652,10 +658,16 @@ def migrate_nodes_database(directory):
     old, new = Path(directory) / "nodes.db", Path(directory) / "node.db"
     if new.exists() or not old.exists():
         return str(new)
-    import fcntl
+    with (old.parent / ".nodes-migration.lock").open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
 
-    with (old.parent / ".nodes-migration.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock, fcntl.LOCK_EX)
         if new.exists() or not old.exists():
             return str(new)
         if any(Path(str(new) + ext).exists() for ext in ("-wal", "-shm", "-journal")):

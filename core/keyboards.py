@@ -90,11 +90,17 @@ def _is_user_admin(user_id: int) -> bool:
     )
 
 
+OWNER_BUTTONS = {"btn_update", "btn_restart", "btn_reboot", "btn_optimize", "btn_backups",
+                 "btn_xray", "btn_configure_plugins", "btn_client_alerts"}
+
+
 def _category_has_visible_buttons(category_key: str, user_id: int) -> bool:
     """Return True if at least one button in the category is visible to this user."""
     is_admin = _is_user_admin(user_id)
     is_root_mode = INSTALL_MODE == "root"
     for btn_key in CATEGORY_MAP.get(category_key, []):
+        if btn_key in OWNER_BUTTONS and user_id != ADMIN_USER_ID:
+            continue
         config_key = BTN_CONFIG_MAP.get(btn_key)
         if config_key and not KEYBOARD_CONFIG.get(config_key, True):
             continue
@@ -141,6 +147,8 @@ def get_subcategory_keyboard(category_key: str, user_id: int) -> ReplyKeyboardMa
     keyboard_rows = []
     current_row = []
     for btn_key in buttons_in_category:
+        if btn_key in OWNER_BUTTONS and user_id != ADMIN_USER_ID:
+            continue
         config_key = BTN_CONFIG_MAP.get(btn_key)
         if config_key and (not KEYBOARD_CONFIG.get(config_key, True)):
             continue
@@ -260,7 +268,7 @@ def get_plugins_settings_inline(lang: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def get_manage_users_keyboard(lang: str):
+def get_manage_users_keyboard(lang: str, *, owner=False):
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
@@ -272,9 +280,9 @@ def get_manage_users_keyboard(lang: str):
                 ),
             ],
             [
-                InlineKeyboardButton(
+                *([InlineKeyboardButton(
                     text=_("btn_change_group", lang), callback_data="change_group"
-                ),
+                )] if owner else []),
                 InlineKeyboardButton(
                     text=_("btn_my_id", lang), callback_data="get_id_inline"
                 ),
@@ -310,6 +318,8 @@ def get_delete_users_keyboard(current_user_id: int):
         button_text = _(
             "delete_user_button_text", lang, user_name=user_name, group=group_display
         )
+        if group_key == "admins" and current_user_id not in (ADMIN_USER_ID, uid):
+            continue
         callback_data = f"delete_user_{uid}"
         if uid == current_user_id:
             button_text = _(
@@ -371,15 +381,15 @@ def get_change_group_keyboard(admin_user_id: int):
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
-def get_group_selection_keyboard(lang: str, user_id_to_change=None):
+def get_group_selection_keyboard(lang: str, user_id_to_change=None, *, allow_admin=True):
     user_identifier = user_id_to_change or "new"
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
-                InlineKeyboardButton(
+                *([InlineKeyboardButton(
                     text=_("btn_group_admins", lang),
                     callback_data=f"set_group_{user_identifier}_admins",
-                ),
+                )] if allow_admin else []),
                 InlineKeyboardButton(
                     text=_("btn_group_users", lang),
                     callback_data=f"set_group_{user_identifier}_users",
@@ -583,7 +593,7 @@ def get_notifications_node_settings_keyboard(token: str, node: dict, user_id: in
     user_config = ALERTS_CONFIG.get(user_id, {})
 
     # Downtime
-    key_down = f"node_{token}_downtime"
+    key_down = f"node_{node['id']}_downtime"
     if key_down in user_config:
         val_down = user_config[key_down]
         status_down = _("status_enabled", lang) if val_down else _("status_disabled", lang)
@@ -593,7 +603,7 @@ def get_notifications_node_settings_keyboard(token: str, node: dict, user_id: in
         status_down = f"Global ({_('status_enabled', lang) if global_down else _('status_disabled', lang)})"
 
     # Resources
-    key_res = f"node_{token}_node_resources"
+    key_res = f"node_{node['id']}_node_resources"
     if key_res in user_config:
         val_res = user_config[key_res]
         status_res = _("status_enabled", lang) if val_res else _("status_disabled", lang)
@@ -603,7 +613,7 @@ def get_notifications_node_settings_keyboard(token: str, node: dict, user_id: in
         status_res = f"Global ({_('status_enabled', lang) if global_res else _('status_disabled', lang)})"
 
     # SSH Logins
-    key_ssh = f"node_{token}_node_logins"
+    key_ssh = f"node_{node['id']}_node_logins"
     if key_ssh in user_config:
         val_ssh = user_config[key_ssh]
         status_ssh = _("status_enabled", lang) if val_ssh else _("status_disabled", lang)

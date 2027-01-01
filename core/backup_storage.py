@@ -70,7 +70,7 @@ def _sources(directory, kind, skip_dirs):
         dirs[:] = [d for d in dirs if d not in skip_dirs]
         for name in files:
             path = Path(root) / name
-            if path.is_symlink() or name.endswith(_sidecars):
+            if path.is_symlink() or name == "ssh_known_hosts" or name.endswith(_sidecars):
                 continue
             if path == directory / "nodes.db" and (directory / "node.db").exists():
                 continue
@@ -110,6 +110,8 @@ def restore_archive(filepath, kind, directory):
         for member in zf.infolist():
             name = member.filename
             if member.is_dir() or name.endswith((".db-shm", ".db-journal")):
+                continue
+            if name == "ssh_known_hosts":
                 continue
             base = name.removesuffix("-wal")
             if kind == "nodes" and base not in _nodes:

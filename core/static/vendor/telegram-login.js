@@ -46,16 +46,11 @@
   }
 
   function getScriptOrigin(default_origin, dev_origin) {
-    var link = document.createElement('A'), origin;
-    link.href = document.currentScript && document.currentScript.src || default_origin;
-    origin = link.origin || link.protocol + '//' + link.hostname;
-    // This local copy still authenticates against Telegram.
-    if (origin == location.origin || origin == 'https://telegram.org') {
-      origin = default_origin;
-    } else if (origin == 'https://telegram-js.azureedge.net' || origin == 'https://tg.dev') {
-      origin = dev_origin;
-    }
-    return origin;
+    // Never derive an OAuth destination from a script URL.
+    var origin = document.currentScript && document.currentScript.src
+      ? new URL(document.currentScript.src, location.href).origin : '';
+    return origin === 'https://telegram-js.azureedge.net' || origin === 'https://tg.dev'
+      ? dev_origin : default_origin;
   };
 
   var OIDC_ORIGIN = getScriptOrigin('https://oauth.telegram.org', 'https://oauth.tg.dev');
@@ -445,12 +440,10 @@
 
     var callback = null;
     var onauth = autoInitScript.getAttribute('data-onauth');
-    if (onauth) {
+    if (onauth === 'onTelegramAuth(data)') {
       callback = function(result) {
-        try {
-          (new Function('data', onauth))(result);
-        } catch (e) {
-          console.error('[Telegram.Login] data-onauth error:', e);
+        if (typeof window.onTelegramAuth === 'function') {
+          window.onTelegramAuth(result);
         }
       };
     }

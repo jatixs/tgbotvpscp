@@ -224,8 +224,35 @@ current_reported_state = None
 down_time_start = None
 last_service_start_dt = None
 
-docker_client: DockerClient | None = None
-if DEPLOY_MODE == "docker":
+class WatchdogBroker:
+    """Narrow client used by Compose instead of exposing the Docker API."""
+    url = "http://watchdog-broker:8765"
+
+    def state(self):
+        import requests
+        response = requests.get(self.url + "/state", timeout=10)
+        if response.status_code == 404:
+            return {"Status": "not_found"}
+        response.raise_for_status()
+        return response.json()
+
+    def restart(self):
+        import requests
+        requests.post(self.url + "/restart", timeout=20).raise_for_status()
+
+    def events(self):
+        import requests
+        with requests.get(self.url + "/events", stream=True, timeout=(10, None)) as response:
+            response.raise_for_status()
+            for line in response.iter_lines(chunk_size=1):
+                if line:
+                    yield json.loads(line)
+
+
+docker_client: DockerClient | WatchdogBroker | None = None
+if DEPLOY_MODE == "docker" and os.getenv("WATCHDOG_BROKER") == "1":
+    docker_client = WatchdogBroker()
+elif DEPLOY_MODE == "docker":
     if DOCKER_AVAILABLE:
         try:
             docker_client = docker.from_env()
@@ -587,11 +614,15 @@ def check_bot_service_docker():
     container = None
 
     try:
-        container = docker_client.containers.get(BOT_SERVICE_NAME)
-        container_status = container.status
+        if isinstance(docker_client, WatchdogBroker):
+            state = docker_client.state()
+        else:
+            container = docker_client.containers.get(BOT_SERVICE_NAME)
+            state = container.attrs["State"]
+        container_status = state["Status"]
         if container_status == "running":
             actual_state = "active"
-            ts_str = container.attrs['State']['StartedAt']
+            ts_str = state["StartedAt"]
             current_start_dt = parse_docker_timestamp(ts_str)
         elif container_status == "restarting":
             actual_state = "activating"
@@ -607,9 +638,12 @@ def check_bot_service_docker():
         return
 
     def restart_service_docker():
-        if container:
+        if container or isinstance(docker_client, WatchdogBroker):
             try:
-                container.restart(timeout=10)
+                if isinstance(docker_client, WatchdogBroker):
+                    docker_client.restart()
+                else:
+                    container.restart(timeout=10)
             except Exception as e:
                 send_or_edit_telegram_alert(
                     "watchdog_restart_fail", "bot_restart_fail", None, service_name=BOT_SERVICE_NAME, error=str(e)
@@ -767,14 +801,14 @@ def run_docker_events_listener():
     logging.info(f"Docker event-driven watchdog active. Listening for events on '{BOT_SERVICE_NAME}'...")
     try:
         check_bot_service_docker()
-        event_stream = docker_client.events(
+        event_stream = docker_client.events() if isinstance(docker_client, WatchdogBroker) else docker_client.events(
             filters={"container": BOT_SERVICE_NAME, "event": ["die", "start", "restart"]},
             decode=True,
         )
         for event in event_stream:
             action = event.get("Action") or event.get("status")
             attrs = event.get("Actor", {}).get("Attributes", {})
-            exit_code = attrs.get("exitCode", "0")
+            exit_code = event.get("exitCode", attrs.get("exitCode", "0"))
 
             if action == "die":
                 if os.path.exists(RESTART_FLAG_FILE) or os.path.exists(REBOOT_FLAG_FILE):
@@ -793,9 +827,12 @@ def run_docker_events_listener():
                     reason=f" (Exit Code {exit_code})",
                 )
                 try:
-                    c = docker_client.containers.get(BOT_SERVICE_NAME)
-                    if c.status != "running":
-                        c.restart(timeout=10)
+                    if isinstance(docker_client, WatchdogBroker):
+                        docker_client.restart()
+                    else:
+                        c = docker_client.containers.get(BOT_SERVICE_NAME)
+                        if c.status != "running":
+                            c.restart(timeout=10)
                 except Exception as exc:
                     logging.error(f"Failed to restart container: {exc}")
             elif action in ("start", "restart"):

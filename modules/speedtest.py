@@ -128,14 +128,15 @@ async def edit_status_safe(
     if not message_id:
         return message_id
     now = time.time()
-    last_update = MESSAGE_EDIT_THROTTLE.get(message_id, 0)
+    key = (chat_id, message_id)
+    last_update = MESSAGE_EDIT_THROTTLE.get(key, 0)
     if not force and now - last_update < MIN_UPDATE_INTERVAL:
         return message_id
     try:
         await bot.edit_message_text(
             text, chat_id=chat_id, message_id=message_id, parse_mode="HTML"
         )
-        MESSAGE_EDIT_THROTTLE[message_id] = now
+        MESSAGE_EDIT_THROTTLE[key] = now
         return message_id
     except Exception as e:
         logging.debug(f"edit_status_safe failed: {e}")

@@ -248,7 +248,7 @@ async def cq_toggle_all_nodes(callback: types.CallbackQuery):
         user_conf[k] = new_state
 
         for token in nodes:
-            override_key = f"node_{token}_{k}"
+            override_key = f"node_{nodes[token]['id']}_{k}"
             if override_key in user_conf:
                 del user_conf[override_key]
 
@@ -326,7 +326,7 @@ async def sync_node_global_state(user_id: int, alert_type: str):
     disabled_count = 0
 
     for token in nodes:
-        override_key = f"node_{token}_{alert_type}"
+        override_key = f"node_{nodes[token]['id']}_{alert_type}"
         global_val = user_conf.get(alert_type, False)
 
         if override_key in user_conf:
@@ -343,7 +343,7 @@ async def sync_node_global_state(user_id: int, alert_type: str):
         # All nodes are ON -> Set Global ON, remove overrides
         user_conf[alert_type] = True
         for token in nodes:
-            k = f"node_{token}_{alert_type}"
+            k = f"node_{nodes[token]['id']}_{alert_type}"
             if k in user_conf:
                 del user_conf[k]
         await save_alerts_config_async()
@@ -352,7 +352,7 @@ async def sync_node_global_state(user_id: int, alert_type: str):
         # All nodes are OFF -> Set Global OFF, remove overrides
         user_conf[alert_type] = False
         for token in nodes:
-            k = f"node_{token}_{alert_type}"
+            k = f"node_{nodes[token]['id']}_{alert_type}"
             if k in user_conf:
                 del user_conf[k]
         await save_alerts_config_async()
@@ -387,7 +387,10 @@ async def cq_toggle_node_alert(callback: types.CallbackQuery):
 
     user_conf = ALERTS_CONFIG[user_id]
 
-    override_key = f"node_{token}_{alert_type}"
+    if not node:
+        await callback.answer("Node not found", show_alert=True)
+        return
+    override_key = f"node_{node['id']}_{alert_type}"
 
     # Current effective state
     global_key = alert_type

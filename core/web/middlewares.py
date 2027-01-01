@@ -350,6 +350,14 @@ async def security_headers_middleware(request: web.Request, handler: Handler) ->
     elif request.path.startswith("/api/"):
         response.headers.setdefault("Cache-Control", "no-store")
     if is_page:
+        response.headers.setdefault("Content-Security-Policy",
+                                    "base-uri 'self'; object-src 'none'; frame-ancestors 'none'")
+        response.headers.setdefault(
+            "Content-Security-Policy-Report-Only",
+            "default-src 'self'; script-src 'self' https://telegram.org; "
+            "style-src 'self'; img-src 'self' data: blob: https:; "
+            "connect-src 'self' wss:; frame-src https://oauth.telegram.org https://telegram.org",
+        )
         # Speculation caches are separate from the HTTP cache. Clear only those,
         # preserving session cookies, local preferences, and service worker assets.
         response.headers.setdefault("Clear-Site-Data", '"prefetchCache", "prerenderCache"')

@@ -10,6 +10,7 @@ from pathlib import Path
 
 REPOSITORY = "https://github.com/jatixs/tgbotvpscp.git"
 SERVICE = "tg-node.service"
+GIT = "/usr/bin/git"
 COMMIT = re.compile(r"[0-9a-f]{40}")
 BRANCH = re.compile(r"(?![-/])(?!.*(?:\.\.|//))(?!.*[./]$)[A-Za-z0-9._/-]{1,255}")
 
@@ -45,7 +46,7 @@ class ClientUpdater:
     def _git(self, *args, timeout=30):
         # The update path validates the branch and commit before passing them as Git arguments.
         return subprocess.run(  # nosec B603
-            ["/usr/bin/git", *args], cwd=self.root, stdin=subprocess.DEVNULL,
+            [GIT, *args], cwd=self.root, stdin=subprocess.DEVNULL,
             shell=False, capture_output=True,
             timeout=timeout, check=True, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
         ).stdout

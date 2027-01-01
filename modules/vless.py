@@ -26,6 +26,16 @@ from core.utils import convert_json_to_vless, convert_vless_to_json, escape_html
 BUTTON_KEY = "btn_vless"
 
 
+MAX_UPLOAD = 10 * 1024 * 1024
+
+
+class LimitedUpload(io.BytesIO):
+    def write(self, data):
+        if self.tell() + len(data) > MAX_UPLOAD:
+            raise ValueError("File exceeds 10 MiB")
+        return super().write(data)
+
+
 class GenerateVlessStates(StatesGroup):
     waiting_for_file = State()
     waiting_for_name = State()
@@ -119,12 +129,7 @@ async def process_vless_file(message: types.Message, state: FSMContext):
         LAST_MESSAGE_IDS.setdefault(user_id, {})[command] = sent_message.message_id
         return
     try:
-        file = await message.bot.get_file(document.file_id)
-        file_download_result = await message.bot.download_file(file.file_path)
-
-        # Security: Check file size before reading (max 10MB)
-        file_size = len(file_download_result.getvalue()) if hasattr(file_download_result, 'getvalue') else 0
-        if file_size > 10 * 1024 * 1024:  # 10MB limit
+        if (document.file_size or 0) > MAX_UPLOAD:
             sent_message = await message.answer(
                 "File is too large (max 10MB)",
                 parse_mode="HTML",
@@ -133,7 +138,12 @@ async def process_vless_file(message: types.Message, state: FSMContext):
             LAST_MESSAGE_IDS.setdefault(user_id, {})[command] = sent_message.message_id
             return
 
-        json_data = file_download_result.read().decode("utf-8")
+        file = await message.bot.get_file(document.file_id)
+        if (file.file_size or 0) > MAX_UPLOAD:
+            raise ValueError("File exceeds 10 MiB")
+        with LimitedUpload() as buffer:
+            await message.bot.download_file(file.file_path, destination=buffer)
+            json_data = buffer.getvalue().decode("utf-8")
 
         # Security: Validate JSON safely with size limit
         if len(json_data) > 10 * 1024 * 1024:

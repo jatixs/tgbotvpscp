@@ -6,6 +6,12 @@
 
 ## [1.29.1]
 
+### Security
+
+* The web terminal verifies SSH server keys. Add trusted public keys to `config/ssh_known_hosts` before connecting. AsyncSSH has been upgraded to 2.26.0.
+* Telegram buttons no longer carry node tokens. Open a new menu after upgrading. Management is limited to private chats. Sending an archive now requires separate owner confirmation.
+* Watchdog and administrator privileges are narrower. Added checks for file uploads, Xray downloads, dependencies and both images. Rotate previously distributed node tokens after migration and verify each heartbeat.
+
 ### 📊 Monitoring
 * **Network speed.** A transfer running at 100 Mbps previously appeared as 95.37 Mbps. The agent and nodes now use the same decimal units as Speedtest and iPerf3. The correction also applies to historical charts.
 * **Traffic totals.** Reports and the dashboard now count 1 GB as 1,000,000,000 bytes. This applies to incoming and outgoing traffic, including totals for individual interfaces.

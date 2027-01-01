@@ -1,5 +1,6 @@
 **
 !scripts/runtime_guard.py
 !network_validation.py
+!node/requirements.txt
 !README.md
 !docs/CHANGELOG.md

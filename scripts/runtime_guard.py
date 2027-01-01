@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 GIT = "/usr/bin/git"
+AGENT_PYTHON = "venv/bin/python"
 
 
 def run(*argv):
@@ -56,7 +57,7 @@ def restore(root, backup, job, node):
 
 
 def migrate(root):
-    python = str(root / "venv/bin/python")
+    python = str(root / AGENT_PYTHON)
     run(python, "-m", "pip", "install", "--upgrade", "-r", "requirements.txt")
     aerich = [str(root / "venv/bin/aerich"), "-c", "aerich.ini"]
     if (root / "migrations/models").is_dir():
@@ -77,7 +78,7 @@ def launch(role):
         os.chdir(root)
     os.environ["TGBOT_GUARD"] = role
     os.environ.pop("TGBOT_READY", None)
-    python = sys.executable if node else str(root / "venv/bin/python")
+    python = sys.executable if node else str(root / AGENT_PYTHON)
     program = [python, "node/node.py" if node else "bot.py"]
     request = root / ".next-release"
     backup = root / ".release-rollback"

@@ -111,10 +111,7 @@ async def load_users_async():
 
 
 async def save_users_async():
-    try:
-        await config.set_bot_config("users", _serialize_users_payload())
-    except Exception as e:
-        logging.error(f"Error saving users: {e}", exc_info=True)
+    await config.set_bot_config("users", _serialize_users_payload())
 
 
 def is_allowed(user_id, command=None):
@@ -124,6 +121,14 @@ def is_allowed(user_id, command=None):
     user_group = (
         user_data if isinstance(user_data, str) else user_data.get("group", "users")
     )
+    if command in {"backups", "btn_backups", "updatexray", "btn_xray", "change_group", "set_group",
+                   "configure_plugins", "btn_configure_plugins"}:
+        return user_id == ADMIN_USER_ID
+    if command and command.startswith(("select_user_change_group_", "set_group_")):
+        return user_id == ADMIN_USER_ID
+    if command in {"reboot", "reboot_confirm", "btn_reboot", "restart", "btn_restart", "update", "btn_update",
+                   "optimize", "btn_optimize"}:
+        return INSTALL_MODE == "root" and user_id == ADMIN_USER_ID
     user_commands = [
         "start",
         "menu",
@@ -140,26 +145,21 @@ def is_allowed(user_id, command=None):
         "alert_downtime_stub",
         "language",
         "settings",
-        "backups",
         "services",
         # BUTTON_KEY aliases used by modules
         "btn_uptime",
         "btn_traffic",
         "btn_selftest",
         "btn_notifications",
-        "btn_backups",
     ]
     admin_only_commands = [
         "manage_users",
         "generate_vless",
         "speedtest",
         "top",
-        "updatexray",
         "adduser",
         "add_user",
         "delete_user",
-        "set_group",
-        "change_group",
         "back_to_manage_users",
         "back_to_delete_users",
         "nodes",
@@ -170,37 +170,25 @@ def is_allowed(user_id, command=None):
         "btn_users",
         "btn_speedtest",
         "btn_top",
-        "btn_xray",
         "btn_vless",
         "btn_nodes",
         "btn_services",
-        "btn_configure_plugins",
-        "configure_plugins",
     ]
-    root_only_commands = [
-        "reboot_confirm",
-        "reboot",
+    root_install_admin_commands = [
         "fail2ban",
         "sshlog",
         "logs",
-        "restart",
-        "update",
-        "optimize",
         # BUTTON_KEY aliases used by modules
         "btn_sshlog",
         "btn_fail2ban",
         "btn_logs",
-        "btn_update",
-        "btn_restart",
-        "btn_reboot",
-        "btn_optimize",
     ]
     if command in user_commands:
         return True
     is_admin_group = user_id == ADMIN_USER_ID or user_group == "admins"
     if command in admin_only_commands:
         return is_admin_group
-    if command in root_only_commands:
+    if command in root_install_admin_commands:
         if INSTALL_MODE == "root" and is_admin_group:
             return True
         return False
@@ -208,8 +196,6 @@ def is_allowed(user_id, command=None):
         command.startswith("delete_user_")
         or command.startswith("request_self_delete_")
         or command.startswith("confirm_self_delete_")
-        or command.startswith("select_user_change_group_")
-        or command.startswith("set_group_")
         or command.startswith("node_select_")
         or command.startswith("node_delete_")
         or command.startswith("node_cmd_")

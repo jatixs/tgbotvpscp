@@ -3,7 +3,7 @@
  * Handles background push events, offline asset caching, and notification clicks.
  */
 
-const CACHE_NAME = 'tgbotvpscp-v1.29.0';
+const CACHE_NAME = 'tgbotvpscp-v1.29.1';
 const PRECACHE_ASSETS = [
     '/site.webmanifest',
     '/static/css/main.css',

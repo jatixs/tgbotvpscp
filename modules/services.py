@@ -826,7 +826,7 @@ async def cq_service_action(callback: types.CallbackQuery):
     level = get_user_role_level(user_id)
 
     if not is_allowed(user_id, "enable_services"):
-        await callback.answer(_("access_denied", lang), show_alert=True)
+        await callback.answer(_("access_denied_generic", lang), show_alert=True)
         return
 
     data = callback.data  # srv_start_name
@@ -836,10 +836,10 @@ async def cq_service_action(callback: types.CallbackQuery):
 
     # Permission Check
     if level == 0:
-        await callback.answer(_("access_denied", lang), show_alert=True)
+        await callback.answer(_("access_denied_generic", lang), show_alert=True)
         return
     if action == "stop" and level < 2:
-        await callback.answer(_("access_denied", lang), show_alert=True)
+        await callback.answer(_("access_denied_generic", lang), show_alert=True)
         return
 
     # Find service type
@@ -889,7 +889,7 @@ async def cq_services_manage_menu(callback: types.CallbackQuery):
     level = get_user_role_level(user_id)
 
     if level < 2:
-        await callback.answer(_("access_denied", lang), show_alert=True)
+        await callback.answer(_("access_denied_generic", lang), show_alert=True)
         return
 
     kb = InlineKeyboardMarkup(inline_keyboard=[
@@ -913,7 +913,7 @@ async def cq_services_add_list(callback: types.CallbackQuery):
     level = get_user_role_level(user_id)
 
     if level < 2:
-        await callback.answer(_("access_denied", lang), show_alert=True)
+        await callback.answer(_("access_denied_generic", lang), show_alert=True)
         return
 
     # Get page
@@ -979,7 +979,7 @@ async def cq_service_add(callback: types.CallbackQuery):
     level = get_user_role_level(user_id)
 
     if level < 2:
-        await callback.answer(_("access_denied", lang), show_alert=True)
+        await callback.answer(_("access_denied_generic", lang), show_alert=True)
         return
 
     # Parse: srv_add_type_name
@@ -1009,7 +1009,7 @@ async def cq_services_remove_list(callback: types.CallbackQuery):
     level = get_user_role_level(user_id)
 
     if level < 2:
-        await callback.answer(_("access_denied", lang), show_alert=True)
+        await callback.answer(_("access_denied_generic", lang), show_alert=True)
         return
 
     # Get page
@@ -1084,7 +1084,7 @@ async def cq_service_remove(callback: types.CallbackQuery):
     level = get_user_role_level(user_id)
 
     if level < 2:
-        await callback.answer(_("access_denied", lang), show_alert=True)
+        await callback.answer(_("access_denied_generic", lang), show_alert=True)
         return
 
     # Parse: srv_remove_name
