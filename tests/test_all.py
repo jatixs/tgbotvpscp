@@ -9059,9 +9059,10 @@ class StreamAndBillingTest(ConfiguredAsyncTest):
 
         async def fake_set_cfg(key, val):
             if key == "master_billing":
+                snapshot = dict(val)
                 stored.clear()
-                stored.update(val)
-                saved_updates.append(dict(val))
+                stored.update(snapshot)
+                saved_updates.append(snapshot)
 
         orig_provider = shared_state.AGENT_PROVIDER_CACHE
         orig_flag = shared_state.AGENT_FLAG
