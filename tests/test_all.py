@@ -4206,7 +4206,7 @@ test('CPU and RAM share a connection with independent periods and rolling update
         "            for name in (\n"
         "                \"aiohttp\", \"aiogram\", \"aiogram.filters\", \"aiogram.fsm\",\n"
         "                \"aiogram.fsm.context\", \"aiogram.fsm.state\", \"aiogram.types\",\n"
-        "                \"core\", \"core.auth\", \"core.i18n\", \"core.keyboards\",\n"
+        "                \"core\", \"core.auth\", \"core.billing\", \"core.i18n\", \"core.keyboards\",\n"
         "                \"core.messaging\", \"core.shared_state\", \"core.utils\",\n"
         "            )\n"
         "        }\n"
@@ -9040,6 +9040,8 @@ class StreamAndBillingTest(ConfiguredAsyncTest):
         )
 
     async def test_master_billing_provider_and_forecast_callback(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock, patch
         from core import billing as billing_mod
         from core import config, shared_state
         from core.web.views import _master_billing_payload
@@ -9069,7 +9071,8 @@ class StreamAndBillingTest(ConfiguredAsyncTest):
             with patch.object(billing_mod, "detect_provider_by_ip", new=AsyncMock(return_value='JSC "TIMEWEB"')), \
                  patch.object(config, "TG_BOT_NAME", "☁️ Helsinki Core"), \
                  patch.object(config, "set_bot_config", new=fake_set_cfg), \
-                 patch.object(config, "get_bot_config", new=fake_get_cfg):
+                 patch.object(config, "get_bot_config", new=fake_get_cfg), \
+                 patch.object(nodes, "get_user_lang", return_value="ru"):
                 provider = await billing_mod.resolve_master_provider(stored)
                 self.assertEqual(provider, 'JSC "TIMEWEB"')
                 self.assertEqual(stored["provider_name"], 'JSC "TIMEWEB"')
