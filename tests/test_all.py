@@ -5816,6 +5816,40 @@ test('CPU and RAM share a connection with independent periods and rolling update
         "    assert.equal(ctx.master_billing_json.amount, 11);\n"
         "});\n"
         "\n"
+        "test('WebUI billing calculations compute daily rate, budget, and 1/3/6/12 month forecast', () => {\n"
+        "    const billingHelpers = section(source('common.js'),\n"
+        "        '// --- Billing UI Logic ---', '\\nwindow.getBillingStatusColor = function(');\n"
+        "    const ctx = { window: null };\n"
+        "    ctx.window = ctx;\n"
+        "    runBrowserCode(billingHelpers, ctx);\n"
+        "    const details = ctx.calculateBillingDetails(911.4, '2028-04-19T00:00:00+00:00', 473);\n"
+        "    assert.ok(Math.abs(details.dailyRate - 30.38) < 0.001);\n"
+        "    assert.ok(Math.abs(details.currentBudget - (30.38 * 473)) < 0.01);\n"
+        "    assert.deepEqual(Array.from(details.forecast, x => x.months), [1, 3, 6, 12]);\n"
+        "    assert.equal(ctx.formatBillingMoney(details.forecast[3].amount, '₽'), '10 936.8 ₽');\n"
+        "    assert.equal(ctx.formatBillingMoney(details.currentBudget, '₽', true), '14 370 ₽');\n"
+        "    assert.equal(ctx.formatBillingDate(details.forecast[0].until), '19.05.2028');\n"
+        "    assert.equal(ctx.formatBillingDate(details.forecast[3].until), '19.04.2029');\n"
+        "    const clamped = ctx.addBillingMonths(new Date(Date.UTC(2027, 0, 31)), 1);\n"
+        "    assert.equal(ctx.formatBillingDate(clamped), '28.02.2027');\n"
+        "    const yearly = ctx.calculateBillingDetails(10932, '2028-04-19T00:00:00+00:00', 473, 12);\n"
+        "    assert.equal(yearly.periodMonths, 12);\n"
+        "    assert.equal(yearly.monthlyRate, 911);\n"
+        "    assert.equal(yearly.forecast[0].amount, 911);\n"
+        "    assert.equal(yearly.forecast[3].amount, 10932);\n"
+        "    assert.equal(ctx.getBillingPeriodSuffix(12, {}), '/год');\n"
+        "    assert.equal(ctx.getBillingPeriodSuffix(3, { web_billing_period_suffix_3: '/3 mo' }), '/3 mo');\n"
+        "    assert.equal(ctx.formatBillingCardDays(365, true), '365 дней');\n"
+        "    assert.equal(ctx.formatBillingCardDays(586, true), '1 г. 7 мес. 11 д.');\n"
+        "    assert.equal(ctx.formatBillingCardDays(586, false), '1y 7mo 11d');\n"
+        "    assert.equal(ctx.formatBillingCardDays(575, true), '1 г. 7 мес.');\n"
+        "    assert.equal(ctx.formatBillingCardDays(575, false), '1y 7mo');\n"
+        "    assert.equal(ctx.formatBillingCardDays(370, true), '1 г. 5 д.');\n"
+        "    assert.equal(ctx.formatBillingCardDays(730, true), '2 года');\n"
+        "    assert.equal(ctx.formatBillingCardDays(1825, true), '5 лет');\n"
+        "    assert.equal(ctx.formatBillingCardDays(730, false), '2 years');\n"
+        "});\n"
+        "\n"
         "function createBrowserContext(globals) {\n"
         "    if (globals.window === globals) return vm.createContext(globals);\n"
         "    const browser = globals.window || {};\n"
@@ -8149,6 +8183,13 @@ test('Mini App uses one native impact per toggle and older clients use browser f
         "            key = panel.issue(22, \"test\")\n"
         "        with patch(\"core.telegram_security.time.monotonic\", return_value=301):\n"
         "            self.assertIsNone(panel.resolve(22, key))\n"
+        "        forecast_key = panel.issue(22, \"billing_forecast_tok1\")\n"
+        "        self.assertEqual(panel.resolve(22, forecast_key), \"billing_forecast_tok1\")\n"
+        "        self.assertEqual(panel.resolve(22, forecast_key), \"billing_forecast_tok1\")\n"
+        "        self.assertIsNone(panel.resolve(33, forecast_key))\n"
+        "        panel.revoke(22)\n"
+        "        self.assertIsNone(panel.resolve(22, forecast_key))\n"
+        "        self.assertTrue(panel.persistent(\"master_billing_forecast\"))\n"
         "\n"
         "    def test_file_limits(self):\n"
         "        from modules import vless, backups\n"
@@ -8878,16 +8919,204 @@ class StreamAndBillingTest(ConfiguredAsyncTest):
 
     def test_panel_and_callback_translations(self):
         from core.i18n import get_text
-        from core.web.views import _SHARED_PANEL_JS_KEYS, _DASHBOARD_JS_KEYS
+        from core.web.views import _SHARED_BILLING_I18N_KEYS, _SHARED_PANEL_JS_KEYS, _DASHBOARD_JS_KEYS
 
         for lang in ("ru", "en"):
-            for key in _SHARED_PANEL_JS_KEYS + _DASHBOARD_JS_KEYS:
+            for key in _SHARED_PANEL_JS_KEYS + _DASHBOARD_JS_KEYS + _SHARED_BILLING_I18N_KEYS:
                 self.assertNotEqual(get_text(key, lang), key)
             for key in ("alert_deleting_progress_notice", "alert_broadcast_err_unsupported_notice"):
                 text = get_text(key, lang)
                 self.assertNotEqual(text, key)
                 self.assertNotIn("<", text)
                 self.assertLessEqual(len(text), 200)
+
+    def test_billing_metrics_template_and_forecast(self):
+        from datetime import datetime, timezone
+        from core.billing import (
+            build_billing_card_text,
+            build_billing_forecast_alert,
+            calculate_billing_metrics,
+        )
+        from core.keyboards import (
+            get_billing_period_keyboard,
+            get_master_billing_keyboard,
+            get_node_billing_keyboard,
+        )
+
+        now = datetime(2027, 1, 2, 5, 0, tzinfo=timezone.utc)
+        target = datetime(2028, 4, 19, 0, 0, tzinfo=timezone.utc)
+        metrics = calculate_billing_metrics(911.4, target, period_months=1, now=now)
+        self.assertEqual(metrics["days_left"], 473)
+        self.assertAlmostEqual(metrics["daily_rate"], 30.38, places=4)
+        self.assertAlmostEqual(metrics["current_budget"], 30.38 * 473, places=2)
+        self.assertEqual([item["months"] for item in metrics["forecast"]], [1, 3, 6, 12])
+        self.assertEqual(
+            [item["until"].strftime("%d.%m.%Y") for item in metrics["forecast"]],
+            ["19.05.2028", "19.07.2028", "19.10.2028", "19.04.2029"],
+        )
+
+        yearly_metrics = calculate_billing_metrics(10932, target, period_months=12, now=now)
+        self.assertEqual(yearly_metrics["period_months"], 12)
+        self.assertAlmostEqual(yearly_metrics["monthly_rate"], 911.0, places=4)
+        self.assertEqual(yearly_metrics["forecast"][0]["amount"], 911.0)
+        self.assertEqual(yearly_metrics["forecast"][3]["amount"], 10932)
+
+        card_ru = build_billing_card_text(
+            name="🇷🇺 Saint - Petersburg",
+            provider='JSC "TIMEWEB"',
+            amount=911.4,
+            currency="₽",
+            next_payment_date=target,
+            period_months=1,
+            lang="ru",
+            now=now,
+        )
+        self.assertIn("💳 <b>🇷🇺 Saint - Petersburg</b>", card_ru)
+        self.assertIn('🏢 <b>Провайдер:</b> JSC &quot;TIMEWEB&quot;', card_ru)
+        self.assertIn("💰 <b>Сумма к оплате:</b> 911.4 ₽/мес", card_ru)
+        self.assertIn("19.04.2028 (осталось: 473 дн.)", card_ru)
+        self.assertIn("~14 370 ₽ (~30.38 ₽/сут.)", card_ru)
+
+        card_yearly = build_billing_card_text(
+            name="🇷🇺 Saint - Petersburg",
+            provider='JSC "TIMEWEB"',
+            amount=10932,
+            currency="₽",
+            next_payment_date=target,
+            period_months=12,
+            lang="ru",
+            now=now,
+        )
+        self.assertIn("💰 <b>Сумма к оплате:</b> 10 932 ₽/год", card_yearly)
+
+        card_en = build_billing_card_text(
+            name="My Server",
+            provider=None,
+            amount=0,
+            currency="$",
+            next_payment_date=datetime(2027, 1, 1, tzinfo=timezone.utc),
+            lang="en",
+            now=now,
+        )
+        self.assertIn("Unknown", card_en)
+        self.assertIn("Free", card_en)
+        self.assertIn("overdue: 1 d.", card_en)
+        self.assertNotIn("Current budget", card_en)
+
+        for lang in ("ru", "en"):
+            popup = build_billing_forecast_alert(
+                amount=911.4,
+                currency="₽",
+                next_payment_date=target,
+                period_months=1,
+                lang=lang,
+                now=now,
+            )
+            self.assertLessEqual(len(popup), 200)
+            self.assertIn("911.4 ₽", popup)
+            self.assertIn("2 734.2 ₽", popup)
+            self.assertIn("5 468.4 ₽", popup)
+            self.assertIn("10 936.8 ₽", popup)
+            self.assertIn("19.04.29", popup)
+
+            no_amt = build_billing_forecast_alert(amount=None, currency="₽", next_payment_date=target, lang=lang)
+            free_amt = build_billing_forecast_alert(amount=0, currency="₽", next_payment_date=target, lang=lang)
+            self.assertLessEqual(len(no_amt), 200)
+            self.assertLessEqual(len(free_amt), 200)
+
+        master_cbs = [btn.callback_data for row in get_master_billing_keyboard({}, "ru").inline_keyboard for btn in row]
+        node_cbs = [
+            btn.callback_data for row in get_node_billing_keyboard("tok1", {}, "ru").inline_keyboard for btn in row
+        ]
+        self.assertIn("master_billing_forecast", master_cbs)
+        self.assertIn("master_billing_change_period", master_cbs)
+        self.assertIn("billing_forecast_tok1", node_cbs)
+        self.assertIn("billing_change_period_tok1", node_cbs)
+
+        period_kb = get_billing_period_keyboard("tok1", is_master=False, current_period=12, lang="ru")
+        period_buttons = [btn for row in period_kb.inline_keyboard for btn in row]
+        self.assertTrue(
+            any(btn.callback_data == "billing_set_period_tok1_12" and "✅" in btn.text for btn in period_buttons)
+        )
+
+    async def test_master_billing_provider_and_forecast_callback(self):
+        from core import billing as billing_mod
+        from core import config, shared_state
+        from core.web.views import _master_billing_payload
+        from modules import nodes
+
+        stored = {
+            "amount": 911.4,
+            "currency": "₽",
+            "next_payment_date": "2028-04-19T00:00:00+00:00",
+        }
+        saved_updates = []
+
+        async def fake_get_cfg(key, default=None):
+            return dict(stored) if key == "master_billing" else default
+
+        async def fake_set_cfg(key, val):
+            if key == "master_billing":
+                stored.clear()
+                stored.update(val)
+                saved_updates.append(dict(val))
+
+        orig_provider = shared_state.AGENT_PROVIDER_CACHE
+        orig_flag = shared_state.AGENT_FLAG
+        try:
+            shared_state.AGENT_PROVIDER_CACHE = ""
+            shared_state.AGENT_FLAG = "🇷🇺"
+            with patch.object(billing_mod, "detect_provider_by_ip", new=AsyncMock(return_value='JSC "TIMEWEB"')), \
+                 patch.object(config, "TG_BOT_NAME", "☁️ Helsinki Core"), \
+                 patch.object(config, "set_bot_config", new=fake_set_cfg), \
+                 patch.object(config, "get_bot_config", new=fake_get_cfg):
+                provider = await billing_mod.resolve_master_provider(stored)
+                self.assertEqual(provider, 'JSC "TIMEWEB"')
+                self.assertEqual(stored["provider_name"], 'JSC "TIMEWEB"')
+                self.assertEqual(len(saved_updates), 1)
+
+                payload = _master_billing_payload(stored)
+                self.assertEqual(payload["name"], "Helsinki Core")
+                self.assertEqual(payload["provider_name"], 'JSC "TIMEWEB"')
+                self.assertEqual(payload["flag"], "🇷🇺")
+                self.assertEqual(billing_mod.format_master_display_name("ru"), "🇷🇺 Helsinki Core")
+
+                admin_cb = SimpleNamespace(
+                    from_user=SimpleNamespace(id=config.ADMIN_USER_ID),
+                    data="master_billing_forecast",
+                    answer=AsyncMock(),
+                )
+                await nodes.cq_master_billing_forecast(admin_cb)
+                admin_cb.answer.assert_awaited_once()
+                popup_text = admin_cb.answer.await_args.args[0]
+                self.assertTrue(admin_cb.answer.await_args.kwargs.get("show_alert"))
+                self.assertLessEqual(len(popup_text), 200)
+                self.assertIn("10 936.8 ₽", popup_text)
+
+                guest_cb = SimpleNamespace(
+                    from_user=SimpleNamespace(id=config.ADMIN_USER_ID + 99),
+                    data="master_billing_forecast",
+                    answer=AsyncMock(),
+                )
+                await nodes.cq_master_billing_forecast(guest_cb)
+                guest_cb.answer.assert_awaited_once()
+                self.assertTrue(guest_cb.answer.await_args.kwargs.get("show_alert"))
+                self.assertNotIn("10 936.8", guest_cb.answer.await_args.args[0])
+
+                set_period_cb = SimpleNamespace(
+                    from_user=SimpleNamespace(id=config.ADMIN_USER_ID),
+                    data="master_billing_set_period_12",
+                    answer=AsyncMock(),
+                    message=SimpleNamespace(edit_text=AsyncMock()),
+                )
+                await nodes.cq_master_billing_set_period(set_period_cb)
+                self.assertEqual(stored["billing_period_months"], 12)
+                set_period_cb.message.edit_text.assert_awaited_once()
+                edited_text = set_period_cb.message.edit_text.await_args.args[0]
+                self.assertIn("911.4 ₽/год", edited_text)
+        finally:
+            shared_state.AGENT_PROVIDER_CACHE = orig_provider
+            shared_state.AGENT_FLAG = orig_flag
 
     def test_billing_rejects_invalid_input(self):
         from modules.nodes import _parse_billing_amount, _parse_billing_shift

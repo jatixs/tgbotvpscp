@@ -767,18 +767,24 @@ def get_node_billing_keyboard(token: str, node: dict, lang: str) -> InlineKeyboa
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=_("billing_change_amount", lang), callback_data=f"billing_change_amount_{token}"
+                    text=_("billing_forecast_btn", lang), callback_data=f"billing_forecast_{token}"
                 )
             ],
             [
+                InlineKeyboardButton(
+                    text=_("billing_change_amount", lang), callback_data=f"billing_change_amount_{token}"
+                ),
                 InlineKeyboardButton(
                     text=_("billing_change_currency", lang), callback_data=f"billing_change_currency_{token}"
-                )
+                ),
             ],
             [
                 InlineKeyboardButton(
+                    text=_("billing_change_period", lang), callback_data=f"billing_change_period_{token}"
+                ),
+                InlineKeyboardButton(
                     text=_("billing_shift_date", lang), callback_data=f"billing_shift_date_{token}"
-                )
+                ),
             ],
             [
                 InlineKeyboardButton(
@@ -794,24 +800,55 @@ def get_master_billing_keyboard(master_billing: dict, lang: str) -> InlineKeyboa
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=_("billing_change_amount", lang), callback_data="master_billing_change_amount"
+                    text=_("billing_forecast_btn", lang), callback_data="master_billing_forecast"
                 )
             ],
             [
+                InlineKeyboardButton(
+                    text=_("billing_change_amount", lang), callback_data="master_billing_change_amount"
+                ),
                 InlineKeyboardButton(
                     text=_("billing_change_currency", lang), callback_data="master_billing_change_currency"
-                )
+                ),
             ],
             [
                 InlineKeyboardButton(
+                    text=_("billing_change_period", lang), callback_data="master_billing_change_period"
+                ),
+                InlineKeyboardButton(
                     text=_("billing_shift_date", lang), callback_data="master_billing_shift_date"
-                )
+                ),
             ],
             [
                 InlineKeyboardButton(
                     text=_("btn_back", lang), callback_data="back_to_menu", style="primary"
                 )
             ]
+        ]
+    )
+
+
+def get_billing_period_keyboard(
+    token: str, is_master: bool, current_period: int, lang: str
+) -> InlineKeyboardMarkup:
+    cb_prefix = "master_billing_set_period_" if is_master else f"billing_set_period_{token}_"
+    back_cb = "master_billing_menu" if is_master else f"node_billing_{token}"
+
+    def _btn(months: int) -> InlineKeyboardButton:
+        label = _(f"billing_period_{months}", lang)
+        if current_period == months:
+            label = f"✅ {label}"
+        return InlineKeyboardButton(text=label, callback_data=f"{cb_prefix}{months}")
+
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [_btn(1), _btn(3)],
+            [_btn(6), _btn(12)],
+            [
+                InlineKeyboardButton(
+                    text=_("btn_back", lang), callback_data=back_cb, style="primary"
+                )
+            ],
         ]
     )
 

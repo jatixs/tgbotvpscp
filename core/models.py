@@ -56,6 +56,7 @@ class Node(models.Model):
     provider_name = fields.CharField(max_length=100, null=True)
     next_payment_date = fields.DatetimeField(null=True)
     billing_amount = fields.FloatField(null=True)
+    billing_period_months = fields.IntField(default=1)
     currency = fields.CharField(max_length=10, default="$")
     reminder_enabled = fields.BooleanField(default=False)
 

@@ -4,29 +4,35 @@
 
 <h1 align="center">📝 Telegram VPS Management Bot — Changelog</h1>
 
-## [1.29.1]
+## [1.29.1] - 2027-01-02
 
-### Security
+### 🚀 Added
+* **WebUI notification history.** The panel restores up to 50 events from the past 30 days from an encrypted snapshot in `bot.db`. Read status, dismissed events and clearing the list are independent for each user.
+* **Notification filters and grouping.** Added filtering by agent or node, grouping of repeated events, expandable alert history and process load details.
+* **SSH login card.** Displays the login method and time; when clocks differ, expand the time row to compare both timestamps.
+* **Watchdog broker and security headers.** Added browser security headers and isolated Docker watchdog operations behind a dedicated broker.
 
-* The web terminal verifies SSH server keys. Add trusted public keys to `config/ssh_known_hosts` before connecting. AsyncSSH has been upgraded to 2.26.0.
-* Telegram buttons no longer carry node tokens. Open a new menu after upgrading. Management is limited to private chats. Sending an archive now requires separate owner confirmation.
-* Watchdog and administrator privileges are narrower. Added checks for file uploads, Xray downloads, dependencies and both images. Rotate previously distributed node tokens after migration and verify each heartbeat.
-
-### 📊 Monitoring
-* **Network speed.** A transfer running at 100 Mbps previously appeared as 95.37 Mbps. The agent and nodes now use the same decimal units as Speedtest and iPerf3. The correction also applies to historical charts.
-* **Traffic totals.** Reports and the dashboard now count 1 GB as 1,000,000,000 bytes. This applies to incoming and outgoing traffic, including totals for individual interfaces.
-* **Memory, disk space and backups.** Binary units now have the correct labels (KiB, MiB, GiB). For example, 8 GiB of RAM previously appeared as 8 GB. The underlying values are unchanged.
-
-### 🛠️ Upgrades and administration
+### 🐛 Fixed
+* **Notification card layout.** Status bars and icons now share the same height, and wider panels display details in two columns.
+* **Memory, disk and backup unit labels.** Corrected unit labels to KiB, MiB and GiB without changing the underlying values.
+* **Billing reminders.** Distinguished a zero amount from an unset amount.
 * **Switching branches.** Returning to `main` from a test branch could stop an upgrade with `fatal: Needed a single revision`. The installer now fetches the selected branch explicitly and identifies it if the fetch fails.
 * **Database upgrades.** Fixed configuration errors that could interrupt upgrades. The upgrade automatically corrects the comments that caused `SyntaxWarning` messages in older migration files. No manual edits are needed.
-* **Installer messages.** The Russian installer now reports database updates in Russian and clearly states when the database is already up to date.
 * **systemd services.** Fixed a failure when removing obsolete services that do not support enabling or disabling automatic startup.
+
+### ✨ Changed
+* **Gateway summaries.** Gateway groups recoveries, distinguishes agent network issues from restarts and uses `ALERT_AGENT_NAME` for the public agent name.
+* **Muted nodes.** Muted nodes now use stable numeric IDs. After subscription migration, rotate previously issued node tokens, keep node IDs and check heartbeats.
+* **Telegram and administrator restrictions.** Management commands require a private chat, buttons no longer carry node tokens, only the owner can confirm archive export, and administrator actions and Xray downloads are restricted. Reopen Telegram menus after updating.
+* **Web terminal SSH host keys.** The web terminal verifies host keys using `config/ssh_known_hosts` with AsyncSSH 2.26.0. See the [upgrade steps](README.en.md#upgrading-to-1291).
+* **Docker builds and CI.** Both images use pinned dependencies with hash checks and remove `pip` and `ensurepip` from the final runtime image (the node image also removes `setuptools` and `wheel`). CI scans both images and dependency lists. The Telegram widget tests now run through `tests/test_all.py`.
+* **Decimal network units.** Network speeds now use decimal Mbps on agents, nodes and historical charts. Traffic reports count 1 GB as 1,000,000,000 bytes, including per-interface totals.
+* **Installer messages.** The Russian installer now reports database updates in Russian and clearly states when the database is already up to date.
 * **HTTPS status.** Run `tgcp-bot tls` to see how many nodes have switched to HTTPS and which ones are still pending. The existing `tgcp-bot tls status` command still works.
 
 ---
 
-## [1.29.0]
+## [1.29.0] - 2026-12-27
 
 > **Upgrading from 1.28.2.** Make a backup. Update the agent first with `deploy_en.sh`, then run the installer once on each older node to update its client. Check that each node receives a signed response from the agent.
 

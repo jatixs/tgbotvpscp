@@ -43,9 +43,12 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /build/wheels /wheels
+# Docker updates rebuild the image. Remove pip and its vendored packages (including bom.cdx.json) after installation.
 RUN pip install --no-cache-dir pip==26.3.1 setuptools==84.1.0 wheel==0.46.3 && \
     pip install --no-cache-dir --no-index --no-deps /wheels/* && \
-    rm -rf /wheels && \
+    python -m pip check && \
+    python -m pip uninstall -y pip && \
+    rm -rf /wheels /usr/local/lib/python3*/site-packages/pip /usr/local/lib/python3*/site-packages/pip-*.dist-info && \
     find /usr/local/lib/python3* -name "ensurepip" -type d -exec rm -rf {} +
 
 RUN groupadd -g 1001 tgbot && \

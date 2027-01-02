@@ -29,7 +29,25 @@ class ControlPanel:
     @staticmethod
     def persistent(value):
         # Long-lived, non-secret controls have their own handler checks.
-        return value in {"cmd_memstats", "selftest_refresh"} or value.startswith("alert_reply_")
+        return value in {
+            "cmd_memstats",
+            "selftest_refresh",
+            "master_billing_menu",
+            "master_billing_forecast",
+            "master_billing_change_amount",
+            "master_billing_change_currency",
+            "master_billing_change_period",
+            "master_billing_shift_date",
+        } or value.startswith("alert_reply_")
+
+    @staticmethod
+    def reusable(value):
+        # Opaque, user-bound popup/prompt controls that leave the current keyboard in place.
+        return value.startswith((
+            "billing_forecast_",
+            "billing_change_amount_",
+            "billing_shift_date_",
+        ))
 
     def issue(self, uid, value):
         now = time.monotonic()
@@ -51,11 +69,16 @@ class ControlPanel:
             self.actions.pop(key, None)
 
     def resolve(self, uid, key):
+        now = time.monotonic()
         entry = self.actions.get(key)
-        if not entry or entry[1] != uid or entry[0] <= time.monotonic():
+        if not entry or entry[1] != uid or entry[0] <= now:
             return None
-        self.actions.pop(key)
-        return entry[2]
+        value = entry[2]
+        if self.reusable(value):
+            self.actions[key] = (now + 300, uid, value)
+        else:
+            self.actions.pop(key)
+        return value
 
     async def outgoing(self, make_request, bot, method):
         markup = getattr(method, "reply_markup", None)
@@ -78,6 +101,8 @@ class ControlPanel:
     async def incoming(self, handler, event, data):
         from .auth import is_allowed
         from .config import ADMIN_USER_ID
+        from .i18n import get_text as _
+        from .i18n import get_user_lang
 
         uid = event.from_user.id
         callback = isinstance(event, CallbackQuery)
@@ -85,7 +110,7 @@ class ControlPanel:
             raw = event.data or ""
             value = raw if self.persistent(raw) else self.resolve(uid, raw)
             if not value:
-                await event.answer("⌛ /menu", show_alert=True)
+                await event.answer(_("menu_button_expired", get_user_lang(uid)), show_alert=True)
                 return
             event = event.model_copy(update={"data": value}).as_(event.bot)
         state = data.get("state")
@@ -99,7 +124,7 @@ class ControlPanel:
                 await state.clear()
                 data["raw_state"] = None
                 if callback:
-                    await event.answer("⌛ /menu")
+                    await event.answer(_("menu_button_expired", get_user_lang(uid)))
                 return
         if not allowed:
             if callback and not value.startswith("set_lang_"):

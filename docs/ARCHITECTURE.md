@@ -42,6 +42,8 @@ SSH-монитор читает журнал процессов `sshd` и `sshd-
 ├── migrate.py               # Система миграции данных
 ├── manage.py                # CLI для управления ботом
 ├── .env                     # Конфигурация (секреты, токены)
+├── scripts/watchdog_broker.py # Посредник Watchdog в Docker
+├── requirements.in          # Прямые зависимости
 ├── requirements.txt         # Python зависимости
 ├── docker-compose.yml       # Docker конфигурация
 ├── Dockerfile               # Образ контейнера
@@ -54,19 +56,15 @@ SSH-монитор читает журнал процессов `sshd` и `sshd-
 **Основные функции:**
 - Инициализация Aiogram Bot и Dispatcher с MemoryStorage
 - Подключение SQLite базы данных (Tortoise ORM)
-- Запуск веб-сервера через `core/web/app.py` на порту 8080
-- Регистрация **18 функциональных модулей** и middleware
+- Запуск веб-сервера через `core/web/app.py` на порту `WEB_SERVER_PORT` (по умолчанию 8080)
+- Регистрация **20 встроенных модулей** и middleware
 - Обработка lifecycle events (startup/shutdown)
 - Интеграция с Sentry для мониторинга ошибок
 - Категоризированное меню: Мониторинг, Управление, Безопасность, Инструменты, Настройки
 - Fallback-обработчик неизвестных команд (возвращает случайные интересные факты с API uselessfacts и переводит их через Google Translate)
 
 **Регистрация модулей:**
-```python
-register_module(selftest)          # Доступно всем
-register_module(users, admin_only=True)  # Только админам
-register_module(reboot, root_only=True)  # Только root
-```
+В `bot.py` словарь `MODULE_CONFIG` задаёт уровень загрузки. У пяти модулей установлен `ModuleTier.ALWAYS_ON`, у остальных пятнадцати — `ModuleTier.ON_DEMAND`. Обработчики проверяют права отдельно через `core.auth.is_allowed()`.
 
 **Технологии:** Aiogram 3.x, AsyncIO, Tortoise ORM
 
@@ -80,7 +78,7 @@ register_module(reboot, root_only=True)  # Только root
 - Автоматический перезапуск при сбое
 - Отправка уведомлений о статусе (start/stop/crash)
 - Логирование событий системы
-- Мониторинг потребления ресурсов
+- Проверка журнала бота на ошибки
 
 **Режимы работы:**
 - Systemd service (классическая установка)
@@ -104,6 +102,7 @@ core/
 ├── models.py               # ORM модели
 ├── orchestrator.py         # Memory Orchestrator (Lazy Loading / GC / горячие плагины)
 ├── plugins.py              # Реестр плагинов custom/ и синхронное переключение
+├── telegram_security.py    # Личный чат и привязка кнопок к пользователю
 ├── shared_state.py         # Глобальное состояние (in-memory)
 ├── tasks.py                # Фоновые задачи (мониторинг, очистка)
 ├── web/                    # 🌐 Веб-сервер (подробнее ниже)
@@ -113,6 +112,7 @@ core/
 │   ├── api_nodes.py        # API управления нодами
 │   ├── api_system.py       # API системных настроек
 │   ├── streaming.py        # Server-Sent Events (SSE)
+│   ├── notification_state.py # История уведомлений WebUI
 │   ├── webpush.py          # Web Push уведомления (VAPID / RFC 8291)
 │   └── views.py            # HTML-представления (Jinja2)
 ├── static/                 # CSS, JS, изображения
@@ -144,20 +144,22 @@ core/
 **Назначение:** Централизованное управление настройками
 
 **Загружаемые параметры:**
-- `TOKEN` — Токен Telegram бота
+- `TG_BOT_TOKEN` (`TOKEN`) — Токен Telegram бота
 - `ALERT_BOT_TOKEN` — Токен Gateway-бота (опционально)
-- `ADMIN_USER_ID` — ID главного администратора
-- `TG_CLIENT_ID` — Telegram OAuth Client ID для WebUI Login Widget (OIDC)
-- `TG_CLIENT_SECRET` — Telegram OAuth Client Secret для валидации OpenID Connect
-- `WEB_SERVER_HOST/PORT` — Настройки веб-сервера
-- `DEPLOY_MODE` — Режим установки (root/secure)
+- `ALERT_AGENT_NAME` — публичное имя агента в сводках Gateway
+- `TG_ADMIN_ID` (`ADMIN_USER_ID`) — ID главного администратора
+- `TG_CLIENT_ID` — ID клиента Telegram. По умолчанию используется ID бота из токена.
+- `TG_CLIENT_SECRET` — необязательная настройка установщика. Выбор способа проверки входа от неё не зависит.
+- `WEB_SERVER_HOST`, `WEB_SERVER_PORT` — Настройки веб-сервера
+- `DEPLOY_MODE` — способ запуска (`systemd` или `docker`)
+- `INSTALL_MODE` — профиль прав (`secure` или `root`)
 - `DEFAULT_LANGUAGE` — Язык по умолчанию
 - `ENABLE_WEB_UI` — Включение веб-интерфейса
 - Пути к директориям (логи, конфиг, бэкапы)
 
 **Функции:**
-- `load_encrypted_json()` — Чтение зашифрованных конфигов
-- `save_encrypted_json()` — Сохранение с Fernet шифрованием
+- `get_bot_config()` — Чтение зашифрованных конфигов
+- `set_bot_config()` — Сохранение с Fernet шифрованием
 - `save_system_config()` — Запись системных настроек
 - `save_keyboard_config()` — Конфигурация клавиатуры
 - `save_plugins_config()` / `is_plugin_enabled()` — Состояние кастомных плагинов (`plugins_config` в `bot.db`)
@@ -174,13 +176,13 @@ core/
 3. **Users** — только просмотр статистики
 
 **Функции:**
-- `is_root_admin()` — Проверка владельца
-- `is_admin()` — Проверка административных прав
+- `core.rbac.is_root()` — Проверка владельца
+- `core.rbac.is_admin()` — Проверка административных прав
 - `is_allowed()` — Валидация доступа к команде
 - `load_users()` / `save_users()` — Работа с зашифрованным списком пользователей
 - `refresh_user_names()` — Обновление имен через Telegram API
 
-**Хранилище:** `/opt/tg-bot/config/users.json` (Fernet encryption)
+**Хранилище:** ключ `users` таблицы `bot_config` в `config/bot.db` (Fernet)
 
 ---
 
@@ -194,10 +196,8 @@ core/
 **Структура переводов:**
 ```python
 STRINGS = {
-    "key_name": {
-        "ru": "Русский текст",
-        "en": "English text"
-    }
+    "ru": {"key_name": "Русский текст"},
+    "en": {"key_name": "English text"},
 }
 ```
 
@@ -223,11 +223,11 @@ STRINGS = {
 - `get_subcategory_keyboard(category, user_id)` — Подменю категории
 - `get_manage_users_keyboard()` — Управление пользователями
 - `get_keyboard_settings_inline()` — Настройка видимости кнопок
-- `get_plugins_settings_inline()` — Включение/отключение плагинов из `custom/` (admin/root)
+- `get_plugins_settings_inline()` — Включение/отключение плагинов из `custom/` (только владелец)
 
 **Адаптивность:** Кнопки автоматически скрываются/показываются в зависимости от:
 - Роли пользователя (Root/Admin/User)
-- Режима установки (`DEPLOY_MODE`: root/secure)
+- Режима установки (`INSTALL_MODE`: root/secure)
 - Конфигурации видимости (`KEYBOARD_CONFIG`)
 
 
@@ -242,7 +242,7 @@ STRINGS = {
 **Назначение:** Централизованная отправка сообщений и алертов
 
 **Функции:**
-- `send_alert()` — Отправка уведомления всем админам
+- `send_alert()` — выбирает получателей из разрешённых пользователей по типу события и индивидуальным настройкам ноды.
   - Поддержка HTML разметки
   - Автоматический перевод на язык получателя
   - Дублирование в веб-панель через SSE
@@ -267,15 +267,15 @@ STRINGS = {
 **Назначение:** Обработка запросов до вызова хендлеров бота
 
 **1. SpamThrottleMiddleware:**
-- Защита от флуда (макс. 1 запрос в секунду на пользователя)
+- Повтор того же действия пользователя в течение 5 секунд ограничивается.
 - Хранение времени последнего запроса в памяти
 - Применяется глобально для messages и callback queries
 
 **2. AutoDeleteMessageMiddleware:**
-- Автоматически удаляет текстовые команды и нажатия меню для сохранения чистоты чата
+- После выполнения обработчика пытается удалить входящее сообщение.
 
 **3. CallbackTTLMiddleware:**
-- Защита от устаревших меню (30 секунд) с автоматическим уведомлением об обновлении
+- Для обычных кнопок срок действия меню — 30 секунд с момента последнего редактирования или отправки. При нажатии на устаревшую кнопку бот предупреждает пользователя и пытается удалить меню. Для обновлений агента и нод действует срок плана. Исключения для самопроверки, статистики памяти и ответов Gateway перечислены в `CallbackTTLMiddleware`.
 
 ---
 
@@ -283,12 +283,12 @@ STRINGS = {
 **Назначение:** Общие вспомогательные функции
 
 **Форматирование:**
-- `format_bytes(bytes)` — Конвертация байт в KB/MB/GB
-- `format_uptime(seconds)` — Преобразование секунд в читаемый формат
-- `get_country_flag(ip)` — Получение флага страны по IP (GeoIP)
+- `format_traffic(bytes_value, lang)` — Конвертация байт в KB/MB/GB
+- `format_uptime(seconds, lang)` — Преобразование секунд в читаемый формат
+- `get_country_flag(ip_or_code)` — Получение флага страны по IP (GeoIP)
 
 **Безопасность:**
-- `encrypt_for_web(data)` — AES-256-CBC + Base64 шифрование для SSE
+- `encrypt_for_web(text)` — Fernet с префиксом `fw1:` для отдельных полей SSE и защищённых данных API
 - `decrypt_for_web(data)` — Расшифровка на стороне клиента
 - `log_audit_event()` — запись событий аудита; эксплуатация должна отдельно определить срок хранения и требования compliance
 - `mask_sensitive_data()` — Маскировка IP, токенов, паролей в логах
@@ -300,7 +300,7 @@ STRINGS = {
 - `generate_favicons()` — Генерация иконок для PWA
 
 **Конфигурация сервисов:**
-- `load_services_config()` / `save_services_config()` — Работа с `config/services.json` (Fernet)
+- `load_services_config()` / `save_services_config()` — Работа с ключом `services` в `bot_config` (Fernet)
 
 ---
 
@@ -313,9 +313,9 @@ STRINGS = {
 
 **Основные функции:**
 - `init_db()` — Инициализация базы и схемы
-- `add_node()` — Регистрация новой ноды (генерация токена)
+- `create_node()` — Регистрация новой ноды (генерация токена)
 - `get_node_by_token()` — Поиск по токену авторизации
-- `update_node_metrics()` — Обновление метрик (CPU, RAM, Disk)
+- `update_node_heartbeat()` — Обновление метрик (CPU, RAM, Disk)
 - `get_all_nodes()` — Список всех серверов
 - `delete_node()` — Удаление ноды (вместе с её историей метрик)
 
@@ -348,11 +348,10 @@ STRINGS = {
 **Назначение:** Определение структуры данных (Tortoise ORM)
 
 **Модели:**
-- `User` — Пользователи бота (Telegram ID, роль, язык)
-- `Node` — Удаленные серверы (токен, имя, IP, метрики)
-- `MetricSample` — Точка истории метрик (`source`, `res`, `t`, `cpu`, `ram`, `disk`, `rx`, `tx`)
-- `Alert` — История уведомлений
-- `TrafficLog` — Логи сетевого трафика
+- `Node` — параметры ноды, статистика и оплата
+- `NodeOperation`, `NodeClientUpdate` — команды и задания на обновление клиентов
+- `MetricSample`, `NetworkSample`, `PingSample` — ресурсы, трафик по интерфейсам и задержка
+- `WebPushSubscription` — подписки браузеров на Web Push
 
 **Миграции:** Управляются через Aerich (`aerich.ini`)
 
@@ -377,12 +376,13 @@ STRINGS = {
 - `ALLOWED_USERS: dict` — Кэш авторизованных пользователей
 - `USER_SETTINGS: dict` — Языковые настройки
 - `USER_NAMES: dict` — Имена пользователей (Telegram)
-- `AUTH_TOKENS: dict` — Токены нод для heartbeat
+- `AUTH_TOKENS: dict` — одноразовые токены входа в WebUI
 - `NODE_TRAFFIC_MONITORS: dict` — Активные мониторы трафика
-- `ALERTS_CONFIG: dict` — Конфигурация порогов уведомлений
+- `ALERTS_CONFIG: dict` — Пользовательские настройки уведомлений
 - `AGENT_HISTORY: deque` — Последние 60 замеров агента для SSE (текущая скорость сети); долгая история — в `metrics_history`
 - `WEB_NOTIFICATIONS: deque` — Уведомления для веб-панели
-- `WEB_USER_LAST_READ: dict` — Последнее прочитанное уведомление
+- `WEB_USER_LAST_READ`, `WEB_USER_CLEARED_AT` — время прочтения и очистки для каждого пользователя
+- `WEB_USER_DISMISSED` — ID скрытых пользователем событий
 
 **Особенности:**
 - Использование `collections.deque` для ограничения памяти
@@ -402,7 +402,7 @@ STRINGS = {
 **metrics_history.maintenance_loop() — каждые 10 секунд:**
 - Сбрасывает буфер замеров в таблицу `metric_samples`
 - Раз в минуту строит минутные и пятиминутные корзины
-- Раз в 10 минут удаляет данные старше срока хранения (1 ч / 25 ч / 7 д)
+- Раз в 10 минут удаляет данные старше срока хранения (70 мин / 25 ч / 7 д 2 ч)
 
 **cleanup_monitor() — каждые 600 секунд:**
 - Удаляет истекшие веб-сессии
@@ -440,7 +440,7 @@ core/web/
 - Обрабатывает graceful shutdown через `shutdown_event`
 
 **Маршрутизация:**
-```python
+```text
 view_routes      → HTML-страницы
 auth_routes      → Аутентификация
 node_routes      → API нод
@@ -478,9 +478,9 @@ streaming_routes → SSE потоки
 - Валидация Telegram ID Token: загрузка и кэширование JWKS с `https://oauth.telegram.org/.well-known/jwks.json`, проверка RS256 подписи, issuer (`https://oauth.telegram.org`), audience (`TG_CLIENT_ID`) и времени жизни (exp).
 - Режим `telegram_only_mode`: скрывает форму ввода пароля и вход по ID, исключая вектор атак на перебор паролей.
 - Rate limiting: 5 попыток за 5 минут (по IP)
-- Constant-time comparison (Argon2)
-- HMAC validation для Telegram Widget (при отсутствии Client Secret)
-- CSRF-токены на каждый запрос (TTL 1 час)
+- Проверка пароля по хешу Argon2.
+- Для `id_token` сервер проверяет подпись и данные OIDC. Для старого формата виджета он проверяет HMAC с токеном бота. Формат запроса определяет способ проверки.
+- Срок действия CSRF-токена — 1 час.
 
 ---
 
@@ -494,31 +494,13 @@ streaming_routes → SSE потоки
 - Обработка устаревших подписок (HTTP 404 / 410 Gone) с автоматическим удалением из БД
 - Рассылка уведомлений по системным триггерам: превышение порогов CPU/RAM/Disk, недоступность серверов, входы по SSH, блокировки Fail2ban
 
-#### **middlewares.py** (web) — 3 слоя защиты
-**Назначение:** Безопасность на уровне HTTP-запросов
+#### **middlewares.py** (web) — обработка запросов
 
-**1. Rate Limit Middleware:**
-- 100 запросов/мин на IP на endpoint
-- Ограничение частоты запросов; клиентский IP учитывает только доверенную proxy-конфигурацию
-- **Logging and privacy:**
-- Наличие audit log само по себе не гарантирует соответствие законодательству
-- xterm.js — браузерный SSH-терминал (не VNC)
-- Автоматический сброс окна
+`create_web_app()` подключает заголовки безопасности, проверку HTTPS, ограничение частоты, CSRF и фильтрацию запросов в этом порядке.
 
-**2. CSRF Middleware:**
-- Генерация CSRF-токена при загрузке страницы
-- Валидация для всех POST/PUT/DELETE запросов
-- Исключение: маршруты heartbeat нод
-
-**3. WAF Middleware (Web Application Firewall):**
-```
-Обнаруживаемые атаки:
-├── SQL Injection (UNION, SELECT, DROP, INSERT)
-├── XSS (<script>, javascript:, on* атрибуты)
-├── Path Traversal (../, %2e%2e/)
-├── Command Injection (bash, sh, wget, curl)
-└── LDAP Injection
-```
+- **Лимит API.** До 100 запросов за минуту на сочетание IP и пути в `/api/` для POST, PUT и DELETE вместе. При превышении сервер отвечает HTTP 429. Обработка заголовков прокси зависит от `TRUSTED_PROXIES`.
+- **CSRF.** Токен проверяется для POST, PUT и DELETE в `/api/`, кроме `/api/heartbeat`, `/api/login/*` и `/api/auth/*`.
+- **WAF.** Фильтр ищет признаки SQL-инъекций, XSS, обхода путей и внедрения команд. Он дополняет проверку прав и входных данных.
 
 ---
 
@@ -572,7 +554,7 @@ POST /api/settings/save        — Сохранить уведомления (а
 POST /api/settings/system      — Глобальные пороги ресурсов и системные интервалы
 POST /api/settings/keyboard    — Видимость кнопок бота
 GET  /api/settings/plugins     — Список плагинов custom/, состояния и WebUI-ассеты (admin/root)
-POST /api/settings/plugins     — Включение/отключение плагинов custom/ без перезапуска (admin/root)
+POST /api/settings/plugins     — Включение/отключение плагинов custom/ без перезапуска (только владелец)
 POST /api/settings/metadata    — Favicon, Title, Description (SEO)
 POST /api/settings/language    — Смена языка WebUI
 
@@ -586,9 +568,14 @@ POST /api/update/run           — Запуск обновления
 
 GET  /api/notifications/list   — Список уведомлений
 POST /api/notifications/read   — Отметить прочитанным
-POST /api/notifications/clear  — Очистить все
+POST /api/notifications/dismiss/{notification_id} — Скрыть событие для текущего пользователя
+POST /api/notifications/clear  — Очистить список текущего пользователя
 POST /api/traffic/reset        — Сброс статистики трафика
-GET  /api/agent/ipv4           — IPv4 адреса агента
+GET  /api/agent/ipv4                    — IPv4-адреса агента
+GET  /api/agent/ipv6                    — IPv6-адреса агента
+GET  /api/auth/status                   — Проверка сессии WebUI
+GET  /api/operations                    — История операций с фильтрами (admin/root)
+GET  /api/operations/stream?ids=1,2     — SSE для 1–50 операций (admin/root)
 ```
 
 ---
@@ -622,7 +609,7 @@ GET  /api/agent/ipv4           — IPv4 адреса агента
 
 **Ограничение:** при обычном переходе из браузера `GET /api/events*` возвращает информационный текст, а не метрики. Для работы требуется `EventSource` с `Accept: text/event-stream`. Аналогично `GET /api/terminal/ws` требует `Upgrade: websocket` и для обычного HTTP-запроса отвечает `426 Upgrade Required`.
 
-**Шифрование:** Все данные шифруются AES-256-CBC + Base64 через `encrypt_for_web()` перед отправкой.
+Формат зависит от события. Например, в `metrics_history` функция `encrypt_for_web()` обрабатывает поле `data`.
 
 ---
 
@@ -634,6 +621,7 @@ GET  /api/agent/ipv4           — IPv4 адреса агента
 GET  /                → dashboard.html (требуется авторизация)
 GET  /login           → login.html
 GET  /nodes           → nodes_monitor.html
+GET  /operations      → operations.html
 GET  /settings        → settings.html
 GET  /terminal        → terminal.html (веб-терминал)
 GET  /reset_password  → reset_password.html
@@ -641,15 +629,7 @@ GET  /site.webmanifest → PWA manifest (JSON)
 ```
 
 **Контекст шаблонов:**
-```python
-{
-    "I18N": { ... },         # Локализованные строки
-    "USER_ROLE": "owner",    # Роль текущего пользователя
-    "IS_MAIN_ADMIN": True,   # Является ли главным админом
-    "WEB_KEY": "...",        # Ключ для AES-дешифровки
-    "CSRF_TOKEN": "...",     # CSRF-токен
-}
-```
+Контекст зависит от страницы. Для страниц панели `_enrich_shell_context()` добавляет `web_brand_name`, `web_version`, `user_name`, `is_main_admin` и `user_is_admin`. Пример рендеринга через `_render_html_response()` приведён в [руководстве по WebUI](web_module.md).
 
 ---
 
@@ -687,7 +667,7 @@ modules/
 - **Тикет-система:** Сообщения от клиентов пересылаются администраторам в виде тикетов с поддержкой Reply.
 - **Массовые рассылки:** Функционал для отправки информационных сообщений всем клиентам (подписчикам).
 - **Anti-Flood:** Встроенная защита от спама (Throttle), предотвращающая перегрузку бота.
-- Подписчики и их настройки уведомлений хранятся в shared_state.
+- Подписки и настройки хранятся в `config/alert_subscribers.json`. Gateway заменяет старые токены в `muted_nodes` на числовые ID нод перед запуском опроса.
 
 #### **nodes.py** — Управление нодами (Telegram UI)
 **Назначение:** Интерактивное управление удаленными серверами напрямую через Telegram-бота.
@@ -699,28 +679,7 @@ modules/
 
 #### Интерфейс модуля
 
-Каждый модуль реализует единый контракт:
-
-```python
-# Обязательные функции:
-BUTTON_KEY = "btn_my_feature"       # Ключ кнопки в i18n
-
-def get_button() -> KeyboardButton:
-    """Кнопка для клавиатуры"""
-    
-def register_handlers(dp: Dispatcher):
-    """Регистрация Aiogram-хендлеров"""
-
-# Опциональные:
-def start_background_tasks(bot) -> list[asyncio.Task]:
-    """Фоновые задачи модуля"""
-
-def get_subcategory() -> str:
-    """Категория: monitoring/management/security/tools"""
-    
-def has_subcategory() -> bool:
-    """Имеет ли подменю"""
-```
+Оркестратор вызывает `register_handlers(dp)` для регистрации обработчиков, если функция определена. Для фоновых задач модуль может вернуть список задач из `start_background_tasks(bot)`. Кнопки встроенных модулей задаются в `core/keyboards.py` через `CATEGORY_MAP`. Пошаговый пример есть в [руководстве по модулям](custom_module.md).
 
 ---
 
@@ -765,8 +724,8 @@ def has_subcategory() -> bool:
 - Real-time обновления через SSE
 
 **Безопасность:**
-- Шифрование данных: AES-256-CBC + Base64 (бэкенд → фронтенд)
-- Персистентная конфигурация: `config/services.json` (Fernet)
+- Fernet с префиксом `fw1:` для отдельных полей SSE и защищённых данных API
+- Персистентная конфигурация: ключ `services` в `bot_config` (Fernet)
 
 ---
 
@@ -821,28 +780,23 @@ node/
 #### 1️⃣ Telegram Bot Security
 - **Whitelist** — Только авторизованные Telegram ID
 - **Role-based Access Control** — Root / Admin / User
-- **Anti-spam middleware** — Throttling 1 req/sec per user
+- Повтор того же действия пользователя в течение 5 секунд ограничивается.
 
 #### 2️⃣ Web Panel Security
 - **Argon2** — Password hashing (OWASP recommended)
 - **Server-side sessions** — Безопасные куки (7–30 дней TTL)
-- **CSRF Protection** — Токены для всех POST запросов (TTL 1 час)
-- **Brute-force Protection** — 5 попыток → блокировка IP на 5 минут
-- **Rate Limiting** — 100 запросов/мин на IP на endpoint
-- **Magic Link** — Безпарольный вход через Telegram (TTL 5 мин)
-- **Telegram Widget** — OAuth через HMAC-валидацию
+- **CSRF** — Токен проверяется для POST, PUT и DELETE в `/api/`, кроме `/api/heartbeat`, `/api/login/*` и `/api/auth/*`.
+- **Brute-force Protection** — до 5 неудачных попыток входа по паролю с одного IP за последние 5 минут
+- **Rate Limiting** — 100 запросов в минуту для пары IP и путь API (POST, PUT, DELETE).
+- **Magic Link** — Беспарольный вход через Telegram (TTL 5 мин)
+- **Telegram Login** — Для `id_token` сервер проверяет подпись и данные OIDC. Для старого формата виджета он проверяет HMAC с токеном бота. Формат запроса определяет способ проверки.
 
 #### 3️⃣ WAF (Web Application Firewall)
-Паттерны атак:
-- SQL Injection (`UNION SELECT`, `OR 1=1`, `DROP TABLE`)
-- XSS (`<script>`, `javascript:`, `on*` атрибуты)
-- Path Traversal (`../`, `%2e%2e`)
-- Command Injection (`bash`, `sh`, `wget`, `curl`)
-- LDAP Injection
+Фильтр ищет признаки SQL-инъекций, XSS, обхода путей и внедрения команд. Он дополняет проверку прав и входных данных.
 
 #### 4️⃣ Data Encryption
-- **Fernet (AES)** — шифрование конфигурационных JSON-файлов
-- **AES-256-CBC + Base64** — шифрование payload для SSE-клиента
+- **Fernet** — шифрование значений `bot_config` и отдельных полей нод
+- Fernet с префиксом `fw1:` для отдельных полей SSE и защищённых данных API
 - **HMAC-SHA256** — проверка подлинности heartbeat от нод
 
 #### 5️⃣ Audit Logging
@@ -861,7 +815,7 @@ node/
 2. Инициализация SQLite/Tortoise ORM и конфигурации
 3. Создание Telegram Bot и Dispatcher
 4. Настройка `ModuleOrchestrator` и регистрация модулей из `MODULE_CONFIG`
-5. Запуск aiohttp WebUI согласно `WEB_SERVER_HOST/PORT`
+5. Запуск aiohttp WebUI согласно `WEB_SERVER_HOST`, `WEB_SERVER_PORT`
 6. Запуск фоновых задач приложения и модулей
 7. Запуск Telegram polling
 ```
@@ -878,18 +832,10 @@ node/
 7. Логирование завершения
 ```
 
-### Watchdog Flow
+### Работа Watchdog
 
-```
-while True:
-    if bot_process_alive():
-        send_heartbeat()
-    else:
-        log_crash_event()
-        send_alert("Bot crashed, restarting...")
-        restart_bot_process()
-    sleep(30)
-```
+- **systemd.** Watchdog проверяет состояние службы с интервалом 5 секунд, обрабатывает сбои и сообщает о восстановлении.
+- **Docker Compose.** Через `watchdog-broker` Watchdog получает состояние и события контейнера и может запросить его перезапуск. Брокер выбирает только `tg-bot-secure` или `tg-bot-root` по профилю установки.
 
 ---
 
@@ -924,7 +870,7 @@ agent_monitor (каждые 2 с) / heartbeat ноды
 Буфер в памяти → (10 с) → metric_samples res=0
     ↓ (1 мин, идемпотентно)
 res=60 (среднее за минуту) → res=300 (среднее за 5 минут)
-    ↓ (10 мин) удаление старше 1 ч / 25 ч / 7 д
+    ↓ (10 мин) удаление старше 70 мин / 25 ч / 7 д 2 ч
 
 Браузер: chart_range.js → EventSource /api/events/metrics?range=…
     ↓ полный снимок, затем инкременты каждые 3 с … 5 мин (зависит от периода); `data` расшифровывается decryptData(); в фоновой вкладке поток закрывается
@@ -955,23 +901,9 @@ Module handler (например, selftest.py)
 
 ### SSE Event Flow (Сервер → Браузер)
 
-```
-Backend Event (метрика, уведомление)
-    ↓
-encrypt_for_web(data) → AES-256-CBC + Base64
-    ↓
-Push в WEB_NOTIFICATIONS deque
-    ↓
-streaming.py → SSE endpoint проверяет очередь
-    ↓
-"data: {encrypted_json}\n\n"
-    ↓
-Frontend EventSource (JavaScript)
-    ↓
-decrypt() → AES-256-CBC + Base64
-    ↓
-Обновление DOM в реальном времени
-```
+В `handle_sse_stream()` сервер получает уведомления текущего пользователя через `get_user_notifications()`. Данные мониторинга поступают из отдельных снимков состояния. Через `encrypt_for_web()` проходят только отдельные поля, например IP-адрес ноды.
+
+`_write_sse()` отправляет именованное событие с JSON в поле `data`. В браузере события обрабатываются через `EventSource`.
 
 ---
 
@@ -979,6 +911,8 @@ decrypt() → AES-256-CBC + Base64
 
 ### Технологии
 - **xterm.js** — браузерный SSH-терминал
+- AsyncSSH проверяет ключ хоста по `config/ssh_known_hosts`. Telegram-архивы не содержат этот файл.
+
 ### Ключевые файлы
 
 #### **login.js**
@@ -986,6 +920,7 @@ decrypt() → AES-256-CBC + Base64
 - После создания сессии `consume_dashboard_entry()` один раз разрешает анимацию дашборда в течение минуты. Облегчённый режим и системное ограничение движения отключают переход.
 
 #### **dashboard.js**
+- `formatBytes()` — Форматирование размеров
 - `handleSSENodesList(event)` — Подключение к главному SSE потоку
 - `initServicesSSE()` — SSE для менеджера сервисов
 - `updateAgentStatsUI()` — Обновление карточек CPU/RAM/Disk и мини-графиков
@@ -1019,10 +954,9 @@ decrypt() → AES-256-CBC + Base64
 
 #### **common.js**
 - Виброотклик для нажатий, переключателей и ползунков использует Telegram HapticFeedback в Mini App с API 6.1+ или `navigator.vibrate` в браузере. Уровни хранятся в `localStorage`.
-- `encrypt()` / `decrypt()` — AES-256-CBC шифрование/дешифровка
+- `encryptRequestPayload()` / `decryptApiResponse()` — обработка зашифрованных запросов и ответов API
 - `animateModalOpen()` / `animateModalClose()` — Анимации модалок
-- `showNotification()` — Toast уведомления
-- `formatBytes()` — Форматирование размеров
+- `showToast()` — Toast уведомления
 
 #### **theme_init.js**
 - Автоопределение системной темы (prefers-color-scheme)
@@ -1045,75 +979,11 @@ decrypt() → AES-256-CBC + Base64
 этого пользователя. Список получателей остаётся на сервере. После перезапуска бот
 восстанавливает историю до открытия WebUI без повторной рассылки.
 
-### SQLite Database Schema
+### Структура хранилищ
 
-#### Table: `nodes`
-```sql
-CREATE TABLE nodes (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    token TEXT UNIQUE NOT NULL,
-    name TEXT NOT NULL,
-    ip TEXT,
-    last_seen DATETIME,
-    cpu_percent REAL DEFAULT 0.0,
-    ram_percent REAL DEFAULT 0.0,
-    disk_percent REAL DEFAULT 0.0,
-    uptime INTEGER DEFAULT 0,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-);
-```
-
-#### Table: `users`
-```sql
-CREATE TABLE users (
-    telegram_id BIGINT PRIMARY KEY,
-    role TEXT DEFAULT 'users',
-    language TEXT DEFAULT 'en',
-    username TEXT,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    last_seen DATETIME
-);
-```
-
-#### Table: `metric_samples`
-```sql
-CREATE TABLE metric_samples (
-    id     INTEGER PRIMARY KEY AUTOINCREMENT,
-    source VARCHAR(32) NOT NULL,   -- 'agent' или 'node:<id>'
-    res    SMALLINT NOT NULL DEFAULT 0, -- 0 = сырой замер, 60 / 300 = усреднённая корзина (сек)
-    t      INT NOT NULL,           -- unix time замера / начала корзины
-    cpu    REAL NOT NULL DEFAULT 0, -- %
-    ram    REAL NOT NULL DEFAULT 0, -- %
-    disk   REAL NOT NULL DEFAULT 0, -- %
-    rx     REAL NOT NULL DEFAULT 0, -- байт/с
-    tx     REAL NOT NULL DEFAULT 0  -- байт/с
-);
-CREATE INDEX idx_metric_samples_source_res_t ON metric_samples (source, res, t);
-```
-Скользящее окно: сырые замеры хранятся ~1 ч, минутные — 25 ч, пятиминутные — 7 дней; таблица создаётся автоматически (`generate_schemas` / Aerich).
-
-### Encrypted JSON Configs
-
-#### `config/users.json` (Fernet)
-```json
-{
-    "12345678": { "role": "admins", "name": "John Doe", "lang": "en" }
-}
-```
-
-#### `config/services.json` (Fernet)
-```json
-["ssh", "docker", "nginx", "mysql", "postgresql"]
-```
-
-#### `config/alerts_config.json` (Fernet)
-```json
-{
-    "global_enabled": true,
-    "thresholds": { "cpu": 80, "ram": 90, "disk": 85 },
-    "nodes": { "node_token_123": { "enabled": true } }
-}
-```
+* `config/bot.db` содержит таблицу `bot_config(key TEXT PRIMARY KEY, value BLOB)`. Ключи `users`, `user_settings`, `services` и `alerts_config` соответствуют зашифрованным значениям JSON. При успешном переносе старых файлов настроек `_migrate_json_to_db()` добавляет к их именам суффикс `.bak`.
+* В `config/node.db` таблица `nodes` хранит хеш для поиска по токену (`token_hash`), зашифрованные `token_safe`, `name`, `ip` и статистику в `stats`. Актуальные поля, типы и индексы описаны в [моделях ORM](../core/models.py).
+* В таблицах `metric_samples`, `network_samples` и `ping_samples` поле `source` указывает источник, `t` — время, `res` — шаг агрегации в секундах. Сроки хранения задаёт [RETENTION](../core/metrics_history.py).
 
 ---
 

@@ -47,6 +47,8 @@ To keep your bot and VPS infrastructure secure, please adhere to the following r
 9. **Node client updates.** The main administrator's confirmation applies to the displayed list of nodes. The agent sends jobs through the signed heartbeat after starting the target revision. Each node checks that the Git commit belongs to the selected branch of the official repository and checks for local changes before switching.
 10. **Docker secure profile:** container mutations are intentionally available only in the root profile; the secure profile can read container status but has no write access to the Docker API.
 11. **Local-edit snapshots:** `.backups/pre_update_*` and legacy `.backup` survive updates and restarts. They may contain sensitive code or settings; restrict access as you would for the original files. Both are excluded from Git and the Docker build context. Remove obsolete copies manually after review; successful dependency installation does not prove that the new version works.
+12. **Web terminal.** Store verified host keys in `config/ssh_known_hosts`. When moving to another host, restore these separately from the Telegram archive. See [upgrading to 1.29.1](README.en.md#upgrading-to-1291).
+13. **Telegram management.** Use a private chat. Reopen the menu after upgrading. Administrators and the owner can list plugins in the WebUI. Only the owner (`TG_ADMIN_ID`) can enable or disable plugins in the WebUI or Telegram.
 
 ## Disclosure Policy
 When a vulnerability is reported, we will coordinate with you to:

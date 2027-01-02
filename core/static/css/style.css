@@ -4926,7 +4926,7 @@ nav[data-active-page="dashboard"] #headerBillingContainer {
         right: 12px !important;
         left: 12px !important;
         width: auto !important;
-        max-width: 420px !important;
+        max-width: 760px !important;
         margin: 0 auto !important;
         padding: 0 !important;
         z-index: 95 !important;
@@ -5906,6 +5906,12 @@ html.dark .dashboard-block[data-kpi-accent="disk"]::after {
 
 .kpi-card[data-kpi-accent="billing"] {
     container-type: inline-size;
+}
+
+@container (max-width: 230px) {
+    #stat_billing_days {
+        font-size: clamp(13.5px, 8cqi, 17px);
+    }
 }
 
 @container (max-width: 190px) {
@@ -7303,6 +7309,7 @@ html.perf-mode #appToastContainer .app-toast,
     body:has(#notifDropdown.show) #appToastContainer { right: 440px !important; }
 }
 #notifList {
+    container: notices / inline-size;
     max-height: min(460px, calc(100dvh - var(--topbar-h, 64px) - 168px));
     overscroll-behavior: contain;
 }
@@ -7392,7 +7399,7 @@ html.perf-mode #appToastContainer .app-toast,
 .dark [data-tone="warning"] { --notice-color: #ffbc59; }
 .dark [data-tone="error"] { --notice-color: #ff818e; }
 .dark [data-tone="update"] { --notice-color: #be9cff; }
-.notice-card[data-tone]::before, .notice-toast::before {
+.notice-head > .notice-icon::before, .notice-toast::before {
     content: "";
     position: absolute;
     left: 0;
@@ -7407,7 +7414,21 @@ html.perf-mode #appToastContainer .app-toast,
     grid-template-columns: auto minmax(0, 1fr) auto auto;
     row-gap: 0;
 }
-.notice-head > .notice-icon { grid-area: 1 / 1 / 3 / 2; }
+.notice-head > .notice-icon {
+    grid-area: 1 / 1 / 3 / 2;
+    position: relative;
+    align-self: start;
+    margin-top: 3px;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+}
+.notice-head > .notice-icon::before {
+    left: -16px;
+    top: 0;
+    height: 100%;
+}
+.notice-head > .notice-icon .notice-svg { width: 22px; height: 22px; }
 .notice-card > .notice-head > .notice-copy { display: contents; }
 .notice-card:not([data-tone]) > .notice-head .notice-meta { grid-area: 2 / 1 / 3 / -1; }
 .notice-head .notice-title { grid-area: 1 / 2 / 2 / 4; }
@@ -7421,7 +7442,7 @@ html.perf-mode #appToastContainer .app-toast,
 .notice-source, .notice-sub, .notice-time, .notice-pair { color: var(--text-secondary); font-size: 12px; }
 .notice-source, .notice-sub { margin-top: 4px; }
 .notice-source, .notice-sub, .notice-value { font-family: "Twemoji Country Flags", system-ui, sans-serif; }
-.notice-time { align-self: flex-start; }
+.notice-time { align-self: flex-start; white-space: nowrap; }
 .notice-day {
     display: flex;
     align-items: center;
@@ -7433,8 +7454,8 @@ html.perf-mode #appToastContainer .app-toast,
 }
 .notice-day::after { content: ""; flex: 1; height: 1px; background: var(--border-strong); }
 .notice-meta, .notice-actions { display: flex; align-items: center; }
-.notice-meta { justify-content: space-between; gap: 3px; }
-.notice-meta .notice-source { min-width: 0; }
+.notice-meta { justify-content: space-between; flex-wrap: wrap; gap: 4px; }
+.notice-meta .notice-source { min-width: 0; margin-top: 0; padding-block: 4px; }
 .notice-actions { margin-left: auto; flex-shrink: 0; }
 .notice-action {
     display: inline-grid;
@@ -7456,6 +7477,7 @@ html.perf-mode #appToastContainer .app-toast,
 }
 @media (pointer: coarse) {
     .notice-action { min-height: 44px; min-width: 44px; }
+    .notice-actions { margin-block: -4px; }
 }
 .notice-target {
     background: color-mix(in srgb, var(--accent-cyan) 16%, transparent) !important;
@@ -7546,6 +7568,31 @@ html.perf-mode #appToastContainer .app-toast,
 .notice-details summary { padding: 5px 0; color: var(--accent-indigo); cursor: pointer; font-size: 12px; }
 .dark .notice-details summary, .dark #notifGroupBtn { color: #a6c1ff; }
 .notice-details .notice-card { padding-right: 0; }
+/* Use the available feed width, including when a tablet is in split view. */
+@container notices (min-width: 580px) {
+    .notice-card:has(> .notice-pair + :is(.notice-pair, .notice-clocks)),
+    .notice-metric:has(> .notice-details) {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        column-gap: 32px;
+        align-content: start;
+    }
+    .notice-card > :not(.notice-pair, .notice-clocks) { grid-column: 1 / -1; }
+    .notice-card > :nth-child(even of .notice-pair, .notice-clocks),
+    .notice-metric > .notice-details {
+        border-left: 1px solid var(--border-strong);
+        padding-left: 16px;
+    }
+    .notice-metric > .notice-details {
+        grid-area: 1 / 2 / 4 / 3;
+        margin: 0;
+        border-top: 0;
+        padding-top: 0;
+    }
+    .notice-metric:has(> .notice-details) {
+        grid-template-rows: auto auto 1fr;
+    }
+}
 .notice-note { color: var(--accent-amber); margin-top: 10px; }
 .notice-log { white-space: pre-wrap; }
 #appToastContainer .notice-toast {
@@ -8303,4 +8350,231 @@ body:has(.resource-dialog[open]) { overflow: hidden; }
     :is(.resource-card:not([data-current-size="small"]), .resource-dialog) .resource-head { flex-wrap: wrap; }
     .resource-head .resource-tools { margin-left: 0; width: 100%; }
     .resource-tools > .resource-period { flex: 1; }
+}
+
+/* --- Billing Details Modal --- */
+.billing-modal-root {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.billing-modal-header {
+    text-align: center;
+    padding: 2px 0 4px;
+}
+
+.billing-modal-title {
+    margin: 0;
+    font-size: 1.15rem;
+    font-weight: 800;
+    line-height: 1.3;
+    letter-spacing: -0.01em;
+    color: var(--text-primary);
+}
+
+.billing-modal-card,
+.billing-forecast-box {
+    background: var(--surface-card-inner);
+    border: 1px solid var(--border-subtle);
+    border-radius: 14px;
+    padding: 12px 14px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.billing-modal-card {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+}
+
+.billing-modal-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 9px;
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.billing-modal-row:last-child {
+    padding-bottom: 0;
+    border-bottom: none;
+}
+
+.billing-modal-label {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    flex-shrink: 0;
+}
+
+.billing-modal-pill {
+    display: inline-block;
+    max-width: 62%;
+    padding: 3px 9px;
+    border-radius: 8px;
+    background: var(--surface-pill);
+    border: 1px solid var(--border-subtle);
+    font-size: 12.5px;
+    font-weight: 700;
+    line-height: 1.35;
+    color: var(--text-primary);
+    text-align: right;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.billing-modal-status {
+    font-size: 12.5px;
+    font-weight: 700;
+    text-align: right;
+}
+
+.billing-modal-status[data-tone="green"] {
+    color: var(--accent-emerald);
+}
+
+.billing-modal-status[data-tone="yellow"] {
+    color: var(--accent-amber);
+}
+
+.billing-modal-status[data-tone="red"] {
+    color: var(--accent-rose);
+}
+
+.billing-modal-status[data-tone="muted"] {
+    color: var(--text-muted);
+    font-weight: 500;
+}
+
+.billing-modal-budget {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 3px;
+}
+
+.billing-modal-budget-val {
+    display: inline-block;
+    padding: 3px 9px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--accent-emerald) 11%, var(--surface-pill));
+    border: 1px solid color-mix(in srgb, var(--accent-emerald) 28%, var(--border-subtle));
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--accent-emerald);
+    white-space: nowrap;
+}
+
+.billing-modal-budget-sub {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-muted);
+    line-height: 1.2;
+}
+
+.billing-forecast-title {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 10px;
+}
+
+.billing-forecast-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.billing-forecast-tile {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 9px 12px;
+    border-radius: 10px;
+    background: var(--surface-pill);
+    border: 1px solid var(--border-subtle);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.billing-forecast-tile.is-active {
+    background: color-mix(in srgb, var(--accent-cyan) 12%, var(--surface-pill));
+    border-color: color-mix(in srgb, var(--accent-cyan) 48%, var(--border-subtle));
+    box-shadow: 0 4px 14px -6px color-mix(in srgb, var(--accent-cyan) 35%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.billing-forecast-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.billing-forecast-period {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+
+.billing-forecast-tile.is-active .billing-forecast-period {
+    color: var(--accent-cyan);
+    font-weight: 700;
+}
+
+.billing-forecast-cost {
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.billing-forecast-until {
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--text-muted);
+    line-height: 1.2;
+}
+
+.billing-modal-hint {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--accent-cyan) 10%, var(--surface-card-inner));
+    border: 1px solid color-mix(in srgb, var(--accent-cyan) 24%, var(--border-subtle));
+}
+
+.billing-modal-hint-icon {
+    width: 18px;
+    height: 18px;
+    color: var(--accent-cyan);
+    flex-shrink: 0;
+    margin-top: 1px;
+}
+
+.billing-modal-hint-text {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.45;
+    color: var(--text-secondary);
+}
+
+:root:not(.dark) .billing-modal-pill,
+:root:not(.dark) .billing-forecast-tile {
+    background: rgba(255, 255, 255, 0.88);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+:root:not(.dark) .billing-forecast-tile.is-active {
+    background: color-mix(in srgb, var(--accent-cyan) 9%, #ffffff);
 }

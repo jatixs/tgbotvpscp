@@ -4505,14 +4505,153 @@ document.addEventListener('app:action:toggle-a11y-mode', () => toggleA11yMode())
 
 // --- Billing UI Logic ---
 
+const BILLING_DAYS_PER_MONTH = 30;
+const BILLING_FORECAST_MONTHS = [1, 3, 6, 12];
+
+window.normalizeBillingPeriod = function(value) {
+    const parsed = Number(value);
+    return BILLING_FORECAST_MONTHS.includes(parsed) ? parsed : 1;
+};
+
+window.getBillingPeriodSuffix = function(periodMonths, i18n) {
+    const period = window.normalizeBillingPeriod(periodMonths);
+    const dict = i18n || (typeof window !== 'undefined' ? window.I18N : null) || {};
+    if (period === 3) return dict.web_billing_period_suffix_3 || '/3 мес';
+    if (period === 6) return dict.web_billing_period_suffix_6 || '/6 мес';
+    if (period === 12) return dict.web_billing_period_suffix_12 || '/год';
+    return dict.web_billing_period_suffix_1 || '/мес';
+};
+
+window.getBillingPeriodLabel = function(periodMonths, i18n) {
+    const period = window.normalizeBillingPeriod(periodMonths);
+    const dict = i18n || (typeof window !== 'undefined' ? window.I18N : null) || {};
+    if (period === 3) return dict.web_billing_period_3 || '3 мес.';
+    if (period === 6) return dict.web_billing_period_6 || '6 мес.';
+    if (period === 12) return dict.web_billing_period_12 || '12 мес. (год)';
+    return dict.web_billing_period_1 || '1 мес.';
+};
+
 window.calculateDaysLeft = function(isoDateString) {
     if (!isoDateString) return null;
     const targetDate = new Date(isoDateString);
     if (isNaN(targetDate)) return null;
     const now = new Date();
-    const diffMs = targetDate - now;
-    const days = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-    return days;
+    const targetUtc = Date.UTC(targetDate.getUTCFullYear(), targetDate.getUTCMonth(), targetDate.getUTCDate());
+    const nowUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+    return Math.round((targetUtc - nowUtc) / (1000 * 60 * 60 * 24));
+};
+
+window.addBillingMonths = function(baseDate, months) {
+    if (!baseDate || typeof baseDate.getTime !== 'function' || isNaN(baseDate.getTime())) return null;
+    const totalMonths = (baseDate.getUTCFullYear() * 12 + baseDate.getUTCMonth()) + months;
+    const year = Math.floor(totalMonths / 12);
+    const month = totalMonths - year * 12;
+    const maxDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    const day = Math.min(baseDate.getUTCDate(), maxDay);
+    return new Date(Date.UTC(year, month, day));
+};
+
+window.formatBillingMoney = function(value, currency, roundLarge = false) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) return String(value ?? '');
+    const decimals = roundLarge && Math.abs(num) >= 100 ? 0 : 2;
+    const factor = 10 ** decimals;
+    let rounded = Math.round(num * factor) / factor;
+    if (Object.is(rounded, -0)) rounded = 0;
+    const fixed = decimals > 0 ? rounded.toFixed(decimals).replace(/\.?0+$/, '') : String(Math.round(rounded));
+    const parts = fixed.split('.');
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+    return `${parts.join('.')} ${currency || '$'}`;
+};
+
+window.formatBillingDate = function(dateObj) {
+    if (!dateObj || typeof dateObj.getTime !== 'function' || isNaN(dateObj.getTime())) return '';
+    const dd = String(dateObj.getUTCDate()).padStart(2, '0');
+    const mm = String(dateObj.getUTCMonth() + 1).padStart(2, '0');
+    const yyyy = String(dateObj.getUTCFullYear());
+    return `${dd}.${mm}.${yyyy}`;
+};
+
+window.calculateBillingDetails = function(amount, dateStr, daysLeft, periodMonths = 1) {
+    const period = window.normalizeBillingPeriod(periodMonths);
+    const parsedAmount = amount !== null && amount !== undefined && amount !== '' ? Number(amount) : null;
+    const validAmount = parsedAmount !== null && Number.isFinite(parsedAmount) && parsedAmount >= 0 ? parsedAmount : null;
+    const targetDate = dateStr ? new Date(dateStr) : null;
+    const validTarget = targetDate && !isNaN(targetDate.getTime()) ? targetDate : null;
+    const resolvedDays = daysLeft !== null && daysLeft !== undefined
+        ? daysLeft
+        : (validTarget ? window.calculateDaysLeft(dateStr) : null);
+
+    let monthlyRate = null;
+    let dailyRate = null;
+    let currentBudget = null;
+    const forecast = [];
+
+    if (validAmount !== null && validAmount > 0) {
+        monthlyRate = validAmount / period;
+        dailyRate = monthlyRate / BILLING_DAYS_PER_MONTH;
+        if (resolvedDays !== null) {
+            currentBudget = dailyRate * Math.max(0, resolvedDays);
+        }
+        const now = new Date();
+        const todayUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+        const anchor = validTarget
+            ? (resolvedDays !== null && resolvedDays >= 0 ? validTarget : todayUtc)
+            : null;
+        for (const months of BILLING_FORECAST_MONTHS) {
+            forecast.push({
+                months,
+                amount: months === period ? validAmount : monthlyRate * months,
+                until: anchor ? window.addBillingMonths(anchor, months) : null,
+            });
+        }
+    }
+
+    return {
+        amount: validAmount,
+        periodMonths: period,
+        monthlyRate,
+        targetDate: validTarget,
+        daysLeft: resolvedDays,
+        dailyRate,
+        currentBudget,
+        forecast,
+    };
+};
+
+window.formatBillingCardDays = function(daysLeft, isRu) {
+    const i18n = (typeof window !== 'undefined' && window.I18N) ? window.I18N : {};
+    if (daysLeft <= 365) {
+        const tpl = i18n.web_billing_badge_days || (isRu ? '{days} дней' : '{days} days');
+        return tpl.replace('{days}', String(daysLeft));
+    }
+    const years = Math.floor(daysLeft / 365);
+    const remAfterYears = daysLeft % 365;
+    const months = Math.floor(remAfterYears / 30);
+    const days = remAfterYears % 30;
+    if (months > 0 || days > 0) {
+        if (isRu) {
+            const parts = [`${years} г.`];
+            if (months > 0) parts.push(`${months} мес.`);
+            if (days > 0) parts.push(`${days} д.`);
+            return parts.join(' ');
+        }
+        const parts = [`${years}y`];
+        if (months > 0) parts.push(`${months}mo`);
+        if (days > 0) parts.push(`${days}d`);
+        return parts.join(' ');
+    }
+    if (isRu) {
+        const mod100 = years % 100;
+        const mod10 = years % 10;
+        let unit = 'лет';
+        if (mod100 < 11 || mod100 > 14) {
+            if (mod10 === 1) unit = 'год';
+            else if (mod10 >= 2 && mod10 <= 4) unit = 'года';
+        }
+        return `${years} ${unit}`;
+    }
+    return `${years} ${years === 1 ? 'year' : 'years'}`;
 };
 
 window.getBillingStatusColor = function(daysLeft) {
@@ -4534,96 +4673,256 @@ window.getBillingBadgeHtml = function(daysLeft) {
     return `<span class="px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider ml-1.5 ${badgeClass}">${txt}</span>`;
 };
 
-window.showBillingModal = function(name, amount, currency, dateStr, daysLeft) {
-    const title = window.I18N?.web_billing_modal_title || "Детали аренды";
-    const amountLbl = window.I18N?.web_billing_amount || "Стоимость аренды:";
-    const dateLbl = window.I18N?.web_billing_date || "Ближайший платёж:";
-    const hintText = window.I18N?.web_billing_bot_hint || "Управлять настройками оплаты можно в Telegram-боте.";
+window.showBillingModal = function(name, amount, currency, dateStr, daysLeft, providerName = null, options = null) {
+    const i18n = window.I18N || {};
+    const title = i18n.web_billing_modal_title || "Детали аренды";
+    const providerLbl = i18n.web_billing_provider || "Провайдер:";
+    const amountLbl = i18n.web_billing_amount || "Стоимость аренды:";
+    const dateLbl = i18n.web_billing_date || "Ближайший платёж:";
+    const budgetLbl = i18n.web_billing_budget || "Текущий бюджет:";
+    const hintText = i18n.web_billing_bot_hint || "Управлять настройками оплаты можно в Telegram-боте.";
+    const opts = options && typeof options === 'object' ? options : {};
 
-    const statusBadge = document.createElement('span');
-    if (daysLeft !== null) {
-        if (daysLeft < 0) {
-            statusBadge.className = "px-2 py-1 text-xs font-bold text-red-700 dark:text-red-400";
-            statusBadge.textContent = window.I18N?.web_billing_status_expired || "Просрочен!";
-        } else {
-            statusBadge.className = "px-2 py-1 text-xs font-bold text-green-700 dark:text-green-400";
-            statusBadge.textContent = (window.I18N?.web_billing_active_days || "Активен (осталось {days} дней)").replace("{days}", daysLeft);
-        }
-    } else {
-        statusBadge.className = "text-xs text-gray-400 font-medium";
-        statusBadge.textContent = window.I18N?.web_billing_not_set || "Не установлена";
-    }
+    const state = {
+        name: String(name ?? ''),
+        amount: amount,
+        currency: currency || '$',
+        dateStr: dateStr,
+        daysLeft: daysLeft,
+        providerName: providerName,
+        periodMonths: window.normalizeBillingPeriod(opts.periodMonths),
+    };
 
-    const amountVal = amount !== null && amount !== undefined ? `${amount} ${currency}` : (window.I18N?.web_billing_not_set || "Не установлена");
-    const dateVal = dateStr ? new Date(dateStr).toLocaleDateString() : (window.I18N?.web_billing_not_set || "Не установлена");
+    const root = document.createElement('div');
+    root.className = 'billing-modal-root';
 
-    const fragment = document.createDocumentFragment();
-    const titleWrap = document.createElement('div');
-    titleWrap.className = "mb-4 text-center";
-    const heading = document.createElement('h3');
-    heading.className = "text-xl font-black text-gray-900 dark:text-white";
-    appendTextWithFlags(heading, String(name ?? ''));
-    titleWrap.appendChild(heading);
-    fragment.appendChild(titleWrap);
-
-    const card = document.createElement('div');
-    card.className = "bg-gray-50 dark:bg-black/20 rounded-xl p-4 space-y-3 border border-gray-100 dark:border-white/5 shadow-inner";
-
-    function createInfoRow(labelText, valueText, withBottomBorder) {
+    function createInfoRow(labelText, valueNodeOrText) {
         const row = document.createElement('div');
-        row.className = withBottomBorder
-            ? "flex justify-between items-center border-b border-gray-200 dark:border-white/10 pb-2"
-            : "flex justify-between items-center";
+        row.className = 'billing-modal-row';
         const lbl = document.createElement('span');
-        lbl.className = "text-sm text-gray-500 dark:text-gray-400 font-medium";
+        lbl.className = 'billing-modal-label';
         lbl.textContent = labelText;
-        const val = document.createElement('span');
-        val.className = "text-sm font-bold text-gray-900 dark:text-white bg-white dark:bg-black/40 px-2 py-0.5 rounded shadow-sm border border-gray-100 dark:border-white/5";
-        val.textContent = valueText;
-        row.replaceChildren(lbl, val);
+        let valEl;
+        if (valueNodeOrText instanceof Node) {
+            valEl = valueNodeOrText;
+        } else {
+            valEl = document.createElement('span');
+            valEl.className = 'billing-modal-pill';
+            valEl.textContent = valueNodeOrText;
+            valEl.title = valueNodeOrText;
+        }
+        row.replaceChildren(lbl, valEl);
         return row;
     }
 
-    card.appendChild(createInfoRow(amountLbl, amountVal, true));
-    card.appendChild(createInfoRow(dateLbl, dateVal, true));
+    function renderModalBody() {
+        const cur = state.currency || '$';
+        const details = window.calculateBillingDetails(state.amount, state.dateStr, state.daysLeft, state.periodMonths);
+        const resolvedDays = details.daysLeft;
 
-    const statusRow = document.createElement('div');
-    statusRow.className = "flex justify-between items-center";
-    const statusLbl = document.createElement('span');
-    statusLbl.className = "text-sm text-gray-500 dark:text-gray-400 font-medium";
-    statusLbl.textContent = window.I18N?.web_billing_status || 'Статус:';
-    statusRow.replaceChildren(statusLbl, statusBadge);
-    card.appendChild(statusRow);
-    fragment.appendChild(card);
+        const statusBadge = document.createElement('span');
+        statusBadge.className = 'billing-modal-status';
+        if (resolvedDays !== null) {
+            if (resolvedDays < 0) {
+                statusBadge.dataset.tone = 'red';
+                statusBadge.textContent = (i18n.web_billing_overdue_days || "Просрочен на {days} дн.").replace("{days}", String(Math.abs(resolvedDays)));
+            } else if (resolvedDays === 0) {
+                statusBadge.dataset.tone = 'yellow';
+                statusBadge.textContent = i18n.web_billing_today || "Сегодня";
+            } else {
+                statusBadge.dataset.tone = resolvedDays <= 7 ? 'yellow' : 'green';
+                statusBadge.textContent = (i18n.web_billing_active_days || "Активен (осталось {days} дней)").replace("{days}", String(resolvedDays));
+            }
+        } else {
+            statusBadge.dataset.tone = 'muted';
+            statusBadge.textContent = i18n.web_billing_not_set || "Не установлена";
+        }
 
-    const hintBox = document.createElement('div');
-    hintBox.className = "mt-6 p-3 rounded-xl bg-blue-50/50 dark:bg-blue-900/20 flex gap-3 items-start";
-    const svgNS = 'http://www.w3.org/2000/svg';
-    const infoSvg = document.createElementNS(svgNS, 'svg');
-    infoSvg.setAttribute('xmlns', svgNS);
-    infoSvg.setAttribute('class', 'h-5 w-5 text-blue-500 shrink-0 mt-0.5');
-    infoSvg.setAttribute('fill', 'none');
-    infoSvg.setAttribute('viewBox', '0 0 24 24');
-    infoSvg.setAttribute('stroke', 'currentColor');
-    const infoPath = document.createElementNS(svgNS, 'path');
-    infoPath.setAttribute('stroke-linecap', 'round');
-    infoPath.setAttribute('stroke-linejoin', 'round');
-    infoPath.setAttribute('stroke-width', '2');
-    infoPath.setAttribute('d', 'M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z');
-    infoSvg.appendChild(infoPath);
-    const hintP = document.createElement('p');
-    hintP.className = "text-xs text-blue-800 dark:text-blue-300 leading-relaxed font-medium";
-    hintP.textContent = hintText;
-    hintBox.replaceChildren(infoSvg, hintP);
-    fragment.appendChild(hintBox);
+        let amountVal;
+        if (details.amount === null) {
+            amountVal = i18n.web_billing_not_set || "Не установлена";
+        } else if (details.amount === 0) {
+            amountVal = i18n.web_billing_free || "Бесплатно";
+        } else {
+            const formattedAmt = window.formatBillingMoney(details.amount, cur);
+            amountVal = `${formattedAmt}${window.getBillingPeriodSuffix(state.periodMonths, i18n)}`;
+        }
+
+        const dateVal = details.targetDate
+            ? window.formatBillingDate(details.targetDate)
+            : (i18n.web_billing_not_set || "Не установлена");
+        const providerVal = (state.providerName && String(state.providerName).trim() && String(state.providerName).trim() !== 'Unknown')
+            ? String(state.providerName).trim()
+            : (i18n.web_billing_provider_unknown || "Не определён");
+
+        const fragment = document.createDocumentFragment();
+        const titleWrap = document.createElement('div');
+        titleWrap.className = 'billing-modal-header';
+        const heading = document.createElement('h3');
+        heading.className = 'billing-modal-title';
+        appendTextWithFlags(heading, state.name);
+        titleWrap.appendChild(heading);
+        fragment.appendChild(titleWrap);
+
+        const card = document.createElement('div');
+        card.className = 'billing-modal-card';
+
+        const hasBudget = details.dailyRate !== null;
+        card.appendChild(createInfoRow(providerLbl, providerVal));
+        card.appendChild(createInfoRow(amountLbl, amountVal));
+        card.appendChild(createInfoRow(dateLbl, dateVal));
+        card.appendChild(createInfoRow(i18n.web_billing_status || 'Статус:', statusBadge));
+
+        if (hasBudget) {
+            const budgetWrap = document.createElement('div');
+            budgetWrap.className = 'billing-modal-budget';
+            const budgetVal = document.createElement('span');
+            budgetVal.className = 'billing-modal-budget-val';
+            if (details.currentBudget !== null) {
+                const prefix = details.currentBudget > 0 ? '~' : '';
+                budgetVal.textContent = `${prefix}${window.formatBillingMoney(details.currentBudget, cur, true)}`;
+            } else {
+                budgetVal.textContent = '—';
+            }
+            const dailySub = document.createElement('span');
+            dailySub.className = 'billing-modal-budget-sub';
+            const dailyFormatted = window.formatBillingMoney(details.dailyRate, cur);
+            dailySub.textContent = (i18n.web_billing_per_day || "~{daily}/сут.").replace("{daily}", dailyFormatted);
+            budgetWrap.replaceChildren(budgetVal, dailySub);
+            card.appendChild(createInfoRow(budgetLbl, budgetWrap));
+        }
+
+        fragment.appendChild(card);
+
+        if (details.forecast.length > 0) {
+            const forecastWrap = document.createElement('div');
+            forecastWrap.className = 'billing-forecast-box';
+
+            const forecastHeading = document.createElement('div');
+            forecastHeading.className = 'billing-forecast-title';
+            forecastHeading.textContent = i18n.web_billing_forecast_title || "Прогноз продления";
+            forecastWrap.appendChild(forecastHeading);
+
+            const grid = document.createElement('div');
+            grid.className = 'billing-forecast-grid';
+
+            for (const item of details.forecast) {
+                const isActiveTile = item.months === state.periodMonths;
+                const cell = document.createElement('div');
+                cell.className = isActiveTile ? 'billing-forecast-tile is-active' : 'billing-forecast-tile';
+
+                const topRow = document.createElement('div');
+                topRow.className = 'billing-forecast-top';
+
+                const periodEl = document.createElement('span');
+                periodEl.className = 'billing-forecast-period';
+                periodEl.textContent = (i18n.web_billing_forecast_months || "{months} мес.").replace("{months}", String(item.months));
+
+                const costEl = document.createElement('span');
+                costEl.className = 'billing-forecast-cost';
+                costEl.textContent = window.formatBillingMoney(item.amount, cur);
+
+                topRow.replaceChildren(periodEl, costEl);
+                cell.appendChild(topRow);
+
+                if (item.until) {
+                    const untilEl = document.createElement('span');
+                    untilEl.className = 'billing-forecast-until';
+                    untilEl.textContent = (i18n.web_billing_forecast_until || "до {date}").replace("{date}", window.formatBillingDate(item.until));
+                    cell.appendChild(untilEl);
+                }
+
+                grid.appendChild(cell);
+            }
+
+            forecastWrap.appendChild(grid);
+            fragment.appendChild(forecastWrap);
+        }
+
+        const hintBox = document.createElement('div');
+        hintBox.className = 'billing-modal-hint';
+        const svgNS = 'http://www.w3.org/2000/svg';
+        const infoSvg = document.createElementNS(svgNS, 'svg');
+        infoSvg.setAttribute('xmlns', svgNS);
+        infoSvg.setAttribute('class', 'billing-modal-hint-icon');
+        infoSvg.setAttribute('fill', 'none');
+        infoSvg.setAttribute('viewBox', '0 0 24 24');
+        infoSvg.setAttribute('stroke', 'currentColor');
+        const infoPath = document.createElementNS(svgNS, 'path');
+        infoPath.setAttribute('stroke-linecap', 'round');
+        infoPath.setAttribute('stroke-linejoin', 'round');
+        infoPath.setAttribute('stroke-width', '2');
+        infoPath.setAttribute('d', 'M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z');
+        infoSvg.appendChild(infoPath);
+        const hintP = document.createElement('p');
+        hintP.className = 'billing-modal-hint-text';
+        hintP.textContent = hintText;
+        hintBox.replaceChildren(infoSvg, hintP);
+        fragment.appendChild(hintBox);
+
+        root.replaceChildren(fragment);
+    }
+
+    async function syncFromServer() {
+        if (typeof secureFetch !== 'function') return;
+        const target = opts.target;
+        if (target !== 'master' && !(target === 'node' && opts.nodeId != null)) return;
+        const query = target === 'node'
+            ? `?target=node&node_id=${encodeURIComponent(String(opts.nodeId))}`
+            : '?target=master';
+        try {
+            const resp = await secureFetch(`/api/billing/status${query}`, { method: 'GET' });
+            if (!resp.ok) return;
+            const fresh = await resp.json();
+            if (!fresh || fresh.status !== 'ok') return;
+
+            state.amount = fresh.amount !== undefined ? fresh.amount : state.amount;
+            state.currency = fresh.currency || state.currency;
+            state.dateStr = fresh.next_payment_date !== undefined ? fresh.next_payment_date : state.dateStr;
+            state.daysLeft = state.dateStr ? window.calculateDaysLeft(state.dateStr) : null;
+            state.providerName = fresh.provider_name !== undefined ? fresh.provider_name : state.providerName;
+            state.periodMonths = window.normalizeBillingPeriod(fresh.billing_period_months);
+
+            if (target === 'master' && window.master_billing_json) {
+                window.master_billing_json.amount = state.amount;
+                window.master_billing_json.currency = state.currency;
+                window.master_billing_json.next_payment_date = state.dateStr;
+                window.master_billing_json.provider_name = state.providerName;
+                window.master_billing_json.billing_period_months = state.periodMonths;
+                if (fresh.flag) window.master_billing_json.flag = fresh.flag;
+                if (fresh.name) {
+                    const freshName = String(fresh.name).trim();
+                    const freshFlag = fresh.flag || window.master_billing_json.flag || '';
+                    window.master_billing_json.name = freshName;
+                    state.name = freshFlag && !freshName.startsWith(freshFlag)
+                        ? `${freshFlag} ${freshName}`
+                        : freshName;
+                }
+                if (typeof window.renderDashboardBillingCard === 'function') window.renderDashboardBillingCard();
+                if (typeof window.renderHeaderBilling === 'function') window.renderHeaderBilling();
+            } else if (typeof opts.onSync === 'function') {
+                opts.onSync(fresh);
+            }
+
+            if (root.isConnected) {
+                renderModalBody();
+            }
+        } catch (err) {
+            console.debug('Billing sync skipped:', err);
+        }
+    }
+
+    renderModalBody();
 
     window.showModal({
         title: title,
-        content: fragment,
+        content: root,
         buttons: [
-            { text: window.I18N?.modal_btn_ok || "OK", class: "bg-blue-600 text-white hover:bg-blue-500 shadow-lg shadow-blue-500/20 w-full", close: true }
+            { text: i18n.modal_btn_ok || "OK", class: "bg-blue-600 text-white hover:bg-blue-500 shadow-lg shadow-blue-500/20 w-full", close: true }
         ]
     });
+
+    syncFromServer();
 };
 
 window.renderHeaderBilling = function() {
@@ -4656,12 +4955,28 @@ window.renderHeaderBilling = function() {
     const badgeBtn = container.querySelector('button');
     if (badgeBtn) {
         badgeBtn.onclick = () => {
+            const brandNode = (typeof document !== 'undefined' && typeof document.querySelector === 'function')
+                ? document.querySelector('[data-i18n="web_brand_name"]')
+                : null;
+            const baseMasterName = String(window.master_billing_json.name || '').trim()
+                || String(brandNode?.textContent || '').trim()
+                || window.I18N?.master_server_name
+                || "Мой сервер (агент)";
+            const masterFlag = window.master_billing_json.flag || '';
+            const masterTitle = masterFlag && !baseMasterName.startsWith(masterFlag)
+                ? `${masterFlag} ${baseMasterName}`
+                : baseMasterName;
             window.showBillingModal(
-                window.I18N?.master_server_name || "Мой сервер (агент)",
+                masterTitle,
                 window.master_billing_json.amount !== null && window.master_billing_json.amount !== undefined ? window.master_billing_json.amount : null,
                 window.master_billing_json.currency || '$',
                 window.master_billing_json.next_payment_date || null,
-                daysLeft
+                daysLeft,
+                window.master_billing_json.provider_name || null,
+                {
+                    periodMonths: window.master_billing_json.billing_period_months || 1,
+                    target: 'master'
+                }
             );
         };
     }
@@ -4685,7 +5000,13 @@ window.renderDashboardBillingCard = function() {
 
     const isRu = (document.documentElement.lang || '').toLowerCase().startsWith('ru');
     const daysLeft = data.next_payment_date ? window.calculateDaysLeft(data.next_payment_date) : null;
+    const periodMonths = typeof window.normalizeBillingPeriod === 'function'
+        ? window.normalizeBillingPeriod(data.billing_period_months)
+        : 1;
     const color = window.getBillingStatusColor(daysLeft);
+    const details = typeof window.calculateBillingDetails === 'function'
+        ? window.calculateBillingDetails(data.amount, data.next_payment_date, daysLeft, periodMonths)
+        : null;
 
     const daysEl = document.getElementById('stat_billing_days');
     const statusEl = document.getElementById('billing_status_badge');
@@ -4695,11 +5016,16 @@ window.renderDashboardBillingCard = function() {
     if (daysEl) {
         if (daysLeft === null) {
             daysEl.textContent = data.amount !== null && data.amount !== undefined ? `${data.amount} ${data.currency || '$'}` : '—';
+            daysEl.title = '';
         } else if (daysLeft < 0) {
             daysEl.textContent = isRu ? 'Просрочен' : 'Expired';
+            daysEl.title = '';
         } else {
-            const tpl = window.I18N?.web_billing_badge_days || (isRu ? '{days} дней' : '{days} days');
-            daysEl.textContent = tpl.replace('{days}', String(daysLeft));
+            const fullDaysText = (window.I18N?.web_billing_badge_days || (isRu ? '{days} дней' : '{days} days')).replace('{days}', String(daysLeft));
+            daysEl.textContent = typeof window.formatBillingCardDays === 'function'
+                ? window.formatBillingCardDays(daysLeft, isRu)
+                : fullDaysText;
+            daysEl.title = daysLeft > 365 ? fullDaysText : '';
         }
     }
 
@@ -4717,7 +5043,8 @@ window.renderDashboardBillingCard = function() {
     if (progEl) {
         let pct = 100;
         if (daysLeft !== null) {
-            pct = daysLeft <= 0 ? 4 : Math.max(8, Math.min(100, Math.round((daysLeft / 30) * 100)));
+            const cycleDays = periodMonths * 30;
+            pct = daysLeft <= 0 ? 4 : Math.max(8, Math.min(100, Math.round((daysLeft / cycleDays) * 100)));
         }
         progEl.style.width = `${pct}%`;
     }
@@ -4727,20 +5054,41 @@ window.renderDashboardBillingCard = function() {
             const dt = new Date(data.next_payment_date);
             const formatted = isNaN(dt.getTime()) ? String(data.next_payment_date) : dt.toLocaleDateString([], { day: '2-digit', month: '2-digit', year: '2-digit' });
             const prefix = isRu ? 'До' : 'Until';
-            const paidLabel = isRu ? 'Оплачено' : 'Paid';
-            expiryEl.textContent = `${prefix} ${formatted} • ${paidLabel}`;
+            if (details && details.currentBudget !== null && details.currentBudget > 0 && typeof window.formatBillingMoney === 'function') {
+                const budgetTxt = `~${window.formatBillingMoney(details.currentBudget, data.currency || '$', true)}`;
+                expiryEl.textContent = `${prefix} ${formatted} • ${budgetTxt}`;
+            } else {
+                const paidLabel = isRu ? 'Оплачено' : 'Paid';
+                expiryEl.textContent = `${prefix} ${formatted} • ${paidLabel}`;
+            }
         } else {
             expiryEl.textContent = isRu ? 'Нажмите для деталей' : 'Click for details';
         }
     }
 
     card.onclick = () => {
+        const brandNode = (typeof document !== 'undefined' && typeof document.querySelector === 'function')
+            ? document.querySelector('[data-i18n="web_brand_name"]')
+            : null;
+        const baseMasterName = String(data.name || '').trim()
+            || String(brandNode?.textContent || '').trim()
+            || window.I18N?.master_server_name
+            || 'Мой сервер (агент)';
+        const masterFlag = data.flag || '';
+        const masterTitle = masterFlag && !baseMasterName.startsWith(masterFlag)
+            ? `${masterFlag} ${baseMasterName}`
+            : baseMasterName;
         window.showBillingModal(
-            window.I18N?.master_server_name || 'Мой сервер (агент)',
+            masterTitle,
             data.amount !== null && data.amount !== undefined ? data.amount : null,
             data.currency || '$',
             data.next_payment_date || null,
-            daysLeft
+            daysLeft,
+            data.provider_name || null,
+            {
+                periodMonths: data.billing_period_months || 1,
+                target: 'master'
+            }
         );
     };
 };

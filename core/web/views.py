@@ -61,6 +61,58 @@ _SHARED_PANEL_JS_KEYS: Final[tuple[str, ...]] = (
     "web_json_parse_error",
 )
 
+_SHARED_BILLING_I18N_KEYS: Final[tuple[str, ...]] = (
+    "web_billing_modal_title",
+    "web_billing_amount",
+    "web_billing_date",
+    "web_billing_days_left",
+    "web_billing_expired",
+    "web_billing_not_set",
+    "web_billing_bot_hint",
+    "web_billing_badge_days",
+    "web_billing_badge_days_short",
+    "web_billing_active_days",
+    "web_billing_status_expired",
+    "web_billing_status",
+    "web_billing_provider",
+    "web_billing_provider_unknown",
+    "web_billing_budget",
+    "web_billing_per_day",
+    "web_billing_per_month",
+    "web_billing_free",
+    "web_billing_today",
+    "web_billing_overdue_days",
+    "web_billing_forecast_title",
+    "web_billing_forecast_months",
+    "web_billing_forecast_until",
+    "web_billing_period",
+    "web_billing_period_1",
+    "web_billing_period_3",
+    "web_billing_period_6",
+    "web_billing_period_12",
+    "web_billing_period_suffix_1",
+    "web_billing_period_suffix_3",
+    "web_billing_period_suffix_6",
+    "web_billing_period_suffix_12",
+)
+
+
+def _master_billing_payload(mb_config: dict[str, Any] | None) -> dict[str, Any]:
+    from ..billing import get_master_brand_name, normalize_billing_period
+
+    payload = dict(mb_config or {})
+    payload["billing_period_months"] = normalize_billing_period(payload.get("billing_period_months"))
+    brand_name = get_master_brand_name()
+    if brand_name:
+        payload["name"] = brand_name
+    provider = (payload.get("provider_name") or getattr(shared_state, "AGENT_PROVIDER_CACHE", "") or "").strip()
+    if provider:
+        payload["provider_name"] = provider
+    flag = (getattr(shared_state, "AGENT_FLAG", "") or "").strip()
+    if flag and flag != "🏳️":
+        payload["flag"] = flag
+    return payload
+
 _DASHBOARD_JS_KEYS: Final[tuple[str, ...]] = (
     "web_agent_ping_unit",
     "web_billing_title",
@@ -710,7 +762,7 @@ async def handle_dashboard(request: web.Request) -> web.StreamResponse:
     can_reset = traffic_module.can_reset_traffic() and is_main_admin
 
     from core.config import get_bot_config
-    mb_config = await get_bot_config("master_billing") or {}
+    mb_config = _master_billing_payload(await get_bot_config("master_billing") or {})
     master_billing_json = json.dumps(mb_config)
 
     context = {
@@ -879,18 +931,7 @@ async def handle_dashboard(request: web.Request) -> web.StreamResponse:
             "web_notif_source_node": _("web_notif_source_node", lang),
             "web_clear_notifications": _("web_clear_notifications", lang),
             "web_notifications_cleared": _("web_notifications_cleared", lang),
-            "web_billing_modal_title": _("web_billing_modal_title", lang),
-            "web_billing_amount": _("web_billing_amount", lang),
-            "web_billing_date": _("web_billing_date", lang),
-            "web_billing_days_left": _("web_billing_days_left", lang),
-            "web_billing_expired": _("web_billing_expired", lang),
-            "web_billing_not_set": _("web_billing_not_set", lang),
-            "web_billing_bot_hint": _("web_billing_bot_hint", lang),
-            "web_billing_badge_days": _("web_billing_badge_days", lang),
-            "web_billing_badge_days_short": _("web_billing_badge_days_short", lang),
-            "web_billing_active_days": _("web_billing_active_days", lang),
-            "web_billing_status_expired": _("web_billing_status_expired", lang),
-            "web_billing_status": _("web_billing_status", lang),
+            **_i18n_bundle(_SHARED_BILLING_I18N_KEYS, lang),
             "modal_title_alert": _("modal_title_alert", lang),
             "modal_title_confirm": _("modal_title_confirm", lang),
             "web_clear_notif_confirm": _("web_clear_notifications", lang) + "?",
@@ -1071,7 +1112,7 @@ async def handle_nodes_monitor_page(request: web.Request) -> web.StreamResponse:
     display_version = f"v{clean_version}"
 
     from core.config import get_bot_config
-    mb_config = await get_bot_config("master_billing") or {}
+    mb_config = _master_billing_payload(await get_bot_config("master_billing") or {})
 
     all_nodes = await nodes_db.get_all_nodes()
     vnc_nodes = [{"name": _("web_notif_global_group_agent", lang), "ip": _agent_ip()}]
@@ -1296,18 +1337,7 @@ async def handle_nodes_monitor_page(request: web.Request) -> web.StreamResponse:
             "web_nodes_monitor_filter_reset": _("web_nodes_monitor_filter_reset", lang),
             "modal_btn_ok": _("modal_btn_ok", lang),
             "modal_btn_cancel": _("modal_btn_cancel", lang),
-            "web_billing_modal_title": _("web_billing_modal_title", lang),
-            "web_billing_amount": _("web_billing_amount", lang),
-            "web_billing_date": _("web_billing_date", lang),
-            "web_billing_days_left": _("web_billing_days_left", lang),
-            "web_billing_expired": _("web_billing_expired", lang),
-            "web_billing_not_set": _("web_billing_not_set", lang),
-            "web_billing_bot_hint": _("web_billing_bot_hint", lang),
-            "web_billing_badge_days": _("web_billing_badge_days", lang),
-            "web_billing_badge_days_short": _("web_billing_badge_days_short", lang),
-            "web_billing_active_days": _("web_billing_active_days", lang),
-            "web_billing_status_expired": _("web_billing_status_expired", lang),
-            "web_billing_status": _("web_billing_status", lang),
+            **_i18n_bundle(_SHARED_BILLING_I18N_KEYS, lang),
         }, ensure_ascii=False),
     }
 
@@ -1334,7 +1364,7 @@ async def handle_settings_page(request: web.Request) -> web.StreamResponse:
     nodes_json = "null"
 
     from core.config import get_bot_config
-    mb_config = await get_bot_config("master_billing") or {}
+    mb_config = _master_billing_payload(await get_bot_config("master_billing") or {})
     master_billing_enabled = mb_config.get("reminder_enabled", False)
 
     if is_admin:
@@ -1359,6 +1389,7 @@ async def handle_settings_page(request: web.Request) -> web.StreamResponse:
                 "ip": encrypt_for_web(node.get("ip", "Unknown")),
                 "reminder_enabled": node.get("reminder_enabled", False),
                 "billing_amount": node.get("billing_amount"),
+                "billing_period_months": node.get("billing_period_months") or 1,
                 "currency": node.get("currency", "$"),
                 "next_payment_date": node.get("next_payment_date").isoformat()
                 if hasattr(node.get("next_payment_date"), "isoformat")
@@ -1538,18 +1569,7 @@ async def handle_settings_page(request: web.Request) -> web.StreamResponse:
         "web_node_delete_confirm": _("web_node_delete_confirm", lang),
         "modal_title_info": _("modal_title_info", lang),
         "notif_node_settings_title": _("web_notif_node_settings_title", lang),
-        "web_billing_modal_title": _("web_billing_modal_title", lang),
-        "web_billing_amount": _("web_billing_amount", lang),
-        "web_billing_date": _("web_billing_date", lang),
-        "web_billing_days_left": _("web_billing_days_left", lang),
-        "web_billing_expired": _("web_billing_expired", lang),
-        "web_billing_not_set": _("web_billing_not_set", lang),
-        "web_billing_bot_hint": _("web_billing_bot_hint", lang),
-        "web_billing_badge_days": _("web_billing_badge_days", lang),
-        "web_billing_badge_days_short": _("web_billing_badge_days_short", lang),
-        "web_billing_active_days": _("web_billing_active_days", lang),
-        "web_billing_status_expired": _("web_billing_status_expired", lang),
-        "web_billing_status": _("web_billing_status", lang),
+        **_i18n_bundle(_SHARED_BILLING_I18N_KEYS, lang),
         "web_ping_target_internal": _("web_ping_target_internal", lang),
         "web_ping_target_internal_short": _("web_ping_target_internal_short", lang),
         "web_ping_target_title": _("web_ping_target_title", lang),

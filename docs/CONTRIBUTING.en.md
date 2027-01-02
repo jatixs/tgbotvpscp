@@ -35,17 +35,18 @@ This project is divided into several logical components:
    ```
 3. **Set up a virtual environment**:
    ```bash
-   python -m venv venv
+   python3 -m venv venv
    source venv/bin/activate  # On Windows use `venv\Scripts\activate`
    ```
 4. **Install dependencies**:
    ```bash
-   pip install -r requirements.txt
+   python -m pip install --require-hashes -r requirements.txt
    ```
 5. **Configuration**:
    Use a separate checkout and a test bot. Copy `.env.example` to `.env`, set `TG_BOT_TOKEN` and a numeric `TG_ADMIN_ID`. For a new database, append a key once with the command below. Keep the original key for an existing database. Restrict access to this file because it contains secrets.
    ```bash
    chmod 600 .env
+   # Only for a new database with no key in .env
    python -c 'from cryptography.fernet import Fernet; print("\nDATA_ENCRYPTION_KEY=" + Fernet.generate_key().decode())' >> .env
    ```
    For manual startup, export the variables into the process environment. The Bash example below requires a trusted, shell-compatible file. Quote values containing spaces.

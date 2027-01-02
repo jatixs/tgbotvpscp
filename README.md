@@ -92,12 +92,12 @@
 - **Защита от спама** — встроенный SpamThrottle для защиты Telegram API
 - **Интерактивные виджеты** — меню с сохранением состояния (чекбоксы) и живыми таймерами
 
-### 🛡️ Безопасность Enterprise-класса
+### 🛡️ Защита доступа и данных
 - **Web-защита** — заголовки безопасности, CSRF, ограничение частоты запросов и фильтрация подозрительных запросов
 - **Telegram Login (OIDC)** — беспарольная авторизация OpenID Connect через официальный виджет с валидацией JWT RS256 (JWKS Telegram) и поддержкой режима Telegram-only
-- **Защита от DDoS и перебора паролей (Rate Limiting & Brute-force)** 
-- **Журналирование аудита (Audit Logging)** — детальные логи всех событий
-- **Шифрование данных** — Fernet (AES-128) для паролей и SSH-ключей терминала + AES-256-CBC + Argon2 для паролей
+- **Вход по паролю** — ограничение числа неудачных попыток с одного IP.
+- **Аудит** — журнал событий безопасности.
+- **Хранение данных** — для проверки пароля панели используется хеш Argon2. Значения настроек в `bot_config`, включая сохранённые данные терминала, шифруются с помощью Fernet.
 - **Контроль целостности ядра** — встроенный аудит SHA-256 для проверки системных файлов
 - **DOMPurify** — строгая фильтрация контента на стороне клиента
 
@@ -119,6 +119,8 @@
 - **Миграции базы данных** — установщик обновляет схему с помощью Aerich.
 
 ### 🔔 Умные уведомления
+- **Лента WebUI** — до 50 событий на всю панель за последние 30 дней. Доступны группировка, фильтры по источнику и скрытие отдельных записей. У каждого пользователя свои отметки о прочтении и скрытые записи.
+- **Gateway** — укажите `ALERT_AGENT_NAME` в `.env`, чтобы задать публичное имя агента в сводках.
 - **Web Push уведомления (PWA и браузер)** — фоновые Push-уведомления (VAPID / RFC 8291) на смартфонах (Android, iOS 16.4+ PWA) и ПК даже при закрытом приложении
 - **Управление Push-подписками** — переключатель в настройках, мгновенные тестовые алерты и кнопка отзыва подписок на всех устройствах
 - **Настраиваемые пороги** — CPU/RAM/Disk по выбору
@@ -165,7 +167,7 @@
 - **Database:** SQLite (aiosqlite)
 - **Frontend:** Tailwind CSS, Vanilla JavaScript, Chart.js
 - **Real-time:** Server-Sent Events (SSE)
-- **Security:** Argon2, Fernet, AES-256-CBC encryption
+- **Security:** Argon2, Fernet
 - **Infrastructure:** Docker, Docker Compose, Systemd
 
 📖 Подробнее: [ARCHITECTURE.md](docs/ARCHITECTURE.md)
@@ -201,7 +203,7 @@
      > ⚠️ **Важно:** Telegram OIDC строго проверяет `redirect_uri`. Если точный адрес со страницей `/login` не добавлен в Redirect URLs, при попытке входа Telegram вернет ошибку `redirect_uri required`.
 4. Убедитесь, что установлены `curl` и `git`:
    ```bash
-   sudo apt update && sudo apt install -y curl git
+   sudo apt update && sudo apt install -y curl git wget
    ```
 
 ### 2️⃣ Установка главного бота
@@ -244,7 +246,7 @@ Managed TLS принимает домен или глобальный публи
 #### 📲 Вход через Telegram (Telegram Login / OIDC)
 Веб-панель поддерживает авторизацию в один клик через официальный виджет Telegram Login (OIDC):
 - **Client ID** и **Client Secret** запрашиваются при установке/обновлении скриптом `deploy.sh` или настраиваются вручную в файле `.env` (`TG_CLIENT_ID` и `TG_CLIENT_SECRET`).
-- Если `TG_CLIENT_SECRET` не задан, используется обратная совместимость со старым алгоритмом проверки хеша через токен бота.
+- Для `id_token` сервер проверяет подпись и данные OIDC. Для старого формата виджета он проверяет HMAC с токеном бота. Формат запроса определяет способ проверки.
 - При включённом режиме **Telegram-only** (`telegram_only_mode`) форма ввода пароля и вход по одноразовым ссылкам скрываются, обеспечивая максимальный уровень безопасности.
 
 ##### 📋 Пошаговое получение Client ID и Client Secret в @BotFather:
@@ -277,7 +279,7 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 - Визуальные предупреждения при пиковых нагрузках 
 
 #### ⚙️ Настройки (Settings)
-- **Настройка уведомлений** — пороги уведомлений (CPU 80%, RAM 90%, Disk 85%)
+- **Настройка уведомлений** — пороги по умолчанию (CPU 90%, RAM 90%, диск 95%)
 - **Настройка клавиатуры** — видимость кнопок в Telegram
 - **Управление плагинами** — синхронное включение/отключение расширений из `custom/` в WebUI и Telegram без перезапуска
 - **Управление пользователями** — добавление/удаление пользователей
@@ -345,7 +347,7 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 - `POST /api/settings/system` — сохранение системных порогов
 - `POST /api/settings/keyboard` — сохранение конфигурации клавиатуры
 - `GET /api/settings/plugins` — список плагинов `custom/`, их состояние и ассеты WebUI (admin/root)
-- `POST /api/settings/plugins` — включение/отключение плагинов `custom/` в рантайме (admin/root)
+- `POST /api/settings/plugins` — включение/отключение плагинов `custom/` в рантайме (только владелец)
 - `POST /api/settings/metadata` — сохранение web metadata
 - `POST /api/settings/language` — смена языка WebUI
 - `POST /api/users/action` — управление пользователями
@@ -354,7 +356,8 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 - `POST /api/update/run` — запуск обновления
 - `GET /api/notifications/list` — список уведомлений
 - `POST /api/notifications/read` — отметить уведомления прочитанными
-- `POST /api/notifications/clear` — очистить уведомления
+- `POST /api/notifications/dismiss/{notification_id}` — скрыть одно событие для текущего пользователя
+- `POST /api/notifications/clear` — очистить список текущего пользователя
 - `POST /api/traffic/reset` — сброс статистики трафика
 - `GET /api/services` — список управляемых сервисов
 - `GET /api/services/available` — список доступных сервисов
@@ -377,7 +380,11 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 - `GET /api/events/node/services` — SSE поток статусов сервисов конкретной ноды
 - `GET /api/events/services` — SSE поток менеджера сервисов
 - `GET /api/events/metrics` — зашифрованный SSE поток истории для графиков за период (`range=3m…7d`, `source=agent|node&node_id=…`)
-- `GET /api/agent/ipv4` — список IPv4 адресов агента
+- `GET /api/agent/ipv4` — IPv4-адреса агента
+- `GET /api/agent/ipv6` — IPv6-адреса агента
+- `GET /api/auth/status` — Проверка сессии WebUI
+- `GET /api/operations` — История операций с фильтрами (admin/root)
+- `GET /api/operations/stream?ids=1,2` — SSE для 1–50 операций (admin/root)
 - `GET /api/terminal/creds` — загрузка сохраненных SSH credentials
 - `POST /api/terminal/creds` — сохранение SSH credentials
 - `GET /api/terminal/stats` — статистика сервера для web terminal
@@ -421,27 +428,22 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 #### Уровень 1: Telegram Bot
 - Whitelist — только авторизованные Telegram ID
 - Role-Based Access Control (RBAC)
-- Anti-spam middleware (1 запрос/сек на пользователя)
+- Повтор того же действия пользователя в течение 5 секунд ограничивается.
 
 #### Уровень 2: Web Panel
 - **Argon2** — рекомендованное OWASP хеширование паролей
 - **Server-side sessions** — безопасные куки
-- **CSRF Protection** — токены для всех POST запросов
-- **Brute-force Protection** — блокировка после 5 попыток на 5 минут
+- **CSRF** — Токен проверяется для POST, PUT и DELETE в `/api/`, кроме `/api/heartbeat`, `/api/login/*` и `/api/auth/*`.
+- **Brute-force Protection** — до 5 неудачных попыток входа по паролю с одного IP за последние 5 минут
 - **Rate Limiting** — ограничение частоты запросов с учетом доверенной proxy-конфигурации
 
 #### Уровень 3: WAF (Web Application Firewall)
 
-Фильтрация подозрительных запросов — дополнительный уровень защиты, а не замена авторизации, проверок прав и валидации входных данных:
-- ⛔ SQL Injection (`UNION SELECT`, `OR 1=1`)
-- ⛔ XSS (`<script>`, `javascript:`)
-- ⛔ Path Traversal (`../`, `%2e%2e`)
-- ⛔ Command Injection (`;`, `|`, `` ` ``)
-- ⛔ LDAP Injection
+Фильтр ищет признаки SQL-инъекций, XSS, обхода путей и внедрения команд. Он дополняет проверку прав и входных данных.
 
 #### Уровень 4: Data Encryption
-- **Fernet** — симметричное шифрование конфигов (`users.json`, `services.json`)
-- **AES-256-CBC + Base64** — шифрование для веб-клиента (SSE events)
+- **Fernet** — шифрует значения настроек в таблице `bot_config` базы `config/bot.db`.
+- Fernet с префиксом `fw1:` для отдельных полей SSE и защищённых данных API
 
 #### Уровень 5: Audit Logging
 
@@ -472,6 +474,7 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 ├── migrate.py               # Миграция данных
 ├── manage.py                # CLI управление
 ├── .env                     # Конфигурация
+├── requirements.in          # Прямые зависимости
 ├── requirements.txt         # Python зависимости
 ├── docker-compose.yml       # Docker конфигурация
 ├── Dockerfile               # Образ контейнера
@@ -499,6 +502,7 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 │   │   ├── api_system.py    # Системный API на базе aiohttp
 │   │   ├── streaming.py     # SSE потоки и WebSocket терминал
 │   │   ├── views.py         # Jinja2 HTML страницы
+│   │   ├── notification_state.py # История уведомлений WebUI
 │   │   └── webpush.py       # Web Push API (подписки и VAPID доставка)
 │   ├── static/              # CSS, JS
 │   └── templates/           # HTML шаблоны
@@ -510,7 +514,7 @@ Agent routes: `GET /api/agent/https` публикует HTTPS origin без то
 │   ├── users.py             # Управление пользователями
 │   ├── backups.py           # Менеджер бэкапов
 │   ├── notifications.py     # Фоновые алерты
-│   └── ...                  # +11 модулей
+│   └── ...                  # +13 модулей
 ├── node/                    # Агент удаленного сервера
 │   ├── node.py              # Агент и HTTPS migration flow
 │   └── endpoint_migration.py # Проверка same-host перехода на HTTPS
@@ -578,7 +582,7 @@ sudo systemctl stop tg-bot
 
 Для полной копии остановите бота и другие процессы, которые пишут в базу. Выполните команды с правами на чтение каталога установки и запись в закрытый каталог резервных копий. После проверки архива снова запустите бота.
 
-Архив содержит `.env` и каталог `config/`. В версии 1.29.0 база нод называется `node.db`, до миграции — `nodes.db`. В `.env` хранятся токены и ключ шифрования. Ограничьте доступ к архиву.
+Архив содержит `.env` и каталог `config/`. В версии 1.29.1 база нод называется `node.db`, до миграции — `nodes.db`. В `.env` хранятся токены и ключ шифрования. Ограничьте доступ к архиву.
 
 ```bash
 (
@@ -608,6 +612,8 @@ sudo tgcp-bot restart
 
 При переходе на HTTPS проверьте состояние нод командами `sudo tgcp-bot tls status` и `sudo tgcp-bot tls check`. Закройте временный HTTP-мост командой `sudo tgcp-bot tls finalize` только после перехода всех нод на HTTPS.
 
+Версия сборки агента и ноды — **1.29.1**. Установщик записывает версию агента в `INSTALLED_VERSION`. Если значение не задано, агент читает первый заголовок версии в [журнале изменений](docs/CHANGELOG.md). Клиент ноды также определяет версию по этому файлу.
+
 #### Переход на 1.29.1
 
 1. **До первого подключения через веб-терминал** сверьте отпечаток ключа SSH-сервера через консоль провайдера. Добавьте проверенный публичный ключ в `config/ssh_known_hosts` в формате OpenSSH. Для порта 22 укажите имя или адрес, для другого порта — `[имя]:порт`. Проверьте владельца файла и права чтения сервисного пользователя. При смене ключа повторно сверьте отпечаток.
@@ -615,6 +621,8 @@ sudo tgcp-bot restart
 3. **После миграции подписок** замените ранее выданные токены на агенте и соответствующих нодах. Сохраните ID нод. Проверьте heartbeat и доставку уведомлений. Для пересозданной ноды проверьте подписки вручную.
 4. **За обратным прокси** проверьте HTTPS, атрибут `Secure` у сессионной cookie и заголовки ответа. Проверьте вход через Telegram, терминал, уведомления и плагины. Переводите остальные директивы CSP из режима наблюдения в обязательный после проверки источников и перехода на nonce или внешние скрипты.
 5. **Для резервных копий** проверьте шифрование хранилища, сроки хранения и восстановление на отдельном стенде. Защита от пересылки в Telegram не шифрует содержимое ZIP.
+
+В архивы из меню Telegram файл `config/ssh_known_hosts` не входит. Восстановите проверенные ключи хостов отдельно.
 
 ---
 
@@ -642,7 +650,7 @@ python3 -m venv venv
 source venv/bin/activate
 
 # Установка зависимостей
-pip install -r requirements.txt
+pip install --require-hashes -r requirements.txt
 
 # Проверки в чистой копии проекта (Node.js 18+ и Bash)
 python -m unittest discover -s tests -v

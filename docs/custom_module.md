@@ -166,7 +166,7 @@ def start_background_tasks(bot) -> list[asyncio.Task]:
   - Хуки `keyboards.get_main_reply_keyboard`, `keyboards.get_subcategory_keyboard` и `keyboards._category_has_visible_buttons`, установленные внутри `register_handlers`, автоматически обёртываются проверкой активности плагина.
   - Фоновые задачи из `start_background_tasks(bot)` отменяются при отключении и запускаются снова при включении.
   - Если плагин был отключён до старта бота, он не импортируется при запуске и подгружается динамически в момент включения (хендлеры вставляются перед fallback-обработчиком `unrecognized_message_handler`).
-- **Синхронизация состояния**: флаги активности сохраняются в зашифрованном виде в `bot.db` (`plugins_config`) через `core.plugins.apply_plugins_config_async()` и действуют мгновенно в обоих интерфейсах (WebUI и Telegram). Доступ к управлению плагинами ограничен ролями `admin` и `root`.
+- **Синхронизация состояния**: флаги активности сохраняются в зашифрованном виде в `bot.db` (`plugins_config`) через `core.plugins.apply_plugins_config_async()` и действуют мгновенно в обоих интерфейсах (WebUI и Telegram). Список плагинов в WebUI доступен администраторам и владельцу. Включать и отключать плагины в WebUI и Telegram может только владелец (`TG_ADMIN_ID`).
 - **Связка с веб-плагином**: общую логику выносите в `custom/<name>_core.py`, общие настройки храните в `bot.db` через `config.get_bot_config("custom_<name>")` / `config.set_bot_config(...)`, а подробности по WebUI-части и мгновенной синхронизации интерфейса смотрите в [web_module.md](web_module.md).
 
 ---
@@ -189,125 +189,63 @@ def start_background_tasks(bot) -> list[asyncio.Task]:
 import asyncio
 import logging
 from aiogram import Dispatcher, types
-from aiogram.types import KeyboardButton
+from core.auth import is_allowed
+from core.i18n import I18nFilter, get_user_lang, _
 
-# Core imports
-from core.i18n import _, I18nFilter, get_user_lang
-from core import config
-from core.auth import is_allowed, send_access_denied_message
-from core.messaging import delete_previous_message
-from core.shared_state import LAST_MESSAGE_IDS
-
-# 1. Unique button key (must be added to i18n)
 BUTTON_KEY = "btn_my_feature"
 
-# 2. Menu category (monitoring / management / security / tools)
-CATEGORY = "tools"
 
-# 3. Button factory
-def get_button() -> KeyboardButton:
-    return KeyboardButton(text=_(BUTTON_KEY, config.DEFAULT_LANGUAGE))
-
-# 4. Submenu category
-def get_subcategory() -> str:
-    return CATEGORY
-
-def has_subcategory() -> bool:
-    return True
-
-# 5. Handler registration
 def register_handlers(dp: Dispatcher):
     dp.message(I18nFilter(BUTTON_KEY))(my_feature_handler)
 
-# 6. Main logic
+
 async def my_feature_handler(message: types.Message):
-    user_id = message.from_user.id
-    chat_id = message.chat.id
-    lang = get_user_lang(user_id)
-    command = "my_feature"
-
-    # --- Permission check ---
-    if not is_allowed(user_id, command):
-        await send_access_denied_message(message.bot, user_id, chat_id, command)
+    uid = message.from_user.id
+    lang = get_user_lang(uid)
+    if not is_allowed(uid, "manage_users"):
+        await message.answer(_("access_denied_no_rights", lang))
         return
-
-    # --- Chat cleanup ---
-    await delete_previous_message(user_id, command, chat_id, message.bot)
-
-    # --- Custom logic ---
-    try:
-        result_data = "Task completed successfully!"
-        response_text = _("my_feature_response", lang, data=result_data)
-    except Exception as e:
-        logging.error(f"Error in my_feature: {e}")
-        response_text = _("error_with_details", lang, error=str(e))
-
-    # --- Send response ---
-    sent_message = await message.answer(response_text, parse_mode="HTML")
-    LAST_MESSAGE_IDS.setdefault(user_id, {})[command] = sent_message.message_id
+    await message.answer(_("my_feature_response", lang))
 ```
 
 ---
 
 ### 🌐 Шаг 2: Добавление переводов (i18n)
 
-Добавьте тексты для кнопки и ответов в словарь переводов.
-
-**Файл:** `/opt/tg-bot/core/i18n.py`
-
-Найдите словарь `STRINGS` и добавьте ваши ключи:
+В `core/i18n.py` добавьте ключи в существующие языковые разделы `STRINGS`. Следующий код можно разместить сразу после определения словаря.
 
 ```python
-STRINGS = {
-    "btn_my_feature": {
-        "ru": "✨ Моя Функция",
-        "en": "✨ My Feature"
-    },
-    "my_feature_response": {
-        "ru": "✅ Результат:\n<b>{data}</b>",
-        "en": "✅ Result:\n<b>{data}</b>"
-    },
-    # ... (существующие строки) ...
-}
+STRINGS["ru"].update({
+    "btn_my_feature": "✨ Моя функция",
+    "my_feature_response": "✅ Модуль работает",
+})
+STRINGS["en"].update({
+    "btn_my_feature": "✨ My feature",
+    "my_feature_response": "✅ Module active",
+})
 ```
 
 ---
 
 ### ⚙️ Шаг 3: Регистрация модуля в боте
 
-**Файл:** `/opt/tg-bot/bot.py`
-
-Найдите словарь `MODULE_CONFIG` и добавьте ваш модуль:
+В `bot.py` после определения `MODULE_CONFIG`, до создания оркестратора, зарегистрируйте модуль.
 
 ```python
-MODULE_CONFIG = {
-    # ... other modules ...
-    "modules.my_feature": {"tier": ModuleTier.ON_DEMAND},  # <--- your module
-}
+MODULE_CONFIG["modules.my_feature"] = {"tier": ModuleTier.ON_DEMAND}
 ```
 
-*Примечание:* Оркестратор (`core/orchestrator.py`) автоматически найдет ваш модуль, загрузит его при первом вызове (Lazy Loading) и зарегистрирует обработчики. Это позволяет экономить оперативную память.
+Для фоновой задачи, которая должна работать сразу после запуска, используйте `ModuleTier.ALWAYS_ON`.
 
 ---
 
 ### ⌨️ Шаг 4: Добавление кнопки в меню
 
-**Файл:** `/opt/tg-bot/core/keyboards.py`
-
-Найдите функцию `get_subcategory_keyboard` и добавьте кнопку в нужную категорию:
+В `core/keyboards.py` после объявления `CATEGORY_MAP` добавьте кнопку в категорию инструментов. Для демонстрации выбран доступ администратора или владельца, как у команды `manage_users`. Для новой операции со своими правами добавьте правило в `core/auth.py` и проверьте его в обработчике.
 
 ```python
-elif category == "cat_tools":
-    kb = [
-        [speedtest.get_button(), top.get_button()],
-        [my_feature.get_button()],  # <--- your button
-        [i18n.get_text_button("btn_back_to_menu", user_id)]
-    ]
-```
-
-Не забудьте импортировать модуль в начале файла `keyboards.py`:
-```python
-from modules import my_feature
+CATEGORY_MAP["cat_tools"].append("btn_my_feature")
+ADMIN_ONLY_BTNS.append("btn_my_feature")
 ```
 
 ---
@@ -320,8 +258,10 @@ sudo systemctl restart tg-bot
 ```
 
 **Docker:**
+После изменения встроенного кода пересоберите образ из корня проекта. Для профиля `root` замените `secure` на `root` и `bot-secure` на `bot-root`.
+
 ```bash
-docker compose restart
+docker compose --profile secure up -d --build bot-secure
 ```
 
 ---

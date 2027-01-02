@@ -120,7 +120,9 @@ async def api_my_plugin_action(request: web.Request) -> web.Response:
         return web.json_response({"error": "Forbidden"}, status=403)
 
     data = await decrypt_request_payload(request)
-    return web.json_response({"status": "ok", "echo": str(data.get("value", ""))[:100]})
+    if not isinstance(data, dict) or not isinstance(data.get("value"), str):
+        return web.json_response({"error": "Invalid value"}, status=400)
+    return web.json_response({"status": "ok", "echo": data["value"][:100]})
 
 
 _install_widget_hook()
@@ -191,6 +193,8 @@ To remove and restore your widget **immediately without reloading the page**, li
 
 ## 🔄 Synchronizing Bot and WebUI Plugins
 
+Administrators and the owner can list plugins in the WebUI. Only the owner (`TG_ADMIN_ID`) can enable or disable plugins in the WebUI or Telegram.
+
 While the plugin dialog is open in a visible tab, it checks `GET /api/settings/plugins` every five seconds. To update one plugin, send only the changed key to `POST /api/settings/plugins`, for example `{"web:my_plugin": false}`. This preserves changes made to other plugins in Telegram.
 
 The Telegram bot and WebUI (`aiohttp`) run **in the same Python process and event loop**, so keeping `custom/modules/my_plugin.py` and `custom/web/routes/my_plugin.py` in sync follows 4 simple rules:
@@ -204,14 +208,16 @@ The Telegram bot and WebUI (`aiohttp`) run **in the same Python process and even
    ```python
    from core import config
 
-   saved = await config.get_bot_config("custom_my_plugin", {"enabled_mode": "auto"})
-   await config.set_bot_config("custom_my_plugin", saved)
+   async def set_mode(mode):
+       saved = await config.get_bot_config("custom_my_plugin", {"enabled_mode": "auto"})
+       saved["enabled_mode"] = mode
+       await config.set_bot_config("custom_my_plugin", saved)
    ```
    Values are Fernet-encrypted (`DATA_ENCRYPTION_KEY`) and immediately visible to both Bot and WebUI.
 4. **Live state checks & cross-channel notifications**:
    - Check whether the companion part is active at any time via `config.is_plugin_enabled("module:my_plugin")` or `config.is_plugin_enabled("web:my_plugin")`.
    - From WebUI to Telegram: use `bot = request.app.get("bot")` and `core.messaging.send_alert(bot, ...)`.
-   - From Bot to WebUI (SSE): append events to `core.shared_state.WEB_NOTIFICATIONS`.
+   - Use `send_alert()` for notifications from the bot as well. The web panel receives the event via SSE.
    - **Enforce matching RBAC on both sides**: verify `auth.is_allowed(user_id, ...)` / `user_id == config.ADMIN_USER_ID` in Bot handlers, and `get_current_user(request)` + `core.rbac.is_admin(user)` / `core.rbac.is_root(user)` in WebUI endpoints.
 
 ---
@@ -237,7 +243,7 @@ The core web layer is located in `core/web/` and built on **aiohttp** + **Jinja2
 ```
 Browser (Frontend)
     ↓ HTTP / SSE
-core/web/middlewares.py (WAF → Rate Limit → CSRF)
+core/web/middlewares.py (Security headers → HTTPS → Rate Limit → CSRF → WAF)
     ↓
 core/web/app.py (routing)
     ├── views.py       → Jinja2 HTML
@@ -254,249 +260,117 @@ core/messaging.py (Telegram notifications)
 
 ---
 
-## 🚀 Option 1: Adding an API Endpoint
+## 🚀 Step 1. API handler
 
-If you need a JSON API built on `aiohttp`, add a handler to `core/web/api_system.py`.
-
-### Step 1: Create Handler
-
-**File:** `/opt/tg-bot/core/web/api_system.py`
+Add the handler to `core/web/api_system.py`. The decorator uses the existing `routes` table. This example returns only the caller’s own text.
 
 ```python
-# Add at the end of the file before route definitions
 @routes.post("/api/my-feature")
 async def api_my_feature(request):
-    """Example authenticated JSON endpoint."""
     user = get_current_user(request)
     if not user:
         return web.json_response({"error": "Unauthorized"}, status=401)
-
-    data = await request.json()
-    param = str(data.get("param", ""))[:100]
-    return web.json_response({"status": "ok", "user_id": user["id"], "data": param})
+    if request.content_type != "application/json":
+        return web.json_response({"error": "Expected JSON"}, status=415)
+    try:
+        data = await request.json()
+    except ValueError:
+        return web.json_response({"error": "Invalid JSON"}, status=400)
+    param = data.get("param") if isinstance(data, dict) else None
+    if not isinstance(param, str) or not 1 <= len(param) <= 100:
+        return web.json_response({"error": "Invalid param"}, status=400)
+    return web.json_response({"data": param})
 ```
-
-### Step 2: Register Route
-
-**File:** `/opt/tg-bot/core/web/api_system.py`
-
-`api_system.py` already declares `routes = web.RouteTableDef()`. The `@routes.post(...)` decorator in the example registers the endpoint; do not create a separate `system_routes` list.
-
-### Step 3: Call from JavaScript
-
-**File:** `/opt/tg-bot/core/static/js/dashboard.js` (or create your own `.js`)
-
-```javascript
-function getCsrfToken() {
-    const item = document.cookie.split("; ").find(value => value.startsWith("csrf_token="));
-    return item ? decodeURIComponent(item.slice("csrf_token=".length)) : "";
-}
-
-async function callMyFeature() {
-    const response = await fetch("/api/my-feature", {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            "X-CSRF-Token": getCsrfToken()
-        },
-        body: JSON.stringify({ param: "hello" })
-    });
-    if (!response.ok) throw new Error(`Request failed: ${response.status}`);
-    return response.json();
-}
-```
-> ⚠️ **Important:** Mutating `/api/` requests pass through the CSRF middleware. Send the `csrf_token` cookie value in the `X-CSRF-Token` header; do not disable middleware for a new endpoint.
 
 ---
 
-## 🚀 Option 2: Adding an HTML Page
+## 🚀 Step 2. HTML page
 
-If you need a full page with UI.
-
-### Step 1: Create HTML Template
-
-**File:** `/opt/tg-bot/core/templates/my_feature.html`
-
-```html
-<!DOCTYPE html>
-<html lang="{{ lang }}" class="dark">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>{{ page_title }} — {{ app_name }}</title>
-    <link rel="stylesheet" href="/static/css/main.css">
-    <link rel="stylesheet" href="/static/css/style.css">
-    <script src="/static/js/theme_init.js"></script>
-</head>
-<body class="bg-gray-100 dark:bg-[#0b1120] min-h-screen transition-colors">
-
-    <!-- Navigation (copy from dashboard.html) -->
-    <nav class="...">
-        <!-- ... -->
-    </nav>
-
-    <!-- Your content -->
-    <main class="max-w-7xl mx-auto px-4 pt-20 pb-8">
-        <div class="bg-white/60 dark:bg-white/5 backdrop-blur-md border border-white/40 dark:border-white/10 rounded-2xl p-6 shadow-lg dark:shadow-none">
-            <h1 class="text-xl font-bold text-gray-900 dark:text-white mb-4">
-                {{ I18N.my_feature_title }}
-            </h1>
-            <div id="content">
-                <!-- Dynamic content -->
-            </div>
-        </div>
-    </main>
-    <script type="application/json" id="page-data">{{ i18n_data | tojson }}</script>
-
-    <script>
-        const I18N = JSON.parse(document.getElementById("page-data").textContent);
-    </script>
-    <script src="/static/js/common.js"></script>
-    <script src="/static/js/my_feature.js"></script>
-</body>
-</html>
-```
-
-### Step 2: Add View
-
-**File:** `/opt/tg-bot/core/web/views.py`
-
-```python
-async def my_feature_page(request):
-    """Your feature page."""
-    user = get_current_user(request)
-    if not user:
-        raise web.HTTPFound("/login")
-
-    lang = get_user_lang(user["id"])
-
-    # Collect i18n strings for frontend
-    i18n_keys = ["my_feature_title", "my_feature_desc"]
-    i18n_data = {k: get_text(k, lang) for k in i18n_keys}
-
-    context = {
-        "lang": lang,
-        "page_title": get_text("my_feature_title", lang),
-        "app_name": "VPS Manager",
-        "i18n_data": i18n_data,
-        "I18N": i18n_data,
-    }
-
-    return aiohttp_jinja2.render_template("my_feature.html", request, context)
-```
-
-### Step 3: Register Route
-
-**File:** `/opt/tg-bot/core/web/views.py`
-In `views.py`, use the existing route table:
+This page calls the endpoint above. Add the translations shown below and register the route in `core/web/views.py`. The panel’s `_render_html_response()` renders Jinja2 and sets the CSRF cookie.
 
 ```python
 @routes.get("/my-feature")
 async def my_feature_page(request):
-    ...
+    user = web_auth.get_current_user(request)
+    if not user:
+        raise web.HTTPFound("/login")
+    lang = get_user_lang(int(user["id"]))
+    return _render_html_response("my_feature.html", {
+        "lang": lang,
+        "title": _("web_my_feature_title", lang),
+        "action": _("web_my_feature_action", lang),
+    }, request)
 ```
 
-### Step 4: Create JavaScript
+**`core/templates/my_feature.html`**
 
-**File:** `/opt/tg-bot/core/static/js/my_feature.js`
+```html
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ title }}</title>
+    <script defer src="/static/js/my_feature.js?v={{ asset_ver }}"></script>
+</head>
+<body>
+    <h1>{{ title }}</h1>
+    <button id="run" type="button">{{ action }}</button>
+    <output id="result" aria-live="polite"></output>
+</body>
+</html>
+```
+
+**`core/static/js/my_feature.js`**
 
 ```javascript
-document.addEventListener('DOMContentLoaded', () => {
-    loadData();
-});
-
-async function loadData() {
+const run = document.getElementById("run");
+const result = document.getElementById("result");
+run.addEventListener("click", async () => {
+    run.disabled = true;
     try {
-        const resp = await fetch('/api/my-feature');
-        const data = await resp.json();
-        renderContent(data);
-    } catch (err) {
-        console.error('Load error:', err);
+        const cookie = document.cookie.split("; ").find(s => s.startsWith("csrf_token="));
+        const response = await fetch("/api/my-feature", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "X-CSRF-Token": cookie ? decodeURIComponent(cookie.slice("csrf_token=".length)) : ""
+            },
+            body: JSON.stringify({param: document.title})
+        });
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        result.textContent = (await response.json()).data;
+    } catch (error) {
+        result.textContent = error.message;
+    } finally {
+        run.disabled = false;
     }
-}
-
-function renderContent(data) {
-    const container = document.getElementById('content');
-    const paragraph = document.createElement("p");
-    paragraph.className = "text-gray-700 dark:text-gray-300";
-    paragraph.textContent = String(data.data ?? "");
-    container.replaceChildren(paragraph);
-}
+});
 ```
 
 ---
 
-## 🔗 Option 3: Connecting WebUI with Telegram Bot
+## 🔗 Telegram and WebUI notifications
 
-For two-way communication between WebUI and the bot, use `shared_state` and `messaging`.
-
-### Sending Notification from WebUI to Telegram
+For actual monitoring events, call `send_alert()` from `core/messaging.py`. For example, use the existing `resources` subscription when CPU usage crosses its threshold. In a WebUI handler, check the session and operation permissions first. The bot is available as `request.app["bot"]` if supplied at application startup.
 
 ```python
-# In your API handler (core/web/api_system.py)
 from core.messaging import send_alert
-from core.rbac import is_admin
-from core.web.auth import get_current_user
 
-@routes.post("/api/my-action")
-async def api_my_action(request):
-    user = get_current_user(request)
-    if not user:
-        return web.json_response({"error": "Unauthorized"}, status=401)
-    if not is_admin(user):
-        return web.json_response({"error": "Forbidden"}, status=403)
 
-    data = await request.json()
-    result = do_something(data)
-    bot = request.app.get("bot")
-    if bot:
-        await send_alert(bot, "Action performed from WebUI", alert_type="system")
-    return web.json_response({"status": "ok", "result": result})
+async def notify_cpu_alert(bot, usage, threshold):
+    await send_alert(
+        bot,
+        lambda lang: ("Высокая нагрузка CPU" if lang == "ru" else "High CPU usage")
+        + f": {usage:.1f}%",
+        alert_type="resources",
+        web_data={"metrics": [{
+            "metric": "cpu", "usage": usage, "threshold": threshold, "state": "high"
+        }]},
+    )
 ```
 
-### Sending Data from Bot to WebUI (via SSE)
-
-```python
-# In your module (modules/my_feature.py)
-from core.shared_state import WEB_NOTIFICATIONS
-import time
-
-async def my_feature_handler(message):
-    # ... your logic ...
-
-    # Send event to WebUI via SSE
-    WEB_NOTIFICATIONS.append({
-        "type": "my_feature",
-        "title": "Event from bot",
-        "message": "Action performed via Telegram",
-        "timestamp": time.time()
-    })
-```
-
-### Reading Shared State
-
-```python
-# In WebUI API (core/web/api_system.py)
-from core.shared_state import ALERTS_CONFIG, ALLOWED_USERS
-
-async def api_get_status(request):
-    user = get_current_user(request)
-    if not user:
-        return web.json_response({"error": "Unauthorized"}, status=401)
-
-    return web.json_response({
-        "alerts_enabled": ALERTS_CONFIG.get("global_enabled", True),
-        "users_count": len(ALLOWED_USERS),
-    })
-```
-
-```python
-# In bot module (modules/my_feature.py)
-from core.shared_state import WEB_NOTIFICATIONS
-
-# Bot can read WebUI notifications and vice versa
-```
-
+Do not append directly to `WEB_NOTIFICATIONS`. The helper resolves recipients, records an ID and timestamp, saves history and sends notifications. If nobody subscribes, no entry is created. Provide subscription controls for any new event type. Preferences are keyed by user ID, for example `ALERTS_CONFIG.get(uid, {}).get("resources", False)`.
 ---
 
 ## 🔒 Security
@@ -504,7 +378,7 @@ from core.shared_state import WEB_NOTIFICATIONS
 ### Mandatory Rules
 1. Resolve the authenticated user with `get_current_user(request)`; do not read a nonexistent `request["session"]`.
 2. Use `core.rbac.is_admin(user)` for administrator operations and enforce permissions in every API/callback handler.
-3. Mutating `/api/` requests must pass the CSRF middleware with the `X-CSRF-Token` header.
+3. For new POST, PUT and DELETE routes under `/api/`, send the `csrf_token` cookie value in the `X-CSRF-Token` header.
 4. Validate input types, ranges, and sizes; authentication does not replace validation.
 5. Never send node tokens, passwords, or other secrets in browser payloads. Client-side encryption is not an authorization check.
 
@@ -514,19 +388,17 @@ from core.shared_state import WEB_NOTIFICATIONS
 
 **File:** `/opt/tg-bot/core/i18n.py`
 
-All web interface strings use the `web_` prefix:
+After defining `STRINGS`, extend both language dictionaries.
 
 ```python
-STRINGS = {
-    "web_my_feature_title": {
-        "ru": "Моя функция",
-        "en": "My Feature"
-    },
-    "web_my_feature_desc": {
-        "ru": "Описание функции",
-        "en": "Feature description"
-    },
-}
+STRINGS["ru"].update({
+    "web_my_feature_title": "Моя функция",
+    "web_my_feature_action": "Проверить",
+})
+STRINGS["en"].update({
+    "web_my_feature_title": "My feature",
+    "web_my_feature_action": "Test",
+})
 ```
 
 ---
@@ -541,8 +413,11 @@ sudo systemctl restart tg-bot
 ```
 
 **Docker:**
+
+Rebuild the image from the project root after editing built-in code. For the `root` profile, replace `secure` with `root` and `bot-secure` with `bot-root`.
+
 ```bash
-docker compose restart
+docker compose --profile secure up -d --build bot-secure
 ```
 
 ✅ **Done!** Your web module is integrated with the bot and WebUI.

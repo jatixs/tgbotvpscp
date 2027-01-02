@@ -131,6 +131,7 @@ async def _ensure_billing_columns():
         ("provider_name", "VARCHAR(100) NULL"),
         ("next_payment_date", "TIMESTAMP NULL"),
         ("billing_amount", "REAL NULL"),
+        ("billing_period_months", "INTEGER NOT NULL DEFAULT 1"),
         ("currency", "VARCHAR(10) NOT NULL DEFAULT '$'"),
         ("reminder_enabled", "BOOL NOT NULL DEFAULT 0"),
     ]
@@ -197,6 +198,7 @@ async def get_all_nodes():
             "provider_name": getattr(node, "provider_name", None),
             "is_cloud": getattr(node, "is_cloud", False),
             "billing_amount": getattr(node, "billing_amount", None),
+            "billing_period_months": getattr(node, "billing_period_months", 1) or 1,
             "currency": getattr(node, "currency", "$"),
             "next_payment_date": getattr(node, "next_payment_date", None),
             "reminder_enabled": getattr(node, "reminder_enabled", False),
@@ -222,6 +224,7 @@ async def get_node_by_token(token: str):
             "provider_name": getattr(node, "provider_name", None),
             "is_cloud": getattr(node, "is_cloud", False),
             "billing_amount": getattr(node, "billing_amount", None),
+            "billing_period_months": getattr(node, "billing_period_months", 1) or 1,
             "currency": getattr(node, "currency", "$"),
             "next_payment_date": getattr(node, "next_payment_date", None),
             "reminder_enabled": getattr(node, "reminder_enabled", False),

@@ -10,12 +10,13 @@ logs
 .backups
 .backup
 tests
-docs
+docs/*
 README*
 CONTRIBUTING*
 SECURITY*
 LICENSE
 CHANGELOG*
+!docs/CHANGELOG.md
 deploy.sh
 deploy_en.sh
 installstate

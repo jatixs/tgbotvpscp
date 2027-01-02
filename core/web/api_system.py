@@ -215,6 +215,59 @@ async def handle_save_notifications(request: web.Request) -> web.StreamResponse:
         return encrypted_json_response({"error": "Internal Server Error"}, status=500)
 
 
+@routes.get("/api/billing/status")
+async def handle_get_billing_status(request: web.Request) -> web.StreamResponse:
+    user = get_current_user(request)
+    if not user:
+        return web.json_response({"error": "Auth required"}, status=401)
+
+    try:
+        from ..billing import get_master_brand_name, normalize_billing_period
+        from ..config import get_bot_config
+
+        target = str(request.query.get("target") or "master").strip().lower()
+        if target == "node":
+            raw_id = request.query.get("node_id")
+            try:
+                node_id = int(raw_id)
+            except (TypeError, ValueError):
+                return encrypted_json_response({"error": "Invalid node_id"}, status=400)
+            node = await nodes_db.get_node_by_id(node_id)
+            if not node:
+                return encrypted_json_response({"error": "Node not found"}, status=404)
+            next_dt = node.get("next_payment_date")
+            return encrypted_json_response({
+                "status": "ok",
+                "target": "node",
+                "node_id": node_id,
+                "amount": node.get("billing_amount"),
+                "currency": node.get("currency") or "$",
+                "billing_period_months": normalize_billing_period(node.get("billing_period_months")),
+                "provider_name": node.get("provider_name"),
+                "next_payment_date": next_dt.isoformat() if hasattr(next_dt, "isoformat") else (
+                    str(next_dt) if next_dt else None
+                ),
+            })
+
+        mb = await get_bot_config("master_billing") or {}
+        provider = (mb.get("provider_name") or getattr(shared_state, "AGENT_PROVIDER_CACHE", "") or "").strip() or None
+        flag = (getattr(shared_state, "AGENT_FLAG", "") or "").strip()
+        return encrypted_json_response({
+            "status": "ok",
+            "target": "master",
+            "name": get_master_brand_name() or None,
+            "amount": mb.get("amount"),
+            "currency": mb.get("currency") or "$",
+            "billing_period_months": normalize_billing_period(mb.get("billing_period_months")),
+            "provider_name": provider,
+            "flag": flag if flag and flag != "🏳️" else None,
+            "next_payment_date": mb.get("next_payment_date"),
+        })
+    except Exception as exc:
+        logging.error("Billing status API error: %s", exc)
+        return encrypted_json_response({"error": "Internal Server Error"}, status=500)
+
+
 @routes.post("/api/settings/system")
 async def handle_save_system_config(request: web.Request) -> web.StreamResponse:
     user = get_current_user(request)

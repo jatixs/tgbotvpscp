@@ -12,7 +12,6 @@ import time
 import uuid
 from datetime import datetime
 
-import aiohttp
 from aiogram import Bot, Dispatcher, F, types
 from aiogram.filters import StateFilter
 from aiogram.fsm.context import FSMContext
@@ -21,6 +20,16 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, KeyboardBu
 
 from core import config, nodes_db, shared_state
 from core.auth import is_allowed, send_access_denied_message
+from core.billing import (
+    VALID_PERIOD_MONTHS,
+    build_billing_card_text,
+    build_billing_forecast_alert,
+    detect_provider_by_ip,
+    format_billing_amount,
+    format_master_display_name,
+    normalize_billing_period,
+    resolve_master_provider,
+)
 from core.i18n import I18nFilter, _, get_user_lang, log_text
 from core.keyboards import (
     get_back_keyboard,
@@ -69,16 +78,78 @@ def _parse_billing_amount(text: str | None) -> float:
     return amount
 
 
-def _fmt_billing_amount(amount, currency: str, lang: str) -> str:
-    """Format billing amount: None→not-set, 0→free, else '{amount} {currency}'."""
-    if amount is None:
-        return _("billing_date_not_set", lang)
+def _fmt_billing_amount(amount, currency: str, lang: str, period_months: int = 1) -> str:
+    """Format billing amount: None→not-set, 0→free, else '{amount} {currency}{period}'."""
+    return format_billing_amount(amount, currency, lang, period_months=period_months)
+
+
+async def _ensure_node_provider(node_or_obj, token: str | None = None) -> str | None:
+    if isinstance(node_or_obj, dict):
+        provider = node_or_obj.get("provider_name")
+        ip = node_or_obj.get("ip")
+    else:
+        provider = getattr(node_or_obj, "provider_name", None)
+        ip = getattr(node_or_obj, "ip", None)
+    if provider:
+        return provider
+    detected = await detect_provider_by_ip(ip)
+    if not detected:
+        return None
     try:
-        if float(amount) == 0.0:
-            return _("billing_free", lang)
-    except (TypeError, ValueError):
-        pass
-    return f"{amount} {currency}"
+        if isinstance(node_or_obj, dict) and token:
+            t_hash = nodes_db._get_token_hash(token)
+            node_obj = await nodes_db.Node.get_or_none(token_hash=t_hash)
+            if node_obj:
+                node_obj.provider_name = detected
+                node_obj.is_cloud = True
+                await node_obj.save(update_fields=["provider_name", "is_cloud"])
+            node_or_obj["provider_name"] = detected
+        elif not isinstance(node_or_obj, dict):
+            node_or_obj.provider_name = detected
+            node_or_obj.is_cloud = True
+            await node_or_obj.save(update_fields=["provider_name", "is_cloud"])
+    except Exception as exc:
+        logging.debug("Unable to persist detected provider: %s", exc)
+    return detected
+
+
+def _render_node_billing_text(node_or_obj, lang: str, provider: str | None = None) -> str:
+    if isinstance(node_or_obj, dict):
+        name = node_or_obj.get("name") or "Unknown"
+        resolved_provider = provider if provider is not None else node_or_obj.get("provider_name")
+        amount = node_or_obj.get("billing_amount")
+        currency = node_or_obj.get("currency") or "$"
+        next_date = node_or_obj.get("next_payment_date")
+        period_months = normalize_billing_period(node_or_obj.get("billing_period_months"))
+    else:
+        name = getattr(node_or_obj, "name", None) or "Unknown"
+        resolved_provider = provider if provider is not None else getattr(node_or_obj, "provider_name", None)
+        amount = getattr(node_or_obj, "billing_amount", None)
+        currency = getattr(node_or_obj, "currency", None) or "$"
+        next_date = getattr(node_or_obj, "next_payment_date", None)
+        period_months = normalize_billing_period(getattr(node_or_obj, "billing_period_months", 1))
+    return build_billing_card_text(
+        name=name,
+        provider=resolved_provider,
+        amount=amount,
+        currency=currency,
+        next_payment_date=next_date,
+        period_months=period_months,
+        lang=lang,
+    )
+
+
+def _render_master_billing_text(master_billing: dict, lang: str, provider: str | None = None) -> str:
+    resolved_provider = provider if provider is not None else master_billing.get("provider_name")
+    return build_billing_card_text(
+        name=format_master_display_name(lang),
+        provider=resolved_provider,
+        amount=master_billing.get("amount"),
+        currency=master_billing.get("currency") or "$",
+        next_payment_date=master_billing.get("next_payment_date"),
+        period_months=normalize_billing_period(master_billing.get("billing_period_months")),
+        lang=lang,
+    )
 
 
 def _gateway_agent_snapshot() -> tuple[str, str, str]:
@@ -182,17 +253,23 @@ def register_handlers(dp: Dispatcher):
     dp.callback_query(F.data.startswith("node_cmd_"))(cq_node_command)
     dp.callback_query(F.data.startswith("node_run_"))(cq_node_command_confirm)
     dp.callback_query(F.data.startswith("node_billing_"))(cq_node_billing)
+    dp.callback_query(F.data.startswith("billing_forecast_"))(cq_billing_forecast)
     dp.callback_query(F.data.startswith("billing_change_amount_"))(cq_billing_change_amount)
     dp.callback_query(F.data.startswith("billing_change_currency_"))(cq_billing_change_currency)
     dp.callback_query(F.data.startswith("billing_set_cur_"))(cq_billing_set_currency)
+    dp.callback_query(F.data.startswith("billing_change_period_"))(cq_billing_change_period)
+    dp.callback_query(F.data.startswith("billing_set_period_"))(cq_billing_set_period)
     dp.callback_query(F.data.startswith("billing_shift_date_"))(cq_billing_shift_date)
     dp.callback_query(F.data.startswith("billing_toggle_reminder_"))(cq_billing_toggle_reminder)
     dp.message(StateFilter(NodeBillingStates.waiting_for_amount))(process_billing_amount)
     dp.message(StateFilter(NodeBillingStates.waiting_for_date_shift))(process_billing_date_shift)
     dp.callback_query(F.data == "master_billing_menu")(cq_master_billing_menu)
+    dp.callback_query(F.data == "master_billing_forecast")(cq_master_billing_forecast)
     dp.callback_query(F.data == "master_billing_change_amount")(cq_master_billing_change_amount)
     dp.callback_query(F.data == "master_billing_change_currency")(cq_master_billing_change_currency)
     dp.callback_query(F.data.startswith("master_billing_set_cur_"))(cq_master_billing_set_currency)
+    dp.callback_query(F.data == "master_billing_change_period")(cq_master_billing_change_period)
+    dp.callback_query(F.data.startswith("master_billing_set_period_"))(cq_master_billing_set_period)
     dp.callback_query(F.data == "master_billing_shift_date")(cq_master_billing_shift_date)
     dp.callback_query(F.data == "master_billing_toggle_reminder")(cq_master_billing_toggle_reminder)
     dp.message(StateFilter(MasterBillingStates.waiting_for_amount))(process_master_billing_amount)
@@ -257,22 +334,8 @@ async def billing_handler(message: types.Message):
 
     from core.config import get_bot_config
     master_billing = await get_bot_config("master_billing", {})
-
-    amount = master_billing.get("amount")
-    next_date_iso = master_billing.get("next_payment_date")
-    currency = master_billing.get("currency", "$")
-
-    if next_date_iso:
-        import datetime
-        dt = datetime.datetime.fromisoformat(next_date_iso)
-        date_str = dt.strftime("%d.%m.%Y")
-    else:
-        date_str = _("billing_date_not_set", lang)
-
-    amount_str = _fmt_billing_amount(amount, currency, lang)
-    master_name = _("master_server_name", lang)
-
-    text = _("billing_menu_text", lang, name=master_name, amount=amount_str, date=date_str)
+    provider = await resolve_master_provider(master_billing)
+    text = _render_master_billing_text(master_billing, lang, provider=provider)
 
     keyboard = get_master_billing_keyboard(master_billing, lang)
     sent_message = await message.answer(text, reply_markup=keyboard, parse_mode="HTML")
@@ -1204,24 +1267,40 @@ async def cq_node_billing(callback: types.CallbackQuery):
 
     lang = get_user_lang(user_id)
     keyboard = get_node_billing_keyboard(token, node, lang)
-
-    provider = html.escape(node.get("provider_name") or "Unknown")
-    amount = node.get("billing_amount")
-    currency = node.get("currency") or "$"
-    date = node.get("next_payment_date")
-    date_str = date.strftime("%d.%m.%Y") if date else _("billing_date_not_set", lang)
-
-    amount_str = _fmt_billing_amount(amount, currency, lang)
-    node_name = html.escape(node.get("name") or "Unknown")
-    text = _("billing_menu_text_node", lang, name=node_name, provider=provider, amount=amount_str, date=date_str)
+    provider = await _ensure_node_provider(node, token=token)
+    text = _render_node_billing_text(node, lang, provider=provider)
 
     await callback.message.edit_text(text, reply_markup=keyboard, parse_mode="HTML")
     await callback.answer()
 
 
+async def cq_billing_forecast(callback: types.CallbackQuery):
+    user_id = callback.from_user.id
+    lang = get_user_lang(user_id)
+    if user_id != config.ADMIN_USER_ID:
+        await callback.answer(_("access_denied_generic", lang), show_alert=True)
+        return
+    token = callback.data.split("_")[2]
+    node = await nodes_db.get_node_by_token(token)
+    if not node:
+        await callback.answer("Node not found", show_alert=True)
+        return
+    popup_text = build_billing_forecast_alert(
+        amount=node.get("billing_amount"),
+        currency=node.get("currency") or "$",
+        next_payment_date=node.get("next_payment_date"),
+        period_months=normalize_billing_period(node.get("billing_period_months")),
+        lang=lang,
+    )
+    await callback.answer(popup_text, show_alert=True)
+
+
 async def cq_billing_change_amount(callback: types.CallbackQuery, state: FSMContext):
     user_id = callback.from_user.id
     lang = get_user_lang(user_id)
+    if user_id != config.ADMIN_USER_ID:
+        await callback.answer(_("access_denied_generic", lang), show_alert=True)
+        return
     token = callback.data.split("_")[3]
     await state.set_state(NodeBillingStates.waiting_for_amount)
     msg = await callback.message.answer(_("billing_prompt_amount", lang))
@@ -1281,20 +1360,7 @@ async def process_billing_amount(message: types.Message, state: FSMContext):
 
             menu_msg_id = data.get("menu_msg_id")
             if menu_msg_id:
-                currency = getattr(node_obj, "currency", None) or "$"
-                amount_str = _fmt_billing_amount(amount, currency, lang)
-                date_val = getattr(node_obj, "next_payment_date", None)
-                date_str = date_val.strftime("%d.%m.%Y") if date_val else _("billing_date_not_set", lang)
-
-                provider = html.escape(node_obj.provider_name or "Unknown")
-                clean_text = _(
-                    "billing_menu_text_node",
-                    lang,
-                    name=html.escape(node_obj.name or "Unknown"),
-                    provider=provider,
-                    amount=amount_str,
-                    date=date_str,
-                )
+                clean_text = _render_node_billing_text(node_obj, lang)
                 toast_text = clean_text + "\n\n✅ <b>Данные обновлены!</b>"
 
                 from core.keyboards import get_node_billing_keyboard
@@ -1325,6 +1391,9 @@ async def process_billing_amount(message: types.Message, state: FSMContext):
 async def cq_billing_shift_date(callback: types.CallbackQuery, state: FSMContext):
     user_id = callback.from_user.id
     lang = get_user_lang(user_id)
+    if user_id != config.ADMIN_USER_ID:
+        await callback.answer(_("access_denied_generic", lang), show_alert=True)
+        return
     token = callback.data.split("_")[3]
     await state.set_state(NodeBillingStates.waiting_for_date_shift)
     msg = await callback.message.answer(_("billing_prompt_date_shift", lang))
@@ -1423,20 +1492,7 @@ async def process_billing_date_shift(message: types.Message, state: FSMContext):
 
             menu_msg_id = data.get("menu_msg_id")
             if menu_msg_id:
-                amount_val = getattr(node_obj, "billing_amount", None)
-                currency = getattr(node_obj, "currency", None) or "$"
-                amount_str = _fmt_billing_amount(amount_val, currency, lang)
-                date_str = node_obj.next_payment_date.strftime("%d.%m.%Y")
-
-                provider = html.escape(node_obj.provider_name or "Unknown")
-                clean_text = _(
-                    "billing_menu_text_node",
-                    lang,
-                    name=html.escape(node_obj.name or "Unknown"),
-                    provider=provider,
-                    amount=amount_str,
-                    date=date_str,
-                )
+                clean_text = _render_node_billing_text(node_obj, lang)
                 toast_text = clean_text + "\n\n✅ <b>Данные сохранены!</b>"
 
                 from core.keyboards import get_node_billing_keyboard
@@ -1493,24 +1549,13 @@ async def cq_billing_toggle_reminder(callback: types.CallbackQuery):
 async def cq_master_billing_menu(callback: types.CallbackQuery):
     user_id = callback.from_user.id
     lang = get_user_lang(user_id)
+    if user_id != config.ADMIN_USER_ID:
+        await callback.answer(_("access_denied_generic", lang), show_alert=True)
+        return
     from core.config import get_bot_config
     master_billing = await get_bot_config("master_billing", {})
-
-    amount = master_billing.get("amount")
-    next_date_iso = master_billing.get("next_payment_date")
-    currency = master_billing.get("currency", "$")
-
-    if next_date_iso:
-        import datetime
-        dt = datetime.datetime.fromisoformat(next_date_iso)
-        date_str = dt.strftime("%d.%m.%Y")
-    else:
-        date_str = _("billing_date_not_set", lang)
-
-    amount_str = _fmt_billing_amount(amount, currency, lang)
-    master_name = _("master_server_name", lang)
-
-    text = _("billing_menu_text", lang, name=master_name, amount=amount_str, date=date_str)
+    provider = await resolve_master_provider(master_billing)
+    text = _render_master_billing_text(master_billing, lang, provider=provider)
 
     keyboard = get_master_billing_keyboard(master_billing, lang)
     try:
@@ -1520,9 +1565,30 @@ async def cq_master_billing_menu(callback: types.CallbackQuery):
     await callback.answer()
 
 
+async def cq_master_billing_forecast(callback: types.CallbackQuery):
+    user_id = callback.from_user.id
+    lang = get_user_lang(user_id)
+    if user_id != config.ADMIN_USER_ID:
+        await callback.answer(_("access_denied_generic", lang), show_alert=True)
+        return
+    from core.config import get_bot_config
+    master_billing = await get_bot_config("master_billing", {})
+    popup_text = build_billing_forecast_alert(
+        amount=master_billing.get("amount"),
+        currency=master_billing.get("currency") or "$",
+        next_payment_date=master_billing.get("next_payment_date"),
+        period_months=normalize_billing_period(master_billing.get("billing_period_months")),
+        lang=lang,
+    )
+    await callback.answer(popup_text, show_alert=True)
+
+
 async def cq_master_billing_change_amount(callback: types.CallbackQuery, state: FSMContext):
     user_id = callback.from_user.id
     lang = get_user_lang(user_id)
+    if user_id != config.ADMIN_USER_ID:
+        await callback.answer(_("access_denied_generic", lang), show_alert=True)
+        return
     await state.set_state(MasterBillingStates.waiting_for_amount)
     msg = await callback.message.answer(_("billing_prompt_amount", lang))
     await state.update_data(menu_msg_id=callback.message.message_id, prompt_msg_id=msg.message_id)
@@ -1552,19 +1618,8 @@ async def process_master_billing_amount(message: types.Message, state: FSMContex
 
     menu_msg_id = data.get("menu_msg_id")
     if menu_msg_id:
-        currency = master_billing.get("currency", "$")
-        amount_str = _fmt_billing_amount(amount, currency, lang)
-
-        next_date_iso = master_billing.get("next_payment_date")
-        if next_date_iso:
-            import datetime
-            dt = datetime.datetime.fromisoformat(next_date_iso)
-            date_str = dt.strftime("%d.%m.%Y")
-        else:
-            date_str = _("billing_date_not_set", lang)
-
-        master_name = _("master_server_name", lang)
-        clean_text = _("billing_menu_text", lang, name=master_name, amount=amount_str, date=date_str)
+        provider = await resolve_master_provider(master_billing)
+        clean_text = _render_master_billing_text(master_billing, lang, provider=provider)
         toast_text = clean_text + "\n\n✅ <b>Данные обновлены!</b>"
 
         from core.keyboards import get_master_billing_keyboard
@@ -1593,6 +1648,9 @@ async def process_master_billing_amount(message: types.Message, state: FSMContex
 async def cq_master_billing_shift_date(callback: types.CallbackQuery, state: FSMContext):
     user_id = callback.from_user.id
     lang = get_user_lang(user_id)
+    if user_id != config.ADMIN_USER_ID:
+        await callback.answer(_("access_denied_generic", lang), show_alert=True)
+        return
     await state.set_state(MasterBillingStates.waiting_for_date_shift)
     msg = await callback.message.answer(_("billing_prompt_date_shift", lang))
     await state.update_data(menu_msg_id=callback.message.message_id, prompt_msg_id=msg.message_id)
@@ -1644,13 +1702,8 @@ async def process_master_billing_date_shift(message: types.Message, state: FSMCo
 
     menu_msg_id = data.get("menu_msg_id")
     if menu_msg_id:
-        amount_val = master_billing.get("amount")
-        currency = master_billing.get("currency", "$")
-        amount_str = _fmt_billing_amount(amount_val, currency, lang)
-        date_str = new_date.strftime("%d.%m.%Y")
-        master_name = _("master_server_name", lang)
-
-        clean_text = _("billing_menu_text", lang, name=master_name, amount=amount_str, date=date_str)
+        provider = await resolve_master_provider(master_billing)
+        clean_text = _render_master_billing_text(master_billing, lang, provider=provider)
         toast_text = clean_text + "\n\n✅ <b>Данные сохранены!</b>"
 
         from core.keyboards import get_master_billing_keyboard
@@ -1718,7 +1771,10 @@ async def _notify_master_billing(bot):
                     if should_notify:
                         lang = get_user_lang(config.ADMIN_USER_ID)
                         amount = _fmt_billing_amount(
-                            master_billing.get("amount"), master_billing.get("currency") or "$", lang
+                            master_billing.get("amount"),
+                            master_billing.get("currency") or "$",
+                            lang,
+                            period_months=normalize_billing_period(master_billing.get("billing_period_months")),
                         )
                         text = _("billing_payment_reminder", lang, name=_("master_server_name", lang),
                                  amount=amount, date=next_date.strftime("%d.%m.%Y"))
@@ -1734,7 +1790,9 @@ async def billing_reminders_task(bot: Bot):
 
     while True:
         try:
-            # Check master server billing
+            # Check master server billing & provider
+            from core.config import get_bot_config
+            await resolve_master_provider(await get_bot_config("master_billing", {}))
             await _notify_master_billing(bot)
 
             # Check nodes billing
@@ -1746,19 +1804,12 @@ async def billing_reminders_task(bot: Bot):
                 next_payment_date = getattr(node_obj, "next_payment_date", None)
 
                 if not provider_name and ip and ip != "Unknown":
-                    try:
-                        async with aiohttp.ClientSession() as session:
-                            async with session.get(f"http://ip-api.com/json/{ip}") as resp:
-                                if resp.status == 200:
-                                    data = await resp.json()
-                                    isp = data.get("isp") or data.get("org")
-                                    if isp:
-                                        node_obj.provider_name = isp
-                                        node_obj.is_cloud = True
-                                        await node_obj.save(update_fields=["provider_name", "is_cloud"])
-                                        provider_name = isp
-                    except Exception as e:
-                        logging.error(f"Error detecting provider for {ip}: {e}")
+                    isp = await detect_provider_by_ip(ip)
+                    if isp:
+                        node_obj.provider_name = isp
+                        node_obj.is_cloud = True
+                        await node_obj.save(update_fields=["provider_name", "is_cloud"])
+                        provider_name = isp
 
                 if reminder_enabled and next_payment_date:
                     import datetime
@@ -1773,7 +1824,10 @@ async def billing_reminders_task(bot: Bot):
                         date_str = payment_date.strftime("%d.%m.%Y")
                         node_name = getattr(node_obj, "name", None) or "Unknown"
                         amount_str = _fmt_billing_amount(
-                            getattr(node_obj, "billing_amount", None), getattr(node_obj, "currency", None) or "$", lang
+                            getattr(node_obj, "billing_amount", None),
+                            getattr(node_obj, "currency", None) or "$",
+                            lang,
+                            period_months=normalize_billing_period(getattr(node_obj, "billing_period_months", 1)),
                         )
                         node_title = f"{node_name} ({provider_name})" if provider_name else node_name
                         text = _("billing_payment_reminder", lang, name=html.escape(node_title),
@@ -1791,6 +1845,9 @@ async def cq_billing_change_currency(callback: types.CallbackQuery, state: FSMCo
     from core.keyboards import get_billing_currency_keyboard
     user_id = callback.from_user.id
     lang = get_user_lang(user_id)
+    if user_id != config.ADMIN_USER_ID:
+        await callback.answer(_("access_denied_generic", lang), show_alert=True)
+        return
     token = callback.data.split("_")[3]
     keyboard = get_billing_currency_keyboard(token, is_master=False, lang=lang)
     await callback.message.edit_text(_("billing_change_currency", lang), reply_markup=keyboard)
@@ -1801,6 +1858,9 @@ async def cq_master_billing_change_currency(callback: types.CallbackQuery, state
     from core.keyboards import get_billing_currency_keyboard
     user_id = callback.from_user.id
     lang = get_user_lang(user_id)
+    if user_id != config.ADMIN_USER_ID:
+        await callback.answer(_("access_denied_generic", lang), show_alert=True)
+        return
     keyboard = get_billing_currency_keyboard(token="", is_master=True, lang=lang)
     await callback.message.edit_text(_("billing_change_currency", lang), reply_markup=keyboard)
     await callback.answer()
@@ -1809,6 +1869,9 @@ async def cq_master_billing_change_currency(callback: types.CallbackQuery, state
 async def cq_billing_set_currency(callback: types.CallbackQuery, state: FSMContext):
     user_id = callback.from_user.id
     lang = get_user_lang(user_id)
+    if user_id != config.ADMIN_USER_ID:
+        await callback.answer(_("access_denied_generic", lang), show_alert=True)
+        return
     parts = callback.data.split("_")
     token = parts[3]
     currency = parts[4]
@@ -1822,15 +1885,7 @@ async def cq_billing_set_currency(callback: types.CallbackQuery, state: FSMConte
         node = await nodes_db.get_node_by_token(token)
         if node:
             keyboard = get_node_billing_keyboard(token, node, lang)
-            provider = html.escape(node.get("provider_name") or "Unknown")
-            amount = node.get("billing_amount")
-            date = node.get("next_payment_date")
-            date_str = date.strftime("%d.%m.%Y") if date else _("billing_date_not_set", lang)
-            amount_str = _fmt_billing_amount(amount, currency, lang)
-            node_name = html.escape(node.get("name") or "Unknown")
-            text = _(
-                "billing_menu_text_node", lang, name=node_name, provider=provider, amount=amount_str, date=date_str
-            )
+            text = _render_node_billing_text(node, lang)
             await callback.message.edit_text(text, reply_markup=keyboard, parse_mode="HTML")
             return
     await callback.answer()
@@ -1840,6 +1895,9 @@ async def cq_master_billing_set_currency(callback: types.CallbackQuery, state: F
     from core.config import get_bot_config, set_bot_config
     user_id = callback.from_user.id
     lang = get_user_lang(user_id)
+    if user_id != config.ADMIN_USER_ID:
+        await callback.answer(_("access_denied_generic", lang), show_alert=True)
+        return
     parts = callback.data.split("_")
     currency = parts[4]
 
@@ -1850,19 +1908,106 @@ async def cq_master_billing_set_currency(callback: types.CallbackQuery, state: F
     await callback.answer(_("billing_currency_success", lang, currency=currency))
 
     keyboard = get_master_billing_keyboard(mb, lang)
-    amount = mb.get("amount")
-    date = mb.get("next_payment_date")
-    if date:
-        try:
-            import datetime
-            date_obj = datetime.datetime.fromisoformat(date)
-            date_str = date_obj.strftime("%d.%m.%Y")
-        except Exception:
-            date_str = date
-    else:
-        date_str = _("billing_date_not_set", lang)
-    amount_str = _fmt_billing_amount(amount, currency, lang)
-    master_name = _("master_server_name", lang)
-    text = _("billing_menu_text", lang, name=master_name, amount=amount_str, date=date_str)
+    provider = await resolve_master_provider(mb)
+    text = _render_master_billing_text(mb, lang, provider=provider)
 
+    await callback.message.edit_text(text, reply_markup=keyboard, parse_mode="HTML")
+
+
+async def cq_billing_change_period(callback: types.CallbackQuery):
+    from core.keyboards import get_billing_period_keyboard
+    user_id = callback.from_user.id
+    lang = get_user_lang(user_id)
+    if user_id != config.ADMIN_USER_ID:
+        await callback.answer(_("access_denied_generic", lang), show_alert=True)
+        return
+    token = callback.data.split("_")[3]
+    node = await nodes_db.get_node_by_token(token)
+    if not node:
+        await callback.answer("Node not found", show_alert=True)
+        return
+    current_period = normalize_billing_period(node.get("billing_period_months"))
+    keyboard = get_billing_period_keyboard(token, is_master=False, current_period=current_period, lang=lang)
+    await callback.message.edit_text(_("billing_select_period_prompt", lang), reply_markup=keyboard)
+    await callback.answer()
+
+
+async def cq_master_billing_change_period(callback: types.CallbackQuery):
+    from core.config import get_bot_config
+    from core.keyboards import get_billing_period_keyboard
+    user_id = callback.from_user.id
+    lang = get_user_lang(user_id)
+    if user_id != config.ADMIN_USER_ID:
+        await callback.answer(_("access_denied_generic", lang), show_alert=True)
+        return
+    mb = await get_bot_config("master_billing") or {}
+    current_period = normalize_billing_period(mb.get("billing_period_months"))
+    keyboard = get_billing_period_keyboard(token="", is_master=True, current_period=current_period, lang=lang)
+    await callback.message.edit_text(_("billing_select_period_prompt", lang), reply_markup=keyboard)
+    await callback.answer()
+
+
+async def cq_billing_set_period(callback: types.CallbackQuery):
+    user_id = callback.from_user.id
+    lang = get_user_lang(user_id)
+    if user_id != config.ADMIN_USER_ID:
+        await callback.answer(_("access_denied_generic", lang), show_alert=True)
+        return
+    parts = callback.data.split("_")
+    if len(parts) < 5:
+        await callback.answer()
+        return
+    token = parts[3]
+    try:
+        months = int(parts[4])
+    except ValueError:
+        await callback.answer()
+        return
+    if months not in VALID_PERIOD_MONTHS:
+        await callback.answer()
+        return
+
+    t_hash = nodes_db._get_token_hash(token)
+    node_obj = await nodes_db.Node.get_or_none(token_hash=t_hash)
+    if node_obj:
+        node_obj.billing_period_months = months
+        await node_obj.save(update_fields=["billing_period_months"])
+        await callback.answer(_("billing_period_success", lang))
+        node = await nodes_db.get_node_by_token(token)
+        if node:
+            keyboard = get_node_billing_keyboard(token, node, lang)
+            text = _render_node_billing_text(node, lang)
+            await callback.message.edit_text(text, reply_markup=keyboard, parse_mode="HTML")
+            return
+    await callback.answer()
+
+
+async def cq_master_billing_set_period(callback: types.CallbackQuery):
+    from core.config import get_bot_config, set_bot_config
+    user_id = callback.from_user.id
+    lang = get_user_lang(user_id)
+    if user_id != config.ADMIN_USER_ID:
+        await callback.answer(_("access_denied_generic", lang), show_alert=True)
+        return
+    parts = callback.data.split("_")
+    if len(parts) < 5:
+        await callback.answer()
+        return
+    try:
+        months = int(parts[4])
+    except ValueError:
+        await callback.answer()
+        return
+    if months not in VALID_PERIOD_MONTHS:
+        await callback.answer()
+        return
+
+    mb = await get_bot_config("master_billing") or {}
+    mb["billing_period_months"] = months
+    await set_bot_config("master_billing", mb)
+
+    await callback.answer(_("billing_period_success", lang))
+    keyboard = get_master_billing_keyboard(mb, lang)
+    provider = await resolve_master_provider(mb)
+    text = _render_master_billing_text(mb, lang, provider=provider)
     await callback.message.edit_text(text, reply_markup=keyboard, parse_mode="HTML")

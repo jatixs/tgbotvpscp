@@ -1027,7 +1027,9 @@ async def handle_sse_node_details(request: web.Request) -> web.StreamResponse:
             "status": status,
             "availability": get_node_uptime_snapshot(latest, lang, current_config.NODE_OFFLINE_TIMEOUT, time.time()),
             "billing_amount": latest.get("billing_amount"),
+            "billing_period_months": latest.get("billing_period_months") or 1,
             "currency": latest.get("currency", "$"),
+            "provider_name": latest.get("provider_name"),
             "next_payment_date": latest.get("next_payment_date").isoformat()
             if hasattr(latest.get("next_payment_date"), "isoformat")
             else str(latest.get("next_payment_date"))

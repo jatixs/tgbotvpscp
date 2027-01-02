@@ -92,12 +92,12 @@
 - **Anti-Spam Protection** — built-in SpamThrottle to protect Telegram API limits
 - **Interactive Widgets** — inline menus with state-preserving checkboxes and live timers
 
-### 🛡️ Enterprise-Grade Security
+### 🛡️ Access and data protection
 - **Web protections** — security headers, CSRF, rate limiting, and suspicious-request filtering
 - **Telegram Login (OIDC)** — modern passwordless OpenID Connect authentication via the official widget with cryptographic JWT RS256 (Telegram JWKS) verification and Telegram-only mode
-- **Rate Limiting & Brute-force Protection** — DDoS and password-guessing protection
-- **Audit Logging** — detailed logs of all security events
-- **Data Encryption** — Fernet (AES-128) for stored passwords and terminal SSH keys + AES-256-CBC + Argon2 for passwords
+- **Password login** — limits failed attempts per IP address.
+- **Audit log** — records security events.
+- **Storage** — the panel checks passwords against Argon2 hashes. Fernet encrypts configuration values in `bot_config`, including saved terminal credentials.
 - **Core Integrity Check** — built-in SHA-256 verification of system files
 - **DOMPurify** — strict client-side content sanitization
 
@@ -119,6 +119,8 @@
 - **Database migrations** use Aerich to update the schema during installation and upgrades.
 
 ### 🔔 Smart Notifications
+- **WebUI inbox** — up to 50 events across the panel for up to 30 days. Group related alerts, filter by source and dismiss individual entries. Read and dismissal status are personal.
+- **Gateway** — set `ALERT_AGENT_NAME` in `.env` to choose the public agent name in status summaries.
 - **Web Push Notifications (PWA & Desktop)** — background Push notifications (VAPID / RFC 8291) on mobile (Android, iOS 16.4+ PWA) and PC even when app is closed
 - **Push Subscription Management** — settings toggle, instant test alerts, and one-click revocation across all devices
 - **Customizable Thresholds** — CPU/RAM/Disk limits
@@ -168,7 +170,7 @@
 - **Database:** SQLite (aiosqlite)
 - **Frontend:** Tailwind CSS, Vanilla JavaScript, Chart.js
 - **Real-time:** Server-Sent Events (SSE)
-- **Security:** Argon2, Fernet, AES-256-CBC encryption
+- **Security:** Argon2, Fernet
 - **Infrastructure:** Docker, Docker Compose, Systemd
 
 📖 Learn more: [ARCHITECTURE.en.md](ARCHITECTURE.en.md)
@@ -204,7 +206,7 @@
      > ⚠️ **Important:** Telegram OIDC strictly verifies `redirect_uri`. If the exact address with `/login` is not added to Redirect URLs, Telegram will fail on login with `redirect_uri required`.
 4. Ensure `curl` and `git` are installed:
    ```bash
-   sudo apt update && sudo apt install -y curl git
+   sudo apt update && sudo apt install -y curl git wget
    ```
 
 ### 2️⃣ Install Main Bot
@@ -247,7 +249,7 @@ Open the HTTPS origin selected during installation, for example `https://panel.e
 #### 📲 Sign In with Telegram (Telegram Login / OIDC)
 The web dashboard supports one-click authorization via the official Telegram Login Widget (OIDC):
 - **Client ID** and **Client Secret** are requested during installation/upgrade by `deploy_en.sh` or can be configured manually in `.env` (`TG_CLIENT_ID` and `TG_CLIENT_SECRET`).
-- If `TG_CLIENT_SECRET` is not provided, backwards compatibility with legacy hash validation via bot token is used.
+- The server verifies the OIDC signature and claims for `id_token` and checks the HMAC using the bot token for legacy widget data. The request format determines which check runs.
 - When **Telegram-only mode** (`telegram_only_mode`) is enabled, password entry and one-time magic link options are hidden, providing maximum security.
 
 ##### 📋 Step-by-Step: Obtaining Client ID and Client Secret in @BotFather:
@@ -280,7 +282,7 @@ Agent routes: `GET /api/agent/https` advertises the HTTPS origin without a token
 - Visual alerts during peak loads 
 
 #### ⚙️ Settings
-- **Alerts Config** — notification thresholds (CPU 80%, RAM 90%, Disk 85%)
+- **Alerts Config** — default thresholds (CPU 90%, RAM 90%, disk 95%)
 - **Keyboard Config** — button visibility in Telegram
 - **Plugin Management** — synchronized runtime enable/disable for `custom/` extensions in WebUI and Telegram without restart
 - **User Management** — add/remove users
@@ -348,7 +350,7 @@ Agent routes: `GET /api/agent/https` advertises the HTTPS origin without a token
 - `POST /api/settings/system` — save system thresholds
 - `POST /api/settings/keyboard` — save keyboard configuration
 - `GET /api/settings/plugins` — list `custom/` plugins, states, and WebUI assets (admin/root)
-- `POST /api/settings/plugins` — toggle `custom/` plugins at runtime (admin/root)
+- `POST /api/settings/plugins` — toggle `custom/` plugins at runtime (owner only)
 - `POST /api/settings/metadata` — save web metadata
 - `POST /api/settings/language` — switch WebUI language
 - `POST /api/users/action` — manage users
@@ -357,7 +359,8 @@ Agent routes: `GET /api/agent/https` advertises the HTTPS origin without a token
 - `POST /api/update/run` — run update
 - `GET /api/notifications/list` — list notifications
 - `POST /api/notifications/read` — mark notifications as read
-- `POST /api/notifications/clear` — clear notifications
+- `POST /api/notifications/dismiss/{notification_id}` — hide one event for the current user
+- `POST /api/notifications/clear` — clear the current user's list
 - `POST /api/traffic/reset` — reset traffic statistics
 - `GET /api/services` — managed services list
 - `GET /api/services/available` — available services list
@@ -380,7 +383,11 @@ Agent routes: `GET /api/agent/https` advertises the HTTPS origin without a token
 - `GET /api/events/node/services` — SSE stream for node services
 - `GET /api/events/services` — service manager SSE stream
 - `GET /api/events/metrics` — encrypted SSE stream with chart history for a period (`range=3m…7d`, `source=agent|node&node_id=…`)
-- `GET /api/agent/ipv4` — agent IPv4 list
+- `GET /api/agent/ipv4` — Agent IPv4 addresses
+- `GET /api/agent/ipv6` — Agent IPv6 addresses
+- `GET /api/auth/status` — Check the WebUI session
+- `GET /api/operations` — Filtered operation history (admin/root)
+- `GET /api/operations/stream?ids=1,2` — SSE for 1–50 operations (admin/root)
 - `GET /api/terminal/creds` — load saved SSH credentials
 - `POST /api/terminal/creds` — save SSH credentials
 - `GET /api/terminal/stats` — server stats for web terminal
@@ -403,32 +410,43 @@ Agent routes: `GET /api/agent/https` advertises the HTTPS origin without a token
 
 ## 🔒 Security
 
+### Telegram permissions
+
+Management is available in private chats. `TG_ADMIN_ID` identifies the owner. The `root` installation profile also controls access to system actions.
+
+| Action | User | Admin | Owner |
+|---|---|---|---|
+| Statistics and personal alerts | Yes | Yes | Yes |
+| Start or restart a managed service | No | Yes | Yes |
+| Stop a service or change the service list | No | No | Yes |
+| Add or remove regular users | No | Yes | Yes |
+| Assign administrators, toggle plugins or manage archives | No | No | Yes |
+| Reboot the VPS, restart the agent, optimize or request an agent update | No | No | Root mode |
+| Logs and Fail2ban | No | Root mode | Root mode |
+
+Update containers on the host. Review custom plugins before loading them because they run with the bot's permissions.
+
 ### Security Levels
 
 #### Level 1: Telegram Bot
 - Whitelist — only authorized Telegram IDs
 - Role-Based Access Control (RBAC)
-- Anti-spam middleware (1 request/sec per user)
+- Repeating the same action within 5 seconds is throttled per user.
 
 #### Level 2: Web Panel
 - **Argon2** — OWASP recommended password hashing
 - **Server-side sessions** — secure cookies
-- **CSRF Protection** — tokens for all POST requests
-- **Brute-force Protection** — block after 5 attempts for 5 minutes
+- **CSRF** — The server checks tokens on POST, PUT and DELETE under `/api/`, except for `/api/heartbeat`, `/api/login/*` and `/api/auth/*`.
+- **Brute-force Protection** — up to 5 failed password attempts per IP in a rolling 5-minute window
 - **Rate Limiting** — request throttling that respects the trusted-proxy configuration
 
 #### Level 3: WAF (Web Application Firewall)
 
-Suspicious-request filtering is defense in depth, not a substitute for authentication, authorization, or input validation:
-- ⛔ SQL Injection (`UNION SELECT`, `OR 1=1`)
-- ⛔ XSS (`<script>`, `javascript:`)
-- ⛔ Path Traversal (`../`, `%2e%2e`)
-- ⛔ Command Injection (`;`, `|`, `` ` ``)
-- ⛔ LDAP Injection
+The filter looks for patterns associated with SQL injection, XSS, path traversal and command injection. It complements authorization and input validation.
 
 #### Level 4: Data Encryption
-- **Fernet** — symmetric encryption for configs (`users.json`, `services.json`)
-- **AES-256-CBC + Base64** — encryption for web client (SSE events)
+- **Fernet** — encrypts configuration values in the `bot_config` table of `config/bot.db`.
+- Fernet with the `fw1:` prefix for selected SSE fields and protected API payloads
 
 #### Level 5: Audit Logging
 
@@ -459,6 +477,7 @@ Set `WEB_PUBLIC_URL` to an `https://` origin. With an external reverse proxy, th
 ├── migrate.py               # Data migration
 ├── manage.py                # CLI management
 ├── .env                     # Configuration
+├── requirements.in          # Direct dependencies
 ├── requirements.txt         # Python dependencies
 ├── docker-compose.yml       # Docker configuration
 ├── Dockerfile               # Container image
@@ -486,6 +505,7 @@ Set `WEB_PUBLIC_URL` to an `https://` origin. With an external reverse proxy, th
 │   │   ├── api_system.py    # aiohttp-based system API
 │   │   ├── streaming.py     # SSE streams & WebSocket terminal
 │   │   ├── views.py         # Jinja2 HTML pages
+│   │   ├── notification_state.py # WebUI notification history
 │   │   └── webpush.py       # Web Push API (subscriptions & VAPID delivery)
 │   ├── static/              # CSS, JS
 │   └── templates/           # HTML templates
@@ -497,7 +517,7 @@ Set `WEB_PUBLIC_URL` to an `https://` origin. With an external reverse proxy, th
 │   ├── users.py             # User management
 │   ├── backups.py           # Backup manager
 │   ├── notifications.py     # Background alerts
-│   └── ...                  # +11 modules
+│   └── ...                  # +13 modules
 ├── node/                    # Remote server agent
 │   ├── node.py              # Agent and HTTPS migration flow
 │   └── endpoint_migration.py # Same-host HTTPS migration validation
@@ -565,7 +585,7 @@ sudo systemctl stop tg-bot
 
 For a complete snapshot, stop the bot and any other processes writing to the database. Run these commands with read access to the installation and write access to a private backup directory. Restart the bot after verifying the archive.
 
-The archive contains `.env` and the `config/` directory. The node database is named `node.db` in 1.29.0 and `nodes.db` before migration. Restrict access to the archive because `.env` contains tokens and the encryption key.
+The archive contains `.env` and the `config/` directory. The node database is named `node.db` in 1.29.1 and `nodes.db` before migration. Restrict access to the archive because `.env` contains tokens and the encryption key.
 
 ```bash
 (
@@ -595,6 +615,18 @@ sudo tgcp-bot restart
 
 During HTTPS migration, check the nodes with `sudo tgcp-bot tls status` and `sudo tgcp-bot tls check`. Run `sudo tgcp-bot tls finalize` to close the temporary HTTP bridge only after all nodes have switched to HTTPS.
 
+Agent and node build version: **1.29.1**. The installer records the agent version in `INSTALLED_VERSION`. If unset, the agent reads the first version heading in the [release notes](CHANGELOG.md). The node client also reads its version from that file.
+
+#### Upgrading to 1.29.1
+
+1. Before opening the web terminal, verify the host fingerprint through the provider console. Add the trusted public key to `config/ssh_known_hosts` in OpenSSH format. Use the host name or address for port 22 and `[host]:port` otherwise. Check that the service account can read the file. Verify replacement keys independently.
+2. Reopen the private Telegram menu with `/menu` or `/start`. Check roles and subscriptions. Disable group invitations for the management bot.
+3. After Gateway migrates subscriptions, rotate the old tokens on both the agent and nodes. Keep the node IDs. Check heartbeats and alerts, especially for recreated nodes.
+4. Behind a reverse proxy, check HTTPS, the session cookie's `Secure` attribute and response headers. Test Telegram login, terminal access, notifications and plugins before enforcing report-only CSP directives.
+5. Test backup recovery separately. Telegram forwarding protection does not encrypt the ZIP archive.
+
+Telegram backups exclude `config/ssh_known_hosts`. Restore the verified host keys separately.
+
 ---
 
 ## 🤝 Contributing
@@ -621,13 +653,24 @@ python3 -m venv venv
 source venv/bin/activate
 
 # Install dependencies
-pip install -r requirements.txt
+pip install --require-hashes -r requirements.txt
 
 # Run checks in a clean checkout (Node.js 18+ and Bash)
 python -m unittest discover -s tests -v
 ```
 
 See [development setup](CONTRIBUTING.en.md) to run the bot with test data.
+
+### Dependencies and release checks
+
+Run these commands in the repository root for the agent and in `node/` for the node client. Add `--upgrade` to the compile command to refresh transitive dependencies.
+
+```bash
+uv pip compile --python-version 3.11 --universal --generate-hashes --no-header --no-annotate --no-strip-extras -o requirements.txt requirements.in
+pip-audit --require-hashes --disable-pip -r requirements.txt
+```
+
+Run the tests on Linux, build both images and check the `secure` and `root` Compose profiles. Verify volume permissions, Docker API isolation and watchdog recovery. Review CI, SARIF and Dependabot findings before release.
 
 ---
 

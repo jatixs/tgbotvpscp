@@ -35,17 +35,18 @@
    ```
 3. **Настройка виртуального окружения**:
    ```bash
-   python -m venv venv
+   python3 -m venv venv
    source venv/bin/activate  # На Windows: `venv\Scripts\activate`
    ```
 4. **Установка зависимостей**:
    ```bash
-   pip install -r requirements.txt
+   python -m pip install --require-hashes -r requirements.txt
    ```
 5. **Конфигурация**:
    Используйте отдельную копию проекта и тестового бота. Скопируйте `.env.example` в `.env`, укажите `TG_BOT_TOKEN` и числовой `TG_ADMIN_ID`. Для новой базы один раз добавьте ключ командой ниже. Для существующей базы сохраните исходный ключ. Файл содержит секреты, ограничьте к нему доступ.
    ```bash
    chmod 600 .env
+   # Только для новой базы без ключа в .env
    python -c 'from cryptography.fernet import Fernet; print("\nDATA_ENCRYPTION_KEY=" + Fernet.generate_key().decode())' >> .env
    ```
    При ручном запуске передайте переменные в окружение процесса. В примере для Bash используйте только собственный проверенный файл с корректным синтаксисом оболочки. Значения с пробелами заключайте в кавычки.

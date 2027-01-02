@@ -4,11 +4,11 @@
 
 ## View command history
 
-Owners and administrators can open `/operations` from the history icon beside the node monitoring filters. Select a server and status, choose Refresh, then expand a command card to see its response. The URL preserves the filters. Choose Older to see earlier records. Times are in UTC. The initiator is the Telegram ID of the user who issued the command.
+Owners and administrators can open `/operations` from the history icon beside the node monitoring filters. Select a server and status, choose Refresh, then expand a command card to see its response. The URL preserves the filters. Use the page numbers to browse history. Choose 10, 20, 30, 50 or 100 entries per page (default 20). Times are in UTC. The initiator is the Telegram ID of the user who issued the command.
 
 Each Telegram traffic monitoring session uses one card. New samples update its response and status while retaining the original ID and start time. A new sample waits until the previous one finishes. Restarting monitoring creates a new record. Existing records stay separate. Monitoring starts a new session after the main bot restarts.
 
-A single SSE connection to `/api/operations/stream` updates the visible cards and keeps expanded responses open. Leaving the page or hiding the tab closes the stream. Returning reconnects it. Refresh repeats the query for the current filters and page. Navigation between monitoring and history, including Back and Forward, stays inside the panel.
+One SSE connection to `/api/operations/stream` updates the first 50 cards on the page. If you select 100 entries, switch to 50 and navigate to the relevant page for live updates to the remaining entries. Expanded responses stay open during updates. Leaving the page or hiding the tab closes the stream. Returning reconnects it. Refresh reapplies the filters starting on page one.
 
 ## Access and scope
 

@@ -2663,7 +2663,20 @@ function updateNodeDetailsUI(data) {
                             data.billing_amount !== null && data.billing_amount !== undefined ? data.billing_amount : null,
                             data.currency || '$',
                             data.next_payment_date || null,
-                            daysLeft
+                            daysLeft,
+                            data.provider_name || null,
+                            {
+                                periodMonths: data.billing_period_months || 1,
+                                target: 'node',
+                                nodeId: data.id,
+                                onSync: (fresh) => {
+                                    data.billing_amount = fresh.amount;
+                                    data.currency = fresh.currency || data.currency;
+                                    data.billing_period_months = fresh.billing_period_months || 1;
+                                    data.next_payment_date = fresh.next_payment_date || null;
+                                    data.provider_name = fresh.provider_name || data.provider_name;
+                                }
+                            }
                         );
                     };
                 }

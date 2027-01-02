@@ -17,6 +17,7 @@ RESOURCE_ALERT_STATE = {"cpu": False, "ram": False, "disk": False}
 LAST_RESOURCE_ALERT_TIME = {"cpu": 0, "ram": 0, "disk": 0}
 AGENT_FLAG = "🏳️"
 AGENT_IP_CACHE = "Loading..."
+AGENT_PROVIDER_CACHE = ""
 AGENT_PING_CACHE = "n/a"
 AGENT_PING_LAST_UPDATE = 0
 AGENT_HISTORY = deque(maxlen=60)

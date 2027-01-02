@@ -207,6 +207,15 @@ async def agent_monitor() -> None:
     except Exception:
         logging.debug("Unable to refresh agent country flag", exc_info=True)
 
+    try:
+        from .billing import resolve_master_provider
+        from .config import get_bot_config
+
+        master_billing = await get_bot_config("master_billing", {})
+        await resolve_master_provider(master_billing)
+    except Exception:
+        logging.debug("Unable to refresh agent provider name", exc_info=True)
+
     ping_result = await measure_agent_ping()
     shared_state.AGENT_PING_CACHE = ping_result if ping_result else "n/a"
     shared_state.AGENT_PING_LAST_UPDATE = time.time()
