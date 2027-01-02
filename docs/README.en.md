@@ -82,9 +82,8 @@
 - **System Optimization** — interactive VPS tuning module (BBR, Swap, cache cleanup)
 
 ### 💳 Billing & Rental System
-- **Payment Tracking** — monitor rental costs for nodes and master server (€/$/₽)
+- **Rental Period Widget** — rental tracking for nodes and master server (€/$/₽), billing period (`1/3/6/12 mo.`), provider lookup by IP, remaining budget, daily rate, `1/3/6/12-month` forecast, and Telegram-to-WebUI sync
 - **Smart Reminders** — automatic alerts 3 days before the payment deadline
-- **Informative Badges** — display remaining days until payment in the WebUI
 
 ### 💬 Smart Telegram UX
 - **Support Gateway (Alert Bot)** — dedicated client-facing bot with broadcasting and ticket replies directly from the admin panel, featuring built-in Anti-Flood

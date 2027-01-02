@@ -9,26 +9,34 @@
 ### 🚀 Added
 * **WebUI notification history.** The panel restores up to 50 events from the past 30 days from an encrypted snapshot in `bot.db`. Read status, dismissed events and clearing the list are independent for each user.
 * **Notification filters and grouping.** Added filtering by agent or node, grouping of repeated events, expandable alert history and process load details.
-* **SSH login card.** Displays the login method and time; when clocks differ, expand the time row to compare both timestamps.
-* **Watchdog broker and security headers.** Added browser security headers and isolated Docker watchdog operations behind a dedicated broker.
 
 ### 🐛 Fixed
-* **Notification card layout.** Status bars and icons now share the same height, and wider panels display details in two columns.
-* **Memory, disk and backup unit labels.** Corrected unit labels to KiB, MiB and GiB without changing the underlying values.
 * **Billing reminders.** Distinguished a zero amount from an unset amount.
+* **Memory, disk and backup unit labels.** Corrected unit labels to KiB, MiB and GiB without changing the underlying values.
+* **Database upgrades.** Fixed configuration errors that could interrupt upgrades. The upgrade automatically corrects the comments that caused `SyntaxWarning` messages in older migration files — no manual edits are needed.
 * **Switching branches.** Returning to `main` from a test branch could stop an upgrade with `fatal: Needed a single revision`. The installer now fetches the selected branch explicitly and identifies it if the fetch fails.
-* **Database upgrades.** Fixed configuration errors that could interrupt upgrades. The upgrade automatically corrects the comments that caused `SyntaxWarning` messages in older migration files. No manual edits are needed.
 * **systemd services.** Fixed a failure when removing obsolete services that do not support enabling or disabling automatic startup.
 
 ### ✨ Changed
-* **Gateway summaries.** Gateway groups recoveries, distinguishes agent network issues from restarts and uses `ALERT_AGENT_NAME` for the public agent name.
-* **Muted nodes.** Muted nodes now use stable numeric IDs. After subscription migration, rotate previously issued node tokens, keep node IDs and check heartbeats.
-* **Telegram and administrator restrictions.** Management commands require a private chat, buttons no longer carry node tokens, only the owner can confirm archive export, and administrator actions and Xray downloads are restricted. Reopen Telegram menus after updating.
-* **Web terminal SSH host keys.** The web terminal verifies host keys using `config/ssh_known_hosts` with AsyncSSH 2.26.0. See the [upgrade steps](README.en.md#upgrading-to-1291).
-* **Docker builds and CI.** Both images use pinned dependencies with hash checks and remove `pip` and `ensurepip` from the final runtime image (the node image also removes `setuptools` and `wheel`). CI scans both images and dependency lists. The Telegram widget tests now run through `tests/test_all.py`.
+
+#### WebUI & Monitoring
+* **Rental period widget updated.** Added IP-based hosting provider lookup and WebUI brand title for the master server, selectable billing periods (`1 / 3 / 6 / 12 mo.`), estimated budget and daily rate, a `1 / 3 / 6 / 12-month` renewal forecast with dates, live WebUI modal sync with Telegram, and year/month/day formatting on the dashboard for durations over 365 days.
+* **SSH login card.** Displays the login method and time; when clocks differ, expand the time row to compare both timestamps.
 * **Decimal network units.** Network speeds now use decimal Mbps on agents, nodes and historical charts. Traffic reports count 1 GB as 1,000,000,000 bytes, including per-interface totals.
+
+#### Telegram & Gateway
+* **Gateway summaries.** Gateway groups recoveries, distinguishes agent network issues from restarts and uses `ALERT_AGENT_NAME` for the public agent name.
+* **Muted nodes.** Muted nodes now use stable numeric IDs instead of tokens.
+* **Telegram and administrator restrictions.** Management commands require a private chat, buttons no longer carry node tokens, only the owner can confirm archive export, and administrator actions and Xray downloads are restricted.
+
+#### Security
+* **Web terminal SSH host keys.** The web terminal verifies host keys using `config/ssh_known_hosts` with AsyncSSH 2.26.0.
+* **Watchdog broker and security headers.** Added browser security headers and isolated Docker watchdog operations behind a dedicated broker.
+
+#### Infrastructure, Installer & CLI
+* **Docker builds and CI.** Both images use pinned dependencies with hash checks and remove `pip` and `ensurepip` from the final runtime image (the node image also removes `setuptools` and `wheel`). CI scans both images and dependency lists. The Telegram widget tests now run through `tests/test_all.py`.
+* **HTTPS status.** Run `tgcp-bot tls` to see how many nodes have switched to HTTPS and which ones are still pending (`tgcp-bot tls status` still works).
 * **Installer messages.** The Russian installer now reports database updates in Russian and clearly states when the database is already up to date.
-* **HTTPS status.** Run `tgcp-bot tls` to see how many nodes have switched to HTTPS and which ones are still pending. The existing `tgcp-bot tls status` command still works.
 
 ---
 
