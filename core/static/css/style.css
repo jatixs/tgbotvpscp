@@ -8373,8 +8373,7 @@ body:has(.resource-dialog[open]) { overflow: hidden; }
     color: var(--text-primary);
 }
 
-.billing-modal-card,
-.billing-forecast-box {
+.billing-modal-card {
     background: var(--surface-card-inner);
     border: 1px solid var(--border-subtle);
     border-radius: 14px;
@@ -8476,71 +8475,88 @@ body:has(.resource-dialog[open]) { overflow: hidden; }
     line-height: 1.2;
 }
 
-.billing-forecast-title {
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--text-muted);
-    margin-bottom: 10px;
+.billing-amount-row {
+    position: relative;
 }
 
-.billing-forecast-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+.billing-forecast-anchor {
+    min-width: 0;
+    max-width: 62%;
+}
+
+.billing-forecast-trigger {
+    display: block;
+    max-width: 100%;
+    cursor: help;
+    text-decoration: underline dotted var(--accent-cyan);
+    text-underline-offset: 3px;
+}
+
+.billing-forecast-trigger:focus-visible {
+    outline: 2px solid var(--accent-cyan);
+    outline-offset: 2px;
+}
+
+.billing-forecast-box {
+    position: absolute;
+    z-index: 2;
+    right: 0;
+    top: calc(100% - 3px);
+    width: min(100%, 290px);
+    box-sizing: border-box;
+    padding: 10px;
+    background: var(--surface-card-solid);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    box-shadow: 0 8px 26px rgb(0 0 0 / 22%);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Bridge the gap so the pointer can move onto the forecast. */
+.billing-forecast-box::before {
+    content: "";
+    position: absolute;
+    inset: -8px 0 100%;
+}
+
+.billing-forecast-title {
+    margin: 0 5px 5px;
+    color: var(--text-secondary);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
 }
 
 .billing-forecast-tile {
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    padding: 9px 12px;
-    border-radius: 10px;
-    background: var(--surface-pill);
-    border: 1px solid var(--border-subtle);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    display: grid;
+    grid-template-columns: 4.5em minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 5px;
+    padding: 4px 5px;
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--text-secondary);
+    border-radius: 6px;
 }
 
 .billing-forecast-tile.is-active {
-    background: color-mix(in srgb, var(--accent-cyan) 12%, var(--surface-pill));
-    border-color: color-mix(in srgb, var(--accent-cyan) 48%, var(--border-subtle));
-    box-shadow: 0 4px 14px -6px color-mix(in srgb, var(--accent-cyan) 35%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.12);
-}
-
-.billing-forecast-top {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 8px;
-}
-
-.billing-forecast-period {
-    font-size: 11.5px;
-    font-weight: 600;
-    color: var(--text-secondary);
-    white-space: nowrap;
-}
-
-.billing-forecast-tile.is-active .billing-forecast-period {
+    background: color-mix(in srgb, var(--accent-cyan) 12%, transparent);
     color: var(--accent-cyan);
     font-weight: 700;
 }
 
 .billing-forecast-cost {
-    font-size: 13px;
-    font-weight: 800;
+    font-size: 12px;
+    font-weight: 700;
     color: var(--text-primary);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
+    text-align: right;
 }
 
 .billing-forecast-until {
-    font-size: 10.5px;
-    font-weight: 500;
-    color: var(--text-muted);
-    line-height: 1.2;
+    white-space: nowrap;
+    margin-left: 4px;
 }
 
 .billing-modal-hint {
@@ -8569,12 +8585,7 @@ body:has(.resource-dialog[open]) { overflow: hidden; }
     color: var(--text-secondary);
 }
 
-:root:not(.dark) .billing-modal-pill,
-:root:not(.dark) .billing-forecast-tile {
+:root:not(.dark) .billing-modal-pill {
     background: rgba(255, 255, 255, 0.88);
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-}
-
-:root:not(.dark) .billing-forecast-tile.is-active {
-    background: color-mix(in srgb, var(--accent-cyan) 9%, #ffffff);
 }

@@ -4426,6 +4426,11 @@ window.resetTrafficSettings = function() {
 
 document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+        const forecast = document.querySelector('.billing-forecast-box:not([hidden])');
+        if (forecast) {
+            forecast.hidden = true;
+            return;
+        }
         const modals = document.querySelectorAll('[id$="Modal"]');
         modals.forEach(modal => {
             if (!modal.classList.contains('hidden')) {
@@ -4769,7 +4774,8 @@ window.showBillingModal = function(name, amount, currency, dateStr, daysLeft, pr
 
         const hasBudget = details.dailyRate !== null;
         card.appendChild(createInfoRow(providerLbl, providerVal));
-        card.appendChild(createInfoRow(amountLbl, amountVal));
+        const amountRow = createInfoRow(amountLbl, amountVal);
+        card.appendChild(amountRow);
         card.appendChild(createInfoRow(dateLbl, dateVal));
         card.appendChild(createInfoRow(i18n.web_billing_status || 'Статус:', statusBadge));
 
@@ -4797,6 +4803,9 @@ window.showBillingModal = function(name, amount, currency, dateStr, daysLeft, pr
         if (details.forecast.length > 0) {
             const forecastWrap = document.createElement('div');
             forecastWrap.className = 'billing-forecast-box';
+            forecastWrap.hidden = true;
+            forecastWrap.id = 'billing-forecast-' + crypto.getRandomValues(new Uint32Array(1))[0];
+            forecastWrap.setAttribute('role', 'tooltip');
 
             const forecastHeading = document.createElement('div');
             forecastHeading.className = 'billing-forecast-title';
@@ -4811,9 +4820,6 @@ window.showBillingModal = function(name, amount, currency, dateStr, daysLeft, pr
                 const cell = document.createElement('div');
                 cell.className = isActiveTile ? 'billing-forecast-tile is-active' : 'billing-forecast-tile';
 
-                const topRow = document.createElement('div');
-                topRow.className = 'billing-forecast-top';
-
                 const periodEl = document.createElement('span');
                 periodEl.className = 'billing-forecast-period';
                 periodEl.textContent = (i18n.web_billing_forecast_months || "{months} мес.").replace("{months}", String(item.months));
@@ -4822,8 +4828,7 @@ window.showBillingModal = function(name, amount, currency, dateStr, daysLeft, pr
                 costEl.className = 'billing-forecast-cost';
                 costEl.textContent = window.formatBillingMoney(item.amount, cur);
 
-                topRow.replaceChildren(periodEl, costEl);
-                cell.appendChild(topRow);
+                cell.append(periodEl, costEl);
 
                 if (item.until) {
                     const untilEl = document.createElement('span');
@@ -4836,7 +4841,32 @@ window.showBillingModal = function(name, amount, currency, dateStr, daysLeft, pr
             }
 
             forecastWrap.appendChild(grid);
-            fragment.appendChild(forecastWrap);
+            const anchor = document.createElement('div');
+            anchor.className = 'billing-forecast-anchor';
+            const trigger = document.createElement('button');
+            trigger.type = 'button';
+            trigger.className = 'billing-modal-pill billing-forecast-trigger';
+            trigger.textContent = amountVal;
+            trigger.setAttribute('aria-describedby', forecastWrap.id);
+            anchor.append(trigger, forecastWrap);
+            amountRow.classList.add('billing-amount-row');
+            amountRow.lastElementChild.replaceWith(anchor);
+
+            anchor.addEventListener('pointerenter', event => {
+                if (event.pointerType === 'mouse') forecastWrap.hidden = false;
+            });
+            anchor.addEventListener('pointerleave', event => {
+                if (event.pointerType === 'mouse') forecastWrap.hidden = true;
+            });
+            trigger.addEventListener('focus', () => {
+                if (trigger.matches(':focus-visible')) forecastWrap.hidden = false;
+            });
+            trigger.addEventListener('blur', () => { forecastWrap.hidden = true; });
+            trigger.addEventListener('click', () => {
+                const wasHidden = forecastWrap.hidden;
+                trigger.focus({ preventScroll: true });
+                forecastWrap.hidden = !wasHidden;
+            });
         }
 
         const hintBox = document.createElement('div');
@@ -4905,7 +4935,12 @@ window.showBillingModal = function(name, amount, currency, dateStr, daysLeft, pr
             }
 
             if (root.isConnected) {
+                const focused = root.querySelector('.billing-forecast-trigger:focus');
+                const open = root.querySelector('.billing-forecast-box:not([hidden])');
                 renderModalBody();
+                if (focused) root.querySelector('.billing-forecast-trigger')?.focus({ preventScroll: true });
+                const forecast = root.querySelector('.billing-forecast-box');
+                if (forecast) forecast.hidden = !open;
             }
         } catch (err) {
             console.debug('Billing sync skipped:', err);
